@@ -1,0 +1,56 @@
+# Mechanics Matrix
+
+This matrix records reusable mechanic shapes the public DSL can represent without
+source-specific vocabulary. For technique-by-technique coverage, see
+`docs/TECHNIQUE_MATRIX.md`.
+
+| Mechanic shape | SuppaBattle representation | Public coverage |
+|---|---|---|
+| Affinity matchups | `AffinityDefinition` + `AffinityChart` | `AffinityChart_AndDamageModel_AreRulesetData` |
+| Level-scaled stat-ratio damage | `DamageModel.LevelScaled` with level stat, stat ratio, affinity, and same-affinity multiplier | `LevelScaledDamageModel_UsesLevelStatRatioAffinityAndSameAffinityBonus` |
+| Per-technique effectiveness overrides | `TechniqueDefinition.AffinityMultiplierOverrides` / JSON `affinityOverrides` | `TechniqueAffinityOverrides_ReplaceChartMultiplierForSpecificDefenderAffinities` |
+| Resource consumption | `TechniqueDefinition.BaseResource` initializes combatant resources; `ResourceCost` decrements on use | `TechniqueResources_DecrementOnUseAndBlockWhenEmpty` |
+| All-active-empty resource fallback | `ResourceExhaustionPolicy.FallbackTechniqueId` / JSON `resourceExhaustion.fallbackTechniqueId` executes a configured fallback technique when no active technique can pay its cost | `ResourceExhaustionFallback_UsesConfiguredTechniqueWhenAllActiveTechniquesAreEmpty`, `ResourceExhaustionFallback_DoesNotReplaceOneEmptyTechniqueWhenAnotherActiveTechniqueCanPay` |
+| Accuracy bypass | `TechniqueDefinition.BypassAccuracyCheck` skips the base accuracy roll | `AccuracyBypass_AllowsTechniquesToHitWithoutRolling` |
+| No-effect damage messaging | zero affinity multiplier emits `TechniqueHadNoEffect` and leaves health unchanged | `ZeroAffinityDamage_AddsNoEffectMessageAndLeavesTargetHealthUnchanged` |
+| Bounded stat stages | `ModifyStatStage` atom with clamped per-stat stage state | `StatStageAtom_ClampsAndAffectsDamageStats` |
+| Accuracy/evasion stages | accuracy hit chance applies user `accuracy` and target `evasion` stages | `AccuracyAndEvasionStages_ModifyHitChance` |
+| Major status residuals and action locks | combatant tokens with `ModifyDamage`, `ModifyActionStat`, `FailAction`, `ClearToken`, `EndRound` direct damage, source-owner guards, and token-tag guards | `BurnToken_ModifiesPhysicalDamageAndDealsResidualDamage`, `ParalysisToken_CanReduceActionStatAndBlockActionByChance`, `SleepPoisonAndFreezeTokens_BlockExpireDamageAndClearThroughReusableAtoms` |
+| Volatile conditions | combatant tokens with `FailAction`, `DamageAndFailAction`, `Heal`, token-source selectors, switch-action guards, continuation tokens, and invulnerability guards | `VolatileTokens_ModelFlinchConfusionAndFocusEnergy`, `LeechSeedToken_DamagesHolderAndHealsTokenSource`, `TrappingAndInvulnerabilityTokens_BlockSwitchesAndHostileActions` |
+| Weather-style field state | field tokens with technique-affinity damage modifiers, end-round direct damage, affinity-tag immunities, replacement, and trait hooks | `FieldWeatherTokens_ModifyDamageAndApplyResidualDamage`, `WeatherTechnique_ReplacesPreviousWeatherFieldToken` |
+| Terrain-style field state | field tokens with grounded/airborne guards around token application | `FieldTerrainTokens_BlockGroundedStatusWhileAllowingAirborneTargets`, `TerrainTechnique_ReplacesPreviousTerrainFieldToken` |
+| Side screens and hazard clearing | side tokens with source-side guards, incoming damage modifiers, and `ClearToken` atoms for same-side hazard removal | `SideScreensAndRapidSpinClearing_UseSideTokensAndClearTokenAtoms` |
+| Layered hazards | side token stacks can be read by formulas during switch-in hooks | `LayeredSideHazards_UseSideTokenStacksForSwitchInDamage` |
+| Preset stat derivation | `StatDerivationDefinition` + `StatProfileDefinition` derive stats from base stats, level, individual values, and effort values | `PresetCombatantCreation_DerivesStatsFromBaseStatsBuildValuesAndProfile` |
+| Protection with consecutive degradation | combatant tokens + guarded `ApplyToken` chance formula | `GuardTechnique_BlocksHostileIncomingAction_AndConsecutiveUseCanFail` |
+| Conditional priority attack | priority + `FailAction` guarded by target plan/acted state | `ConditionalPriorityAttack_FailsWhenTargetDidNotChooseDamagingActionOrAlreadyActed` |
+| Multi-hit | `SetHitCount` atom in `DetermineHitCount` | `MultiHitAtom_RepeatsDamageResolutionWithInspectableHitTraces` |
+| Damage-based drain and recoil | `damageDealt` formula plus `max` formula composed with `Heal`/`DealDamage` after action | `DamageDealtFormula_CanDriveDrainAndRecoilEffects` |
+| Self recovery | `Heal` atom using `maxHealth / 2` after a successful self-target action | `MaxHealthFormula_CanDriveSelfRecoveryAfterSuccessfulAction` |
+| Base critical chance | `ModifyCriticalStage` atom moves an eligible technique from no-crit default into the base critical table | `CriticalStageAtom_CanOptIntoBaseCriticalChance` |
+| Increased criticality | `ModifyCriticalStage` atom + damage trace modifier | `CriticalStageAtom_CanForceCriticalDamageWithoutHardcodingTechniqueIds` |
+| Entry hazards | side token with `SwitchIn` direct-damage effect | `SideHazard_DamagesIncomingGroundedCombatant_OnSwitchIn` |
+| Charge/release techniques | `QueueContinuation` + `IsContinuationRelease`/field-token guards | `ContinuationTechnique_ChargesThenReleases_UnlessFieldTokenSkipsCharge` |
+| Relay | `SwitchActive` + tagged `TransferTokens` | `RelayTechnique_SwitchesAndTransfersOnlyTaggedTokens` |
+| Self defeat | normal damage + `SelfFaint` atom | `SelfFaintAtom_CanModelExplosionStyleTechnique` |
+| Trait/loadout slots | `TraitSlotDefinition`, trait `slotId`, and `traitsBySlot` strict validation | `JsonPackLoader_LoadsTraitSlotsAndSlotEffects`, `ContentPackValidator_StrictModeReportsTraitSlotMismatches` |
+| Switch traits | trait effects using `SwitchIn`, `SwitchOut`, `OpponentActive`, stat-stage changes, and token-tag clearing | `TraitSlots_CanModelSwitchInAndSwitchOutPassives` |
+| Equipment triggers | trait effects using end-round healing, trait activation, slot clearing, and token-tag clearing | `EquipmentTraits_CanHealAndConsumeTheirSlot` |
+| Trait combat modifiers | trait effects using plan-priority, modify-damage, after-hit reactions, and trait-sourced events/damage | `TraitEffects_CanModifyActionOrderDamageAndReactAfterHits` |
+| Contact-sensitive reactions | content-defined interaction tags plus `TechniqueHasTag` guards on after-hit trait effects | `TraitEffects_CanModifyActionOrderDamageAndReactAfterHits` |
+| Technique locks | generic technique-lock atoms and mismatch guard remember the selected technique until cleared | `TechniqueLockAtoms_BlockMismatchedTechniqueUntilCleared` |
+| Immediate consumable cleanup | action-phase trait-slot clearing plus token-tag clearing can consume equipment before the holder's pending action resolves | `EquipmentTraits_CanHealAndConsumeTheirSlot` |
+| Full pluggable roster | `combatants` array in `pack.json` + `CreateCombatant` | `OriginalPack_LoadsRosterTechniquesAndPresentationWithoutCodeRegistration` |
+| Pack-loaded equivalent mechanics | original `aether-circuit` techniques loaded from JSON | `OriginalPack_CanRunReferenceEquivalentMechanicsWithOriginalCombatants` |
+| Partial-pack authoring warnings | `ContentPackValidator.ValidateAuthoring` reports unresolved `missing-*` references as warnings | `ContentPackValidator_AuthoringModeReportsUnresolvedPartialReferencesAsWarnings` |
+| Composed-pack graph validation | `ContentPackValidator.ValidateStrict` over composed rules and presentation | `ContentPackValidator_StrictModeReportsUnresolvedComposedReferences` |
+| JSON-authored status primitives | pack JSON can load selectors, damage/action-stat modifiers, token clearing, healing, damage-and-fail atoms, token-tag guards, switch-action guards, and action-hit/damage-dealt guards | `JsonPackLoader_LoadsStatusEffectPrimitives` |
+| Presentation anchors | projectile and flash steps parse standard battle/layout anchors | `JsonPackLoader_LoadsBattleLayoutAnchorsForPresentationSteps` |
+| Presentation event sync | `syncBattleEvent` steps align impact frames with runtime battle events and declare hit-pause timing | `JsonPackLoader_LoadsBattleEventSyncStepsForImpactFrames` |
+| Presentation camera controls | `shakeCamera` and `zoomCamera` steps add scene or anchor-focused camera emphasis without asset references | `JsonPackLoader_LoadsCameraShakeAndZoomSteps` |
+| Token-driven presentation overlays | `showTokenOverlay` links token ids to overlay assets, target anchors, layers, duration, and looping | `JsonPackLoader_LoadsTokenOverlaySteps` |
+| Particle presentation bursts | `emitParticles` links a particle asset to an origin anchor, count, spread radius, duration, lifetime, and layer | `JsonPackLoader_LoadsParticleEmissionSteps` |
+
+Before adding a one-off native mechanic, add a failing test here first. If it can
+be expressed by composing existing atoms, prefer content. If not, add a reusable
+atom, guard, or formula primitive.

@@ -1,0 +1,1041 @@
+using SuppaBattle.Content;
+using SuppaBattle.Core;
+using SuppaBattle.Presentation;
+
+namespace SuppaBattle.Tests;
+
+public sealed class ContentPackTests
+{
+    [Fact]
+    public void JsonPackLoader_LoadsRulesetPresentationAndStableContentHash()
+    {
+        const string json = """
+        {
+          "id": "demo-pack",
+          "ruleset": {
+            "id": "demo-rules",
+            "affinities": [
+              { "id": "spark", "displayNames": { "en": "Electric", "es": "Eléctrico" }, "tags": [ "energy" ] },
+              { "id": "shell" }
+            ],
+            "affinityChart": {
+              "spark": { "shell": 2.0 }
+            },
+            "statSchema": {
+              "health": "vitality",
+              "action": "tempo",
+              "offenseByCategory": { "ranged": "force" },
+              "defenseByCategory": { "ranged": "guard" }
+            },
+            "damageModel": {
+              "kind": "powerPlusStatDelta",
+              "criticalMultiplier": 1.5
+            },
+            "resourceExhaustion": {
+              "fallbackTechniqueId": "last-resort"
+            },
+            "statDerivation": {
+              "kind": "scaled",
+              "levelStatId": "level",
+              "defaultLevel": 10,
+              "defaultIndividualValue": 1
+            },
+            "statProfiles": [
+              { "id": "hasty", "statMultipliers": { "tempo": 1.1, "guard": 0.9 } }
+            ],
+            "tokens": [
+              { "id": "barrier", "scope": "combatant", "tags": [ "defensive" ] }
+            ],
+            "techniques": [
+              {
+                "id": "spark-bolt",
+                "displayName": "Spark Bolt",
+                "displayNames": { "en": "Spark Bolt", "es": "Rayo Chispa" },
+                "descriptions": { "en": "A crackling bolt.", "es": "Un rayo crepitante." },
+                "affinityId": "spark",
+                "categoryId": "ranged",
+                "power": 50,
+                "accuracy": 100,
+                "bypassAccuracyCheck": true,
+                "baseResource": 12,
+                "effects": [
+                  { "phase": "afterAction", "kind": "applyToken", "target": "user", "tokenId": "barrier", "duration": 1 },
+                  { "phase": "afterAction", "kind": "modifyStatStage", "target": "user", "statId": "force", "amount": 1 }
+                ]
+              },
+              {
+                "id": "last-resort",
+                "categoryId": "ranged",
+                "power": 30,
+                "resourceCost": 0
+              }
+            ],
+            "combatants": [
+              {
+                "id": "demo-critter",
+                "displayName": "Demo Critter",
+                "displayNames": { "en": "Demo Critter", "es": "Criatura Demo" },
+                "affinityIds": [ "spark" ],
+                "stats": { "vitality": 100, "force": 30, "guard": 20, "tempo": 40 },
+                "techniqueIds": [ "spark-bolt" ],
+                "baseStats": { "vitality": 70, "force": 30, "guard": 20, "tempo": 40 },
+                "presets": [
+                  {
+                    "id": "fast-caster",
+                    "name": "Fast Caster",
+                    "techniqueIds": [ "spark-bolt" ],
+                    "level": 10,
+                    "statProfileId": "hasty",
+                    "individualValues": { "vitality": 1, "force": 1, "guard": 1, "tempo": 1 },
+                    "effortValues": { "vitality": 4, "force": 252, "guard": 0, "tempo": 252 }
+                  }
+                ]
+              }
+            ]
+          },
+          "presentation": {
+            "animations": [
+              {
+                "id": "spark-bolt",
+                "root": {
+                  "kind": "sequence",
+                  "steps": [
+                    { "kind": "playSound", "soundId": "spark-bolt" },
+                    { "kind": "spawnProjectile", "spriteKey": "spark", "origin": "user", "destination": "target", "durationMs": 250 }
+                  ]
+                }
+              }
+            ],
+            "assets": [
+              { "id": "spark", "path": "effects/spark.png", "kind": "sprite" }
+            ]
+          }
+        }
+        """;
+
+        var first = ContentPackLoader.LoadJson(json);
+        var second = ContentPackLoader.LoadJson(json);
+
+        Assert.Equal("demo-pack", first.Id);
+        Assert.Equal(first.ContentHash, second.ContentHash);
+        Assert.Equal("Rayo Chispa", first.Ruleset.GetTechnique("spark-bolt").GetDisplayName("es"));
+        Assert.Equal("last-resort", first.Ruleset.ResourceExhaustion.FallbackTechniqueId);
+        Assert.True(first.Ruleset.GetTechnique("spark-bolt").BypassAccuracyCheck);
+        Assert.Equal(12, first.Ruleset.GetTechnique("spark-bolt").BaseResource);
+        Assert.Contains(first.Ruleset.GetTechnique("spark-bolt").Effects, effect =>
+            effect.Kind == AtomKind.ModifyStatStage &&
+            effect.StatId == "force");
+        Assert.Equal("Un rayo crepitante.", first.Ruleset.GetTechnique("spark-bolt").GetDescription("es"));
+        Assert.Equal("Electric", first.Ruleset.FindAffinity("spark")!.GetDisplayName("en"));
+        var demoCritter = first.Ruleset.GetCombatantArchetype("demo-critter");
+        Assert.Equal("Criatura Demo", demoCritter.GetDisplayName("es"));
+        Assert.Equal(70, demoCritter.BaseStats["vitality"]);
+        var preset = Assert.Single(demoCritter.Presets);
+        Assert.Equal("fast-caster", preset.Id);
+        Assert.Equal("Fast Caster", preset.DisplayName);
+        Assert.Equal("hasty", preset.StatProfileId);
+        Assert.Equal(10, preset.Level);
+        Assert.Equal(1, preset.IndividualValues["tempo"]);
+        Assert.Equal(["spark-bolt"], preset.TechniqueIds);
+        Assert.Equal(252, preset.EffortValues["tempo"]);
+        Assert.Equal("level", first.Ruleset.StatDerivation!.LevelStatId);
+        Assert.Equal(1.1m, Assert.Single(first.Ruleset.StatProfiles, x => x.Id == "hasty").StatMultipliers["tempo"]);
+        Assert.Equal(34, first.Ruleset.CreateCombatant("derived-demo", "left", "demo-critter", "fast-caster").Stats["vitality"]);
+        Assert.Equal(20, first.Ruleset.CreateCombatant("derived-demo-2", "left", "demo-critter", "fast-caster").Stats["tempo"]);
+        Assert.IsType<SequenceStep>(first.Presentation.GetAnimation("spark-bolt").Root);
+    }
+
+    [Fact]
+    public void PresentationDefinition_RejectsMissingAssetReferences()
+    {
+        var presentation = new PresentationDefinition(
+            Animations:
+            [
+                new AnimationDefinition(
+                    "missing-projectile",
+                    new SpawnProjectileStep("unknown", ActorAnchor.User, ActorAnchor.Target, DurationMs: 120)),
+            ],
+            Assets: []);
+
+        var error = Assert.Throws<ContentValidationException>(() => presentation.Validate());
+        Assert.Contains("unknown", error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void JsonPackLoader_LoadsBattleLayoutAnchorsForPresentationSteps()
+    {
+        const string json = """
+        {
+          "id": "anchor-pack",
+          "presentation": {
+            "animations": [
+              {
+                "id": "anchor-demo",
+                "root": {
+                  "kind": "sequence",
+                  "steps": [
+                    {
+                      "kind": "spawnProjectile",
+                      "spriteKey": "bolt",
+                      "origin": "userBack",
+                      "destination": "targetCenter",
+                      "durationMs": 180
+                    },
+                    {
+                      "kind": "flash",
+                      "target": "field",
+                      "color": "#ffffff",
+                      "durationMs": 80
+                    }
+                  ]
+                }
+              }
+            ],
+            "assets": [
+              { "id": "bolt", "path": "effects/bolt.png", "kind": "sprite" }
+            ]
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+        var sequence = Assert.IsType<SequenceStep>(pack.Presentation.GetAnimation("anchor-demo").Root);
+
+        var projectile = Assert.IsType<SpawnProjectileStep>(sequence.Steps[0]);
+        Assert.Equal("UserBack", projectile.Origin.ToString());
+        Assert.Equal("TargetCenter", projectile.Destination.ToString());
+
+        var flash = Assert.IsType<FlashStep>(sequence.Steps[1]);
+        Assert.Equal("Field", flash.Target.ToString());
+    }
+
+    [Fact]
+    public void JsonPackLoader_LoadsSpriteFrameAndAnimatedSpritePlaybackSteps()
+    {
+        const string json = """
+        {
+          "id": "sprite-pack",
+          "presentation": {
+            "animations": [
+              {
+                "id": "sprite-demo",
+                "root": {
+                  "kind": "sequence",
+                  "steps": [
+                    {
+                      "kind": "showSpriteFrame",
+                      "spriteKey": "caster-sheet",
+                      "target": "userFront",
+                      "frameIndex": 2,
+                      "durationMs": 90
+                    },
+                    {
+                      "kind": "playSpriteAnimation",
+                      "spriteKey": "caster-run",
+                      "target": "targetBack",
+                      "startFrame": 1,
+                      "frameCount": 4,
+                      "frameDurationMs": 75,
+                      "loop": true
+                    }
+                  ]
+                }
+              }
+            ],
+            "assets": [
+              { "id": "caster-sheet", "path": "combatants/caster/sheet.png", "kind": "spriteSheet" },
+              { "id": "caster-run", "path": "combatants/caster/run.gif", "kind": "animatedSprite" }
+            ]
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+        var sequence = Assert.IsType<SequenceStep>(pack.Presentation.GetAnimation("sprite-demo").Root);
+
+        var frame = Assert.IsType<ShowSpriteFrameStep>(sequence.Steps[0]);
+        Assert.Equal("caster-sheet", frame.SpriteKey);
+        Assert.Equal(ActorAnchor.UserFront, frame.Target);
+        Assert.Equal(2, frame.FrameIndex);
+        Assert.Equal(90, frame.DurationMs);
+
+        var animation = Assert.IsType<PlaySpriteAnimationStep>(sequence.Steps[1]);
+        Assert.Equal("caster-run", animation.SpriteKey);
+        Assert.Equal(ActorAnchor.TargetBack, animation.Target);
+        Assert.Equal(1, animation.StartFrame);
+        Assert.Equal(4, animation.FrameCount);
+        Assert.Equal(75, animation.FrameDurationMs);
+        Assert.True(animation.Loop);
+
+        Assert.Equal(["caster-sheet", "caster-run"], sequence.ReferencedAssetIds());
+        pack.Presentation.Validate();
+    }
+
+    [Fact]
+    public void JsonPackLoader_LoadsBattleEventSyncStepsForImpactFrames()
+    {
+        const string json = """
+        {
+          "id": "impact-pack",
+          "presentation": {
+            "animations": [
+              {
+                "id": "impact-demo",
+                "root": {
+                  "kind": "sequence",
+                  "steps": [
+                    {
+                      "kind": "spawnProjectile",
+                      "spriteKey": "bolt",
+                      "origin": "user",
+                      "destination": "target",
+                      "durationMs": 180
+                    },
+                    {
+                      "kind": "syncBattleEvent",
+                      "eventKind": "damageApplied",
+                      "sourceId": "impact-demo",
+                      "occurrence": 1,
+                      "pauseMs": 60
+                    },
+                    {
+                      "kind": "flash",
+                      "target": "target",
+                      "color": "#ffffff",
+                      "durationMs": 80
+                    }
+                  ]
+                }
+              }
+            ],
+            "assets": [
+              { "id": "bolt", "path": "effects/bolt.png", "kind": "sprite" }
+            ]
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+        var sequence = Assert.IsType<SequenceStep>(pack.Presentation.GetAnimation("impact-demo").Root);
+
+        var sync = Assert.IsType<SyncBattleEventStep>(sequence.Steps[1]);
+        Assert.Equal(BattleEventKind.DamageApplied, sync.EventKind);
+        Assert.Equal("impact-demo", sync.SourceId);
+        Assert.Equal(1, sync.Occurrence);
+        Assert.Equal(60, sync.PauseMs);
+        Assert.Equal([sync], sequence.BattleEventSyncs());
+        Assert.Equal(["bolt"], sequence.ReferencedAssetIds());
+    }
+
+    [Fact]
+    public void JsonPackLoader_LoadsCameraShakeAndZoomSteps()
+    {
+        const string json = """
+        {
+          "id": "camera-pack",
+          "presentation": {
+            "animations": [
+              {
+                "id": "camera-demo",
+                "root": {
+                  "kind": "sequence",
+                  "steps": [
+                    {
+                      "kind": "shakeCamera",
+                      "target": "scene",
+                      "magnitude": 0.35,
+                      "durationMs": 120
+                    },
+                    {
+                      "kind": "zoomCamera",
+                      "target": "targetCenter",
+                      "scale": 1.18,
+                      "durationMs": 160
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+        var sequence = Assert.IsType<SequenceStep>(pack.Presentation.GetAnimation("camera-demo").Root);
+
+        var shake = Assert.IsType<ShakeCameraStep>(sequence.Steps[0]);
+        Assert.Equal(ActorAnchor.Scene, shake.Target);
+        Assert.Equal(0.35m, shake.Magnitude);
+        Assert.Equal(120, shake.DurationMs);
+
+        var zoom = Assert.IsType<ZoomCameraStep>(sequence.Steps[1]);
+        Assert.Equal(ActorAnchor.TargetCenter, zoom.Target);
+        Assert.Equal(1.18m, zoom.Scale);
+        Assert.Equal(160, zoom.DurationMs);
+        Assert.Empty(sequence.ReferencedAssetIds());
+    }
+
+    [Fact]
+    public void JsonPackLoader_LoadsTokenOverlaySteps()
+    {
+        const string json = """
+        {
+          "id": "overlay-pack",
+          "ruleset": {
+            "tokens": [
+              { "id": "burning", "scope": "combatant" }
+            ]
+          },
+          "presentation": {
+            "animations": [
+              {
+                "id": "burning-overlay",
+                "root": {
+                  "kind": "showTokenOverlay",
+                  "tokenId": "burning",
+                  "overlayAssetId": "burning-aura",
+                  "target": "targetCenter",
+                  "layer": "status",
+                  "durationMs": 240,
+                  "loop": true
+                }
+              }
+            ],
+            "assets": [
+              { "id": "burning-aura", "path": "overlays/burning-aura.gif", "kind": "animatedSprite" }
+            ]
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+        var overlay = Assert.IsType<ShowTokenOverlayStep>(pack.Presentation.GetAnimation("burning-overlay").Root);
+
+        Assert.Equal("burning", overlay.TokenId);
+        Assert.Equal("burning-aura", overlay.OverlayAssetId);
+        Assert.Equal(ActorAnchor.TargetCenter, overlay.Target);
+        Assert.Equal("status", overlay.Layer);
+        Assert.Equal(240, overlay.DurationMs);
+        Assert.True(overlay.Loop);
+        Assert.Equal("burning-aura", overlay.ReferencedAssetIds().Single());
+        Assert.Equal("burning", overlay.ReferencedTokenIds().Single());
+        Assert.True(ContentPackValidator.ValidateStrict(pack).IsValid);
+    }
+
+    [Fact]
+    public void JsonPackLoader_LoadsParticleEmissionSteps()
+    {
+        const string json = """
+        {
+          "id": "particle-pack",
+          "presentation": {
+            "animations": [
+              {
+                "id": "particle-demo",
+                "root": {
+                  "kind": "emitParticles",
+                  "particleAssetId": "spark-particle",
+                  "origin": "targetCenter",
+                  "count": 18,
+                  "spreadRadius": 28.5,
+                  "durationMs": 140,
+                  "particleLifetimeMs": 420,
+                  "layer": "impact"
+                }
+              }
+            ],
+            "assets": [
+              { "id": "spark-particle", "path": "effects/spark-particle.png", "kind": "particleSprite" }
+            ]
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+        var particles = Assert.IsType<EmitParticlesStep>(pack.Presentation.GetAnimation("particle-demo").Root);
+
+        Assert.Equal("spark-particle", particles.ParticleAssetId);
+        Assert.Equal(ActorAnchor.TargetCenter, particles.Origin);
+        Assert.Equal(18, particles.Count);
+        Assert.Equal(28.5m, particles.SpreadRadius);
+        Assert.Equal(140, particles.DurationMs);
+        Assert.Equal(420, particles.ParticleLifetimeMs);
+        Assert.Equal("impact", particles.Layer);
+        Assert.Equal("spark-particle", particles.ReferencedAssetIds().Single());
+        pack.Presentation.Validate();
+    }
+
+    [Fact]
+    public void ContentPackValidator_StrictModeReportsMissingTokenOverlayReferences()
+    {
+        const string json = """
+        {
+          "id": "missing-overlay-token",
+          "presentation": {
+            "animations": [
+              {
+                "id": "bad-overlay",
+                "root": {
+                  "kind": "showTokenOverlay",
+                  "tokenId": "missing-token",
+                  "overlayAssetId": "burning-aura",
+                  "target": "targetCenter"
+                }
+              }
+            ],
+            "assets": [
+              { "id": "burning-aura", "path": "overlays/burning-aura.gif", "kind": "animatedSprite" }
+            ]
+          }
+        }
+        """;
+
+        var result = ContentPackValidator.ValidateStrict(ContentPackLoader.LoadJson(json));
+
+        Assert.Contains(result.Issues, HasIssue("missing-token", "presentation.animations.bad-overlay.tokenRefs[0]"));
+    }
+
+    [Fact]
+    public void ContentPackValidator_AuthoringModeReportsUnresolvedPartialReferencesAsWarnings()
+    {
+        const string json = """
+        {
+          "id": "partial-authoring-pack",
+          "ruleset": {
+            "combatants": [
+              {
+                "id": "draft-fighter",
+                "stats": { "health": 100, "attack": 30, "defense": 20, "speed": 15 },
+                "techniquePoolIds": [ "future-technique" ]
+              }
+            ]
+          }
+        }
+        """;
+        var pack = ContentPackLoader.LoadJson(json);
+
+        var authoring = ContentPackValidator.ValidateAuthoring(pack);
+        var strict = ContentPackValidator.ValidateStrict(pack);
+
+        Assert.True(authoring.IsValid);
+        var warning = Assert.Single(authoring.Issues);
+        Assert.Equal(ContentPackValidationSeverity.Warning, warning.Severity);
+        Assert.Equal("missing-technique", warning.Code);
+        Assert.Equal("ruleset.combatants.draft-fighter.techniquePoolIds[0]", warning.Path);
+
+        var strictIssue = Assert.Single(strict.Issues);
+        Assert.Equal(ContentPackValidationSeverity.Error, strictIssue.Severity);
+        Assert.Equal(warning.Code, strictIssue.Code);
+        Assert.Equal(warning.Path, strictIssue.Path);
+    }
+
+    [Fact]
+    public void ContentPackValidator_StrictModeReportsMissingResourceFallbackTechnique()
+    {
+        const string json = """
+        {
+          "id": "missing-resource-fallback",
+          "ruleset": {
+            "resourceExhaustion": {
+              "fallbackTechniqueId": "not-loaded-yet"
+            }
+          }
+        }
+        """;
+
+        var result = ContentPackValidator.ValidateStrict(ContentPackLoader.LoadJson(json));
+
+        Assert.Contains(result.Issues, HasIssue("missing-technique", "ruleset.resourceExhaustion.fallbackTechniqueId"));
+    }
+
+    [Fact]
+    public void JsonPackLoader_LoadsTraitSlotsAndSlotEffects()
+    {
+        const string json = """
+        {
+          "id": "slot-pack",
+          "ruleset": {
+            "id": "slot-rules",
+            "affinities": [ { "id": "neutral" } ],
+            "statSchema": {
+              "health": "hp",
+              "action": "speed",
+              "offenseByCategory": { "physical": "attack" },
+              "defenseByCategory": { "physical": "defense" }
+            },
+            "damageModel": { "kind": "powerPlusStatDelta", "criticalMultiplier": 1.5 },
+            "traitSlots": [
+              { "id": "passive", "displayNames": { "en": "Passive" }, "tags": [ "passive" ] },
+              { "id": "equipment", "displayNames": { "en": "Equipment" }, "tags": [ "equipment" ] }
+            ],
+            "tokens": [
+              { "id": "burn", "scope": "combatant", "tags": [ "major-status" ] }
+            ],
+            "traits": [
+              {
+                "id": "purge-charm",
+                "slotId": "equipment",
+                "effects": [
+                  { "phase": "endRound", "kind": "activateTrait", "target": "sourceOwner" },
+                  { "phase": "endRound", "kind": "clearTokensByTag", "target": "sourceOwner", "tokenTag": "major-status" },
+                  { "phase": "endRound", "kind": "clearTraitSlot", "target": "sourceOwner", "traitSlotId": "equipment" }
+                ]
+              }
+            ],
+            "techniques": [
+              { "id": "jab", "categoryId": "melee", "power": 40 }
+            ],
+            "combatants": [
+              {
+                "id": "fighter",
+                "affinityIds": [ "neutral" ],
+                "stats": { "hp": 100, "attack": 50, "defense": 40, "speed": 90 },
+                "techniqueIds": [ "jab" ],
+                "traitsBySlot": { "equipment": "purge-charm" }
+              }
+            ]
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+
+        Assert.Equal("Equipment", pack.Ruleset.GetTraitSlot("equipment").GetDisplayName("en"));
+        Assert.Contains(pack.Ruleset.GetTraitSlot("equipment").Tags, tag => tag == "equipment");
+        var trait = Assert.Single(pack.Ruleset.Traits, t => t.Id == "purge-charm");
+        Assert.Contains(trait.Effects, effect => effect.Kind == AtomKind.ActivateTrait);
+        Assert.Contains(trait.Effects, effect =>
+            effect.Kind == AtomKind.ClearTokensByTag &&
+            effect.TokenTag == "major-status");
+        Assert.Contains(trait.Effects, effect =>
+            effect.Kind == AtomKind.ClearTraitSlot &&
+            effect.TraitSlotId == "equipment");
+        Assert.True(ContentPackValidator.ValidateStrict(pack).IsValid);
+    }
+
+    [Fact]
+    public void ContentPackValidator_StrictModeReportsTraitSlotMismatches()
+    {
+        const string json = """
+        {
+          "id": "invalid-slots",
+          "ruleset": {
+            "id": "invalid-slots",
+            "affinities": [ { "id": "neutral" } ],
+            "statSchema": {
+              "health": "hp",
+              "action": "speed",
+              "offenseByCategory": { "physical": "attack" },
+              "defenseByCategory": { "physical": "defense" }
+            },
+            "damageModel": { "kind": "powerPlusStatDelta", "criticalMultiplier": 1.5 },
+            "traitSlots": [
+              { "id": "passive" },
+              { "id": "equipment" }
+            ],
+            "traits": [
+              { "id": "shock-skin", "slotId": "passive" },
+              { "id": "orphan", "slotId": "missing-slot" }
+            ],
+            "techniques": [
+              { "id": "jab", "categoryId": "melee", "power": 40 }
+            ],
+            "combatants": [
+              {
+                "id": "fighter",
+                "affinityIds": [ "neutral" ],
+                "stats": { "hp": 100, "attack": 50, "defense": 40, "speed": 90 },
+                "techniqueIds": [ "jab" ],
+                "traitsBySlot": {
+                  "equipment": "shock-skin",
+                  "unknown-slot": "shock-skin"
+                }
+              }
+            ]
+          }
+        }
+        """;
+
+        var result = ContentPackValidator.ValidateStrict(ContentPackLoader.LoadJson(json));
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Issues, HasIssue("missing-trait-slot", "ruleset.traits.orphan.slotId"));
+        Assert.Contains(result.Issues, HasIssue("trait-slot-mismatch", "ruleset.combatants.fighter.traitsBySlot.equipment"));
+        Assert.Contains(result.Issues, HasIssue("missing-trait-slot", "ruleset.combatants.fighter.traitsBySlot.unknown-slot"));
+    }
+
+    [Fact]
+    public void JsonPackLoader_AllowsCombatantTechniqueReferencesFromFuturePacks()
+    {
+        const string json = """
+        {
+          "id": "roster-pack",
+          "ruleset": {
+            "id": "roster-rules",
+            "affinities": [ { "id": "neutral" } ],
+            "statSchema": {
+              "health": "hp",
+              "action": "speed",
+              "offenseByCategory": { "physical": "attack" },
+              "defenseByCategory": { "physical": "defense" }
+            },
+            "damageModel": { "kind": "powerPlusStatDelta", "criticalMultiplier": 1.5 },
+            "combatants": [
+              {
+                "id": "roster-entry",
+                "displayName": "Roster Entry",
+                "affinityIds": [ "neutral" ],
+                "stats": { "hp": 100, "attack": 50, "defense": 40, "speed": 90 },
+                "techniqueIds": [ "not-loaded-yet" ],
+                "techniquePoolIds": [ "not-loaded-yet", "future-technique" ]
+              }
+            ]
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+        var archetype = pack.Ruleset.GetCombatantArchetype("roster-entry");
+
+        Assert.Equal(["not-loaded-yet"], archetype.TechniqueIds);
+        Assert.Equal(["not-loaded-yet", "future-technique"], archetype.TechniquePoolIds);
+    }
+
+    [Fact]
+    public void JsonPackLoader_LoadsStatusEffectPrimitives()
+    {
+        const string json = """
+        {
+          "id": "status-pack",
+          "ruleset": {
+            "id": "status-rules",
+            "tokens": [
+              {
+                "id": "burn",
+                "scope": "combatant",
+                "tags": [ "major-status" ],
+                "effects": [
+                  {
+                    "phase": "modifyDamage",
+                    "kind": "modifyDamage",
+                    "amount": 0.5,
+                    "detailId": "burn.physical-damage",
+                    "when": {
+                      "kind": "all",
+                      "children": [
+                        { "kind": "sourceOwnerIsUser" },
+                        { "kind": "techniqueCategoryIs", "categories": [ "physical" ] }
+                      ]
+                    }
+                  },
+                  {
+                    "phase": "endRound",
+                    "kind": "dealDamage",
+                    "target": "sourceOwner",
+                    "amount": {
+                      "kind": "divide",
+                      "left": { "kind": "maxHealth", "actor": "sourceOwner" },
+                      "right": 16
+                    },
+                    "when": { "kind": "sourceOwnerIsUser" }
+                  }
+                ]
+              },
+              {
+                "id": "freeze",
+                "scope": "combatant",
+                "tags": [ "major-status" ],
+                "effects": [
+                  {
+                    "phase": "beforeAction",
+                    "kind": "clearToken",
+                    "target": "user",
+                    "tokenId": "freeze",
+                    "chancePercent": 20,
+                    "when": { "kind": "actorHasTokenTag", "actor": "user", "tag": "major-status" }
+                  }
+                ]
+              },
+              {
+                "id": "confusion",
+                "scope": "combatant",
+                "tags": [ "volatile" ],
+                "effects": [
+                  {
+                    "phase": "beforeAction",
+                    "kind": "damageAndFailAction",
+                    "target": "user",
+                    "amount": {
+                      "kind": "divide",
+                      "left": { "kind": "maxHealth", "actor": "user" },
+                      "right": 8
+                    },
+                    "detailId": "confusion",
+                    "when": { "kind": "sourceOwnerIsUser" }
+                  }
+                ]
+              },
+              {
+                "id": "leech-seed",
+                "scope": "combatant",
+                "tags": [ "volatile" ],
+                "effects": [
+                  {
+                    "phase": "endRound",
+                    "kind": "heal",
+                    "target": "tokenSource",
+                    "amount": {
+                      "kind": "divide",
+                      "left": { "kind": "maxHealth", "actor": "sourceOwner" },
+                      "right": 8
+                    },
+                    "when": { "kind": "sourceOwnerIsUser" }
+                  }
+                ]
+              },
+              {
+                "id": "trapped",
+                "scope": "combatant",
+                "tags": [ "volatile" ],
+                "effects": [
+                  {
+                    "phase": "beforeAction",
+                    "kind": "failAction",
+                    "detailId": "trapped",
+                    "when": { "kind": "isSwitchAction" }
+                  }
+                ]
+              }
+            ],
+            "techniques": [
+              {
+                "id": "ember",
+                "categoryId": "special",
+                "power": 40,
+                "effects": [
+                  {
+                    "phase": "afterAction",
+                    "kind": "applyToken",
+                    "target": "target",
+                    "tokenId": "burn",
+                    "chancePercent": 10,
+                    "when": { "kind": "damageDealt" }
+                  }
+                ]
+              },
+              {
+                "id": "drowse-dust",
+                "categoryId": "status",
+                "effects": [
+                  {
+                    "phase": "afterAction",
+                    "kind": "applyToken",
+                    "target": "target",
+                    "tokenId": "freeze",
+                    "duration": 3,
+                    "when": { "kind": "actionHit" }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+        var burn = pack.Ruleset.FindToken("burn")!;
+        var freeze = pack.Ruleset.FindToken("freeze")!;
+        var confusion = pack.Ruleset.FindToken("confusion")!;
+        var leechSeed = pack.Ruleset.FindToken("leech-seed")!;
+        var trapped = pack.Ruleset.FindToken("trapped")!;
+        var ember = pack.Ruleset.GetTechnique("ember");
+        var drowseDust = pack.Ruleset.GetTechnique("drowse-dust");
+
+        Assert.Contains("major-status", burn.Tags);
+        Assert.Contains(burn.Effects, effect =>
+            effect.Kind == AtomKind.ModifyDamage &&
+            effect.Amount!.Value == 0.5m &&
+            effect.Guard!.Kind == GuardKind.All);
+        Assert.Contains(burn.Effects, effect =>
+            effect.Kind == AtomKind.DealDamage &&
+            effect.Target == ActorSelector.SourceOwner &&
+            effect.Guard!.Kind == GuardKind.SourceOwnerIsUser);
+        Assert.Contains(freeze.Effects, effect =>
+            effect.Kind == AtomKind.ClearToken &&
+            effect.ChancePercent!.Value == 20 &&
+            effect.Guard!.Kind == GuardKind.ActorHasTokenTag);
+        Assert.Contains(confusion.Effects, effect =>
+            effect.Kind == AtomKind.DamageAndFailAction &&
+            effect.Target == ActorSelector.User &&
+            effect.DetailId == "confusion");
+        Assert.Contains(leechSeed.Effects, effect =>
+            effect.Kind == AtomKind.Heal &&
+            effect.Target == ActorSelector.TokenSource);
+        Assert.Contains(trapped.Effects, effect =>
+            effect.Kind == AtomKind.FailAction &&
+            effect.Guard!.Kind == GuardKind.IsSwitchAction);
+        Assert.Contains(ember.Effects, effect =>
+            effect.Kind == AtomKind.ApplyToken &&
+            effect.Guard!.Kind == GuardKind.DamageDealt);
+        Assert.Contains(drowseDust.Effects, effect =>
+            effect.Kind == AtomKind.ApplyToken &&
+            effect.Guard!.Kind == GuardKind.ActionHit);
+    }
+
+    [Fact]
+    public void ContentPackComposer_MergesRulesTechniqueRosterAndPresentationPacks()
+    {
+        var rulesPack = ContentPackLoader.LoadJson("""
+        {
+          "id": "rules-pack",
+          "ruleset": {
+            "id": "composed",
+            "affinities": [ { "id": "neutral" } ],
+            "statSchema": {
+              "health": "hp",
+              "action": "speed",
+              "offenseByCategory": { "physical": "attack" },
+              "defenseByCategory": { "physical": "defense" }
+            },
+            "damageModel": { "kind": "powerPlusStatDelta", "criticalMultiplier": 1.5 }
+          }
+        }
+        """);
+
+        var techniquePack = ContentPackLoader.LoadJson("""
+        {
+          "id": "technique-pack",
+          "ruleset": {
+            "id": "composed",
+            "techniques": [
+              { "id": "jab", "displayName": "Jab", "categoryId": "physical", "power": 40 }
+            ]
+          }
+        }
+        """);
+
+        var rosterPack = ContentPackLoader.LoadJson("""
+        {
+          "id": "roster-pack",
+          "ruleset": {
+            "id": "composed",
+            "combatants": [
+              {
+                "id": "fighter",
+                "displayName": "Fighter",
+                "affinityIds": [ "neutral" ],
+                "stats": { "hp": 100, "attack": 50, "defense": 40, "speed": 90 },
+                "techniqueIds": [ "jab" ],
+                "techniquePoolIds": [ "jab", "future-technique" ],
+                "portraitAssetId": "fighter-front"
+              }
+            ]
+          },
+          "presentation": {
+            "assets": [
+              { "id": "fighter-front", "path": "../assets/fighter/front.png", "kind": "sprite" }
+            ]
+          }
+        }
+        """);
+
+        var composed = ContentPackComposer.Compose("composed-pack", rulesPack, techniquePack, rosterPack);
+
+        Assert.Equal("jab", composed.Ruleset.GetTechnique("jab").Id);
+        Assert.Equal("future-technique", composed.Ruleset.GetCombatantArchetype("fighter").TechniquePoolIds[1]);
+        Assert.Contains(composed.Presentation.Assets, asset => asset.Id == "fighter-front");
+    }
+
+    [Fact]
+    public void ContentPackValidator_StrictModeReportsUnresolvedComposedReferences()
+    {
+        var pack = ContentPackLoader.LoadJson("""
+        {
+          "id": "invalid-pack",
+          "ruleset": {
+            "id": "invalid",
+            "affinities": [ { "id": "neutral" } ],
+            "statSchema": {
+              "health": "hp",
+              "action": "speed",
+              "offenseByCategory": { "physical": "attack" },
+              "defenseByCategory": { "physical": "defense" }
+            },
+            "damageModel": { "kind": "powerPlusStatDelta", "criticalMultiplier": 1.5 },
+            "tokens": [
+              { "id": "known-token", "scope": "combatant" }
+            ],
+            "traits": [
+              {
+                "id": "volatile-trait",
+                "slotId": "passive",
+                "effects": [
+                  { "phase": "switchIn", "kind": "applyToken", "target": "user", "tokenId": "missing-trait-token" }
+                ]
+              }
+            ],
+            "techniques": [
+              {
+                "id": "broken-technique",
+                "affinityId": "missing-technique-affinity",
+                "affinityOverrides": { "missing-override-affinity": 2.0 },
+                "categoryId": "physical",
+                "power": 40,
+                "effects": [
+                  { "phase": "afterAction", "kind": "applyToken", "target": "target", "tokenId": "missing-effect-token" },
+                  { "phase": "beforeAction", "kind": "queueContinuation", "continuationTechniqueId": "missing-continuation", "detailId": "charge" },
+                  { "phase": "beforeAction", "kind": "dealDamage", "amount": { "kind": "tokenStacks", "actor": "target", "tokenId": "missing-formula-token" } }
+                ]
+              }
+            ],
+            "combatants": [
+              {
+                "id": "broken-combatant",
+                "affinityIds": [ "missing-combatant-affinity" ],
+                "stats": { "hp": 100, "attack": 50, "defense": 40, "speed": 90 },
+                "techniqueIds": [ "missing-active-technique" ],
+                "techniquePoolIds": [ "missing-pool-technique" ],
+                "traitsBySlot": { "passive": "missing-trait" },
+                "portraitAssetId": "missing-portrait",
+                "presets": [
+                  {
+                    "id": "broken-preset",
+                    "techniqueIds": [],
+                    "statProfileId": "missing-profile",
+                    "individualValues": { "missing-individual-stat": 31 }
+                  }
+                ]
+              }
+            ]
+          },
+          "presentation": {
+            "assets": []
+          }
+        }
+        """);
+
+        var result = ContentPackValidator.ValidateStrict(pack);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Issues, HasIssue("missing-affinity", "ruleset.techniques.broken-technique.affinityId"));
+        Assert.Contains(result.Issues, HasIssue("missing-affinity", "ruleset.techniques.broken-technique.affinityOverrides.missing-override-affinity"));
+        Assert.Contains(result.Issues, HasIssue("missing-token", "ruleset.techniques.broken-technique.effects[0].tokenId"));
+        Assert.Contains(result.Issues, HasIssue("missing-technique", "ruleset.techniques.broken-technique.effects[1].continuationTechniqueId"));
+        Assert.Contains(result.Issues, HasIssue("missing-token", "ruleset.techniques.broken-technique.effects[2].amount.tokenId"));
+        Assert.Contains(result.Issues, HasIssue("missing-affinity", "ruleset.combatants.broken-combatant.affinityIds[0]"));
+        Assert.Contains(result.Issues, HasIssue("missing-technique", "ruleset.combatants.broken-combatant.techniqueIds[0]"));
+        Assert.Contains(result.Issues, HasIssue("missing-technique", "ruleset.combatants.broken-combatant.techniquePoolIds[0]"));
+        Assert.Contains(result.Issues, HasIssue("missing-trait", "ruleset.combatants.broken-combatant.traitsBySlot.passive"));
+        Assert.Contains(result.Issues, HasIssue("missing-asset", "ruleset.combatants.broken-combatant.portraitAssetId"));
+        Assert.Contains(result.Issues, HasIssue("missing-stat-profile", "ruleset.combatants.broken-combatant.presets[0].statProfileId"));
+        Assert.Contains(result.Issues, HasIssue("missing-stat", "ruleset.combatants.broken-combatant.presets[0].individualValues.missing-individual-stat"));
+        Assert.Contains(result.Issues, HasIssue("missing-token", "ruleset.traits.volatile-trait.effects[0].tokenId"));
+    }
+
+    private static Predicate<ContentPackValidationIssue> HasIssue(string code, string path)
+    {
+        return issue => issue.Severity == ContentPackValidationSeverity.Error
+                        && issue.Code == code
+                        && issue.Path == path;
+    }
+}

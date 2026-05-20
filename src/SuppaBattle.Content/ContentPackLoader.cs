@@ -1,0 +1,616 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using SuppaBattle.Core;
+using SuppaBattle.Presentation;
+
+namespace SuppaBattle.Content;
+
+public static class ContentPackLoader
+{
+    public static ContentPackDefinition LoadFile(string path)
+    {
+        return LoadJson(File.ReadAllText(path));
+    }
+
+    public static ContentPackDefinition LoadDirectory(string directory)
+    {
+        return LoadFile(Path.Combine(directory, "pack.json"));
+    }
+
+    public static ContentPackDefinition LoadJson(string json)
+    {
+        using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { AllowTrailingCommas = true });
+        var root = doc.RootElement;
+        var packId = RequiredString(root, "id");
+        var ruleset = root.TryGetProperty("ruleset", out var rulesetElement)
+            ? LoadRuleset(rulesetElement, packId)
+            : new RulesetDefinition(packId);
+        var presentation = root.TryGetProperty("presentation", out var presentationElement)
+            ? LoadPresentation(presentationElement)
+            : new PresentationDefinition([], []);
+
+        return new ContentPackDefinition(
+            packId,
+            ruleset,
+            presentation,
+            ComputeHash(json));
+    }
+
+    private static RulesetDefinition LoadRuleset(JsonElement element, string fallbackId)
+    {
+        var affinities = OptionalArray(element, "affinities")
+            .Select(a => new AffinityDefinition(RequiredString(a, "id"), OptionalStringArray(a, "tags"))
+            {
+                DisplayNames = ReadDisplayNames(a),
+            })
+            .ToArray();
+
+        var chart = new AffinityChart(ReadNestedDecimalMap(OptionalObject(element, "affinityChart")));
+        var statSchema = element.TryGetProperty("statSchema", out var statSchemaElement)
+            ? LoadStatSchema(statSchemaElement)
+            : StatSchema.Default;
+        var damage = element.TryGetProperty("damageModel", out var damageElement)
+            ? LoadDamageModel(damageElement)
+            : DamageModel.PowerPlusStatDelta();
+        var resourceExhaustion = element.TryGetProperty("resourceExhaustion", out var resourceExhaustionElement)
+            ? LoadResourceExhaustionPolicy(resourceExhaustionElement)
+            : new ResourceExhaustionPolicy();
+        var statDerivation = element.TryGetProperty("statDerivation", out var derivationElement)
+            ? LoadStatDerivation(derivationElement)
+            : null;
+        var statProfiles = OptionalArray(element, "statProfiles").Select(LoadStatProfile).ToArray();
+        var traitSlots = OptionalArray(element, "traitSlots").Select(LoadTraitSlot).ToArray();
+        var tokens = OptionalArray(element, "tokens").Select(LoadToken).ToArray();
+        var traits = OptionalArray(element, "traits").Select(LoadTrait).ToArray();
+        var techniques = OptionalArray(element, "techniques").Select(LoadTechnique).ToArray();
+        var combatants = OptionalArray(element, "combatants").Select(LoadCombatantArchetype).ToArray();
+
+        var ruleset = new RulesetDefinition(
+            OptionalString(element, "id") ?? fallbackId,
+            affinities,
+            chart,
+            statSchema,
+            damage,
+            statDerivation,
+            statProfiles,
+            traitSlots,
+            tokens,
+            traits,
+            techniques,
+            combatants,
+            resourceExhaustion);
+        return ruleset;
+    }
+
+    private static StatSchema LoadStatSchema(JsonElement element)
+    {
+        return new StatSchema(
+            RequiredString(element, "health"),
+            RequiredString(element, "action"),
+            ReadStringMap(element.GetProperty("offenseByCategory")),
+            ReadStringMap(element.GetProperty("defenseByCategory")));
+    }
+
+    private static DamageModel LoadDamageModel(JsonElement element)
+    {
+        return new DamageModel(
+            RequiredString(element, "kind"),
+            OptionalDecimal(element, "criticalMultiplier", 1.5m),
+            OptionalDecimal(element, "sameAffinityMultiplier", 1m),
+            OptionalInt(element, "defaultLevel", 50),
+            OptionalString(element, "levelStatId") ?? OptionalString(element, "levelStat"));
+    }
+
+    private static ResourceExhaustionPolicy LoadResourceExhaustionPolicy(JsonElement element)
+    {
+        return new ResourceExhaustionPolicy(OptionalString(element, "fallbackTechniqueId"));
+    }
+
+    private static StatDerivationDefinition LoadStatDerivation(JsonElement element)
+    {
+        var kind = OptionalString(element, "kind") ?? "scaled";
+        return Normalize(kind) switch
+        {
+            "scaled" => StatDerivationDefinition.Scaled(
+                RequiredString(element, "levelStatId"),
+                OptionalInt(element, "defaultLevel", 50),
+                OptionalInt(element, "defaultIndividualValue", 0),
+                OptionalInt(element, "effortDivisor", 4),
+                OptionalInt(element, "scaleDivisor", 100),
+                OptionalInt(element, "healthLevelBonus", 10),
+                OptionalInt(element, "otherStatBonus", 5)),
+            _ => throw new ContentValidationException($"Stat derivation kind '{kind}' is not supported."),
+        };
+    }
+
+    private static StatProfileDefinition LoadStatProfile(JsonElement element)
+    {
+        return new StatProfileDefinition(RequiredString(element, "id"))
+        {
+            StatMultipliers = ReadDecimalMap(element, "statMultipliers"),
+        };
+    }
+
+    private static TokenDefinition LoadToken(JsonElement element)
+    {
+        return new TokenDefinition(
+            RequiredString(element, "id"),
+            ParseEnum<TokenScope>(RequiredString(element, "scope")))
+        {
+            Tags = OptionalStringArray(element, "tags"),
+            DisplayNames = ReadDisplayNames(element),
+            Effects = OptionalArray(element, "effects").Select(LoadEffect).ToArray(),
+        };
+    }
+
+    private static TraitSlotDefinition LoadTraitSlot(JsonElement element)
+    {
+        return new TraitSlotDefinition(RequiredString(element, "id"))
+        {
+            Tags = OptionalStringArray(element, "tags"),
+            DisplayNames = ReadDisplayNames(element),
+        };
+    }
+
+    private static TraitDefinition LoadTrait(JsonElement element)
+    {
+        return new TraitDefinition(
+            RequiredString(element, "id"),
+            RequiredString(element, "slotId"))
+        {
+            Tags = OptionalStringArray(element, "tags"),
+            DisplayNames = ReadDisplayNames(element),
+            Effects = OptionalArray(element, "effects").Select(LoadEffect).ToArray(),
+        };
+    }
+
+    private static TechniqueDefinition LoadTechnique(JsonElement element)
+    {
+        return new TechniqueDefinition(RequiredString(element, "id"))
+        {
+            DisplayName = OptionalString(element, "displayName") ?? RequiredString(element, "id"),
+            DisplayNames = ReadDisplayNames(element),
+            Descriptions = ReadStringMap(element, "descriptions"),
+            AffinityId = OptionalString(element, "affinityId"),
+            AffinityMultiplierOverrides = ReadDecimalMap(element, "affinityOverrides"),
+            CategoryId = OptionalString(element, "categoryId") ?? "default",
+            Power = OptionalInt(element, "power", 0),
+            Accuracy = OptionalInt(element, "accuracy", 100),
+            BypassAccuracyCheck = OptionalBool(element, "bypassAccuracyCheck", false),
+            Priority = OptionalInt(element, "priority", 0),
+            ResourceCost = OptionalInt(element, "resourceCost", 1),
+            BaseResource = OptionalNullableInt(element, "baseResource"),
+            Targeting = OptionalString(element, "targeting") is { } targeting
+                ? ParseEnum<TargetPolicy>(targeting)
+                : TargetPolicy.Opponent,
+            Tags = OptionalStringArray(element, "tags"),
+            Effects = OptionalArray(element, "effects").Select(LoadEffect).ToArray(),
+        };
+    }
+
+    private static CombatantArchetypeDefinition LoadCombatantArchetype(JsonElement element)
+    {
+        var stats = ReadIntMap(element.GetProperty("stats"));
+        var techniquePoolIds = OptionalStringArray(element, "techniquePoolIds");
+
+        return new CombatantArchetypeDefinition(
+            RequiredString(element, "id"),
+            OptionalString(element, "displayName") ?? RequiredString(element, "id"),
+            OptionalStringArray(element, "affinityIds"),
+            stats,
+            OptionalStringArray(element, "techniqueIds"),
+            element.TryGetProperty("traitsBySlot", out var traits)
+                ? ReadStringMap(traits)
+                : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+            OptionalString(element, "portraitAssetId"))
+        {
+            DisplayNames = ReadDisplayNames(element),
+            BaseStats = element.TryGetProperty("baseStats", out var baseStats) && baseStats.ValueKind == JsonValueKind.Object
+                ? ReadIntMap(baseStats)
+                : stats,
+            Presets = OptionalArray(element, "presets").Select(LoadCombatantPreset).ToArray(),
+            TechniquePoolIds = techniquePoolIds.Any()
+                ? techniquePoolIds
+                : OptionalStringArray(element, "techniqueIds"),
+        };
+    }
+
+    private static CombatantPresetDefinition LoadCombatantPreset(JsonElement element)
+    {
+        var id = OptionalString(element, "id")
+                 ?? OptionalString(element, "name")
+                 ?? OptionalString(element, "displayName")
+                 ?? throw new ContentValidationException("Combatant preset requires 'id', 'name', or 'displayName'.");
+
+        return new CombatantPresetDefinition(
+            id,
+            OptionalString(element, "displayName") ?? OptionalString(element, "name") ?? id,
+            OptionalStringArray(element, "techniqueIds"))
+        {
+            DisplayNames = ReadDisplayNames(element),
+            StatProfileId = OptionalString(element, "statProfileId"),
+            Level = OptionalNullableInt(element, "level"),
+            IndividualValues = element.TryGetProperty("individualValues", out var individualValues) && individualValues.ValueKind == JsonValueKind.Object
+                ? ReadIntMap(individualValues)
+                : new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase),
+            EffortValues = element.TryGetProperty("effortValues", out var effortValues) && effortValues.ValueKind == JsonValueKind.Object
+                ? ReadIntMap(effortValues)
+                : new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase),
+        };
+    }
+
+    private static EffectAtom LoadEffect(JsonElement element)
+    {
+        var atom = new EffectAtom
+        {
+            Phase = ParseEnum<EffectPhase>(RequiredString(element, "phase")),
+            Kind = ParseEnum<AtomKind>(RequiredString(element, "kind")),
+            Target = OptionalString(element, "target") is { } target
+                ? ParseEnum<ActorSelector>(target)
+                : ActorSelector.Target,
+            Amount = element.TryGetProperty("amount", out var amount)
+                ? LoadFormula(amount)
+                : null,
+            TokenId = OptionalString(element, "tokenId"),
+            StatId = OptionalString(element, "statId"),
+            Duration = OptionalNullableInt(element, "duration"),
+            Stacks = OptionalInt(element, "stacks", 1),
+            DetailId = OptionalString(element, "detailId"),
+            ContinuationTechniqueId = OptionalString(element, "continuationTechniqueId"),
+            TokenTag = OptionalString(element, "tokenTag"),
+            TraitSlotId = OptionalString(element, "traitSlotId"),
+            LockId = OptionalString(element, "lockId"),
+        };
+
+        if (element.TryGetProperty("when", out var guard) || element.TryGetProperty("guard", out guard))
+        {
+            atom.When(LoadGuard(guard));
+        }
+
+        if (element.TryGetProperty("chancePercent", out var chance))
+        {
+            atom.WithChance(LoadFormula(chance));
+        }
+
+        return atom;
+    }
+
+    private static GuardExpression LoadGuard(JsonElement element)
+    {
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            throw new ContentValidationException("Guard expression must be an object.");
+        }
+
+        return Normalize(RequiredString(element, "kind")) switch
+        {
+            "always" => GuardExpression.Always(),
+            "all" => GuardExpression.All(OptionalArray(element, "children").Select(LoadGuard).ToArray()),
+            "any" => GuardExpression.Any(OptionalArray(element, "children").Select(LoadGuard).ToArray()),
+            "not" => GuardExpression.Not(element.TryGetProperty("child", out var child)
+                ? LoadGuard(child)
+                : LoadGuard(OptionalArray(element, "children").First())),
+            "sourceowneristarget" => GuardExpression.SourceOwnerIsTarget(),
+            "sourceownerisuser" => GuardExpression.SourceOwnerIsUser(),
+            "sourcesideistargetside" => GuardExpression.SourceSideIsTargetSide(),
+            "techniquehastag" => GuardExpression.TechniqueHasTag(RequiredString(element, "tag")),
+            "techniquecategoryis" => GuardExpression.TechniqueCategoryIs(OptionalStringArray(element, "categories")),
+            "techniqueaffinityis" => GuardExpression.TechniqueAffinityIs(OptionalStringArray(element, "affinities")),
+            "targetalreadyacted" => GuardExpression.TargetAlreadyActed(),
+            "targetplannedcategoryis" => GuardExpression.TargetPlannedCategoryIs(OptionalStringArray(element, "categories")),
+            "actorhasaffinitytag" => GuardExpression.ActorHasAffinityTag(
+                ParseEnum<ActorSelector>(RequiredString(element, "actor")),
+                RequiredString(element, "tag")),
+            "actorhastoken" => new GuardExpression
+            {
+                Kind = GuardKind.ActorHasToken,
+                Actor = ParseEnum<ActorSelector>(RequiredString(element, "actor")),
+                TokenId = RequiredString(element, "tokenId"),
+            },
+            "actorhastokentag" => GuardExpression.ActorHasTokenTag(
+                ParseEnum<ActorSelector>(RequiredString(element, "actor")),
+                RequiredString(element, "tag")),
+            "actorhastraittag" => GuardExpression.ActorHasTraitTag(
+                ParseEnum<ActorSelector>(RequiredString(element, "actor")),
+                RequiredString(element, "tag")),
+            "actorhealthatorbelowfraction" => GuardExpression.ActorHealthAtOrBelowFraction(
+                ParseEnum<ActorSelector>(RequiredString(element, "actor")),
+                OptionalInt(element, "numerator", 1),
+                OptionalInt(element, "denominator", 1)),
+            "actorhealthatorabovefraction" => GuardExpression.ActorHealthAtOrAboveFraction(
+                ParseEnum<ActorSelector>(RequiredString(element, "actor")),
+                OptionalInt(element, "numerator", 1),
+                OptionalInt(element, "denominator", 1)),
+            "actorreceivedtokenthisaction" => GuardExpression.ActorReceivedTokenThisAction(
+                ParseEnum<ActorSelector>(RequiredString(element, "actor")),
+                RequiredString(element, "tokenId")),
+            "actorhadstatstageloweredthisaction" => GuardExpression.ActorHadStatStageLoweredThisAction(
+                ParseEnum<ActorSelector>(RequiredString(element, "actor")),
+                OptionalString(element, "statId")),
+            "fieldhastoken" => GuardExpression.FieldHasToken(RequiredString(element, "tokenId")),
+            "activetraithastag" => GuardExpression.ActiveTraitHasTag(RequiredString(element, "tag")),
+            "actionhit" => GuardExpression.ActionHit(),
+            "damagedealt" => GuardExpression.DamageDealt(),
+            "isswitchaction" => GuardExpression.IsSwitchAction(),
+            "iscontinuationrelease" => GuardExpression.IsContinuationRelease(),
+            "techniquelockmismatch" => GuardExpression.TechniqueLockMismatch(
+                ParseEnum<ActorSelector>(RequiredString(element, "actor")),
+                RequiredString(element, "lockId")),
+            _ => throw new ContentValidationException($"Guard kind '{RequiredString(element, "kind")}' is not supported."),
+        };
+    }
+
+    private static FormulaExpression LoadFormula(JsonElement element)
+    {
+        if (element.ValueKind == JsonValueKind.Number)
+        {
+            return FormulaExpression.Constant(element.GetDecimal());
+        }
+
+        var kind = RequiredString(element, "kind");
+        return Normalize(kind) switch
+        {
+            "constant" => FormulaExpression.Constant(OptionalDecimal(element, "value", 0m)),
+            "maxhealth" => FormulaExpression.MaxHealth(ParseEnum<ActorSelector>(RequiredString(element, "actor"))),
+            "tokenstacks" => FormulaExpression.TokenStacks(
+                ParseEnum<ActorSelector>(RequiredString(element, "actor")),
+                RequiredString(element, "tokenId")),
+            "divide" => FormulaExpression.Divide(
+                LoadFormula(element.GetProperty("left")),
+                LoadFormula(element.GetProperty("right"))),
+            "pow" => FormulaExpression.Pow(
+                LoadFormula(element.GetProperty("left")),
+                LoadFormula(element.GetProperty("right"))),
+            "max" => FormulaExpression.Max(
+                LoadFormula(element.GetProperty("left")),
+                LoadFormula(element.GetProperty("right"))),
+            "damagedealt" => FormulaExpression.DamageDealt(),
+            _ => throw new ContentValidationException($"Formula kind '{kind}' is not supported."),
+        };
+    }
+
+    private static PresentationDefinition LoadPresentation(JsonElement element)
+    {
+        return new PresentationDefinition(
+            OptionalArray(element, "animations").Select(LoadAnimation).ToArray(),
+            OptionalArray(element, "assets")
+                .Select(a => new AssetDefinition(
+                    RequiredString(a, "id"),
+                    RequiredString(a, "path"),
+                    RequiredString(a, "kind")))
+                .ToArray());
+    }
+
+    private static AnimationDefinition LoadAnimation(JsonElement element)
+    {
+        return new AnimationDefinition(RequiredString(element, "id"), LoadStep(element.GetProperty("root")));
+    }
+
+    private static AnimationStep LoadStep(JsonElement element)
+    {
+        var kind = RequiredString(element, "kind");
+        return Normalize(kind) switch
+        {
+            "sequence" => new SequenceStep(OptionalArray(element, "steps").Select(LoadStep).ToArray()),
+            "parallel" => new ParallelStep(OptionalArray(element, "steps").Select(LoadStep).ToArray()),
+            "playsound" => new PlaySoundStep(RequiredString(element, "soundId")),
+            "spawnprojectile" => new SpawnProjectileStep(
+                RequiredString(element, "spriteKey"),
+                ParseEnum<ActorAnchor>(RequiredString(element, "origin")),
+                ParseEnum<ActorAnchor>(RequiredString(element, "destination")),
+                OptionalInt(element, "durationMs", 0)),
+            "showspriteframe" => new ShowSpriteFrameStep(
+                RequiredString(element, "spriteKey"),
+                ParseEnum<ActorAnchor>(RequiredString(element, "target")),
+                OptionalInt(element, "frameIndex", 0),
+                OptionalInt(element, "durationMs", 0)),
+            "playspriteanimation" => new PlaySpriteAnimationStep(
+                RequiredString(element, "spriteKey"),
+                ParseEnum<ActorAnchor>(RequiredString(element, "target")),
+                OptionalInt(element, "startFrame", 0),
+                OptionalInt(element, "frameCount", 0),
+                OptionalInt(element, "frameDurationMs", 0),
+                OptionalBool(element, "loop", false)),
+            "syncbattleevent" => new SyncBattleEventStep(
+                ParseEnum<BattleEventKind>(RequiredString(element, "eventKind")),
+                OptionalString(element, "sourceId"),
+                OptionalString(element, "detailId"),
+                OptionalIntAtLeast(element, "occurrence", 1, 1),
+                OptionalIntAtLeast(element, "pauseMs", 0, 0)),
+            "shakecamera" => new ShakeCameraStep(
+                ParseEnum<ActorAnchor>(OptionalString(element, "target") ?? "scene"),
+                OptionalDecimalAtLeast(element, "magnitude", 0m, 0m),
+                OptionalIntAtLeast(element, "durationMs", 0, 0)),
+            "zoomcamera" => new ZoomCameraStep(
+                ParseEnum<ActorAnchor>(OptionalString(element, "target") ?? "scene"),
+                OptionalDecimalAtLeast(element, "scale", 1m, 0m),
+                OptionalIntAtLeast(element, "durationMs", 0, 0)),
+            "showtokenoverlay" => new ShowTokenOverlayStep(
+                RequiredString(element, "tokenId"),
+                RequiredString(element, "overlayAssetId"),
+                ParseEnum<ActorAnchor>(OptionalString(element, "target") ?? "target"),
+                OptionalString(element, "layer") ?? "status",
+                OptionalIntAtLeast(element, "durationMs", 0, 0),
+                OptionalBool(element, "loop", false)),
+            "emitparticles" => new EmitParticlesStep(
+                RequiredString(element, "particleAssetId"),
+                ParseEnum<ActorAnchor>(OptionalString(element, "origin") ?? "target"),
+                OptionalIntAtLeast(element, "count", 1, 1),
+                OptionalDecimalAtLeast(element, "spreadRadius", 0m, 0m),
+                OptionalIntAtLeast(element, "durationMs", 0, 0),
+                OptionalIntAtLeast(element, "particleLifetimeMs", 0, 0),
+                OptionalString(element, "layer") ?? "effect"),
+            "flash" => new FlashStep(
+                ParseEnum<ActorAnchor>(RequiredString(element, "target")),
+                RequiredString(element, "color"),
+                OptionalInt(element, "durationMs", 0)),
+            _ => throw new ContentValidationException($"Animation step kind '{kind}' is not supported."),
+        };
+    }
+
+    private static string ComputeHash(string json)
+    {
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(json));
+        return Convert.ToHexString(bytes).ToLowerInvariant();
+    }
+
+    private static IReadOnlyDictionary<string, string> ReadStringMap(JsonElement element)
+    {
+        return element.EnumerateObject()
+            .ToDictionary(x => x.Name, x => x.Value.GetString() ?? string.Empty, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static IReadOnlyDictionary<string, string> ReadDisplayNames(JsonElement element)
+    {
+        return ReadStringMap(element, "displayNames");
+    }
+
+    private static IReadOnlyDictionary<string, string> ReadStringMap(JsonElement element, string property)
+    {
+        return element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.Object
+            ? ReadStringMap(value)
+            : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static IReadOnlyDictionary<string, decimal> ReadDecimalMap(JsonElement element, string property)
+    {
+        if (!element.TryGetProperty(property, out var value) || value.ValueKind != JsonValueKind.Object)
+        {
+            return new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        return value.EnumerateObject()
+            .ToDictionary(x => x.Name, x => x.Value.GetDecimal(), StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static IReadOnlyDictionary<string, int> ReadIntMap(JsonElement element)
+    {
+        return element.EnumerateObject()
+            .ToDictionary(x => x.Name, x => x.Value.GetInt32(), StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static IReadOnlyDictionary<string, IReadOnlyDictionary<string, decimal>> ReadNestedDecimalMap(JsonElement? element)
+    {
+        if (element is null)
+        {
+            return new Dictionary<string, IReadOnlyDictionary<string, decimal>>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        return element.Value.EnumerateObject()
+            .ToDictionary(
+                row => row.Name,
+                row => (IReadOnlyDictionary<string, decimal>)row.Value.EnumerateObject()
+                    .ToDictionary(cell => cell.Name, cell => cell.Value.GetDecimal(), StringComparer.OrdinalIgnoreCase),
+                StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static JsonElement? OptionalObject(JsonElement element, string property)
+    {
+        return element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.Object
+            ? value
+            : null;
+    }
+
+    private static IEnumerable<JsonElement> OptionalArray(JsonElement element, string property)
+    {
+        return element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.Array
+            ? value.EnumerateArray()
+            : [];
+    }
+
+    private static IReadOnlyList<string> OptionalStringArray(JsonElement element, string property)
+    {
+        return OptionalArray(element, property).Select(x => x.GetString() ?? string.Empty).ToArray();
+    }
+
+    private static string RequiredString(JsonElement element, string property)
+    {
+        return OptionalString(element, property)
+               ?? throw new ContentValidationException($"Required property '{property}' is missing.");
+    }
+
+    private static string? OptionalString(JsonElement element, string property)
+    {
+        return element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+    }
+
+    private static int OptionalInt(JsonElement element, string property, int fallback)
+    {
+        return element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.Number
+            ? value.GetInt32()
+            : fallback;
+    }
+
+    private static int OptionalIntAtLeast(JsonElement element, string property, int fallback, int minimum)
+    {
+        var value = OptionalInt(element, property, fallback);
+        if (value < minimum)
+        {
+            throw new ContentValidationException($"Property '{property}' must be at least {minimum}.");
+        }
+
+        return value;
+    }
+
+    private static bool OptionalBool(JsonElement element, string property, bool fallback)
+    {
+        return element.TryGetProperty(property, out var value) && (value.ValueKind == JsonValueKind.True || value.ValueKind == JsonValueKind.False)
+            ? value.GetBoolean()
+            : fallback;
+    }
+
+    private static int? OptionalNullableInt(JsonElement element, string property)
+    {
+        return element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.Number
+            ? value.GetInt32()
+            : null;
+    }
+
+    private static decimal OptionalDecimal(JsonElement element, string property, decimal fallback)
+    {
+        return element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.Number
+            ? value.GetDecimal()
+            : fallback;
+    }
+
+    private static decimal OptionalDecimalAtLeast(JsonElement element, string property, decimal fallback, decimal minimum)
+    {
+        var value = OptionalDecimal(element, property, fallback);
+        if (value < minimum)
+        {
+            throw new ContentValidationException($"Property '{property}' must be at least {minimum}.");
+        }
+
+        return value;
+    }
+
+    private static T ParseEnum<T>(string value) where T : struct, Enum
+    {
+        foreach (var candidate in Enum.GetValues<T>())
+        {
+            if (string.Equals(Normalize(candidate.ToString()), Normalize(value), StringComparison.Ordinal))
+            {
+                return candidate;
+            }
+        }
+
+        throw new ContentValidationException($"Value '{value}' is not valid for {typeof(T).Name}.");
+    }
+
+    private static string Normalize(string value)
+    {
+        return value.Replace("_", "", StringComparison.Ordinal)
+            .Replace("-", "", StringComparison.Ordinal)
+            .ToLowerInvariant();
+    }
+
+}
+
+public sealed record ContentPackDefinition(
+    string Id,
+    RulesetDefinition Ruleset,
+    PresentationDefinition Presentation,
+    string ContentHash);

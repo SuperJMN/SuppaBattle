@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/SuppaBattle.Content/SuppaBattle.Content.csproj" />
+    <Project Path="src/SuppaBattle.Core/SuppaBattle.Core.csproj" />
+    <Project Path="src/SuppaBattle.Presentation/SuppaBattle.Presentation.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/SuppaBattle.Tests/SuppaBattle.Tests.csproj" />
+  </Folder>
+</Solution>

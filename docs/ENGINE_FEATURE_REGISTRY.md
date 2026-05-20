@@ -1,0 +1,145 @@
+# Engine Feature Registry
+
+This document is the living registry for SuppaBattle engine capability, design
+decisions, and known gaps. The target is an engine that can execute complex
+turn-battle content packs without the engine knowing the source game's identity.
+
+Status values:
+
+- `Done`: implemented and covered by tests.
+- `Partial`: implemented enough for current examples, but not complete.
+- `Planned`: not implemented yet.
+- `Decision`: architectural rule to preserve.
+
+## Design Decisions
+
+| ID | Status | Decision | Consequence |
+|---|---|---|---|
+| D-001 | Decision | Engine vocabulary remains ruleset-agnostic: combatants, affinities, techniques, traits, tokens, formulas, guards, atoms, phases, packs, and assets. | Public APIs do not depend on private-pack terms. |
+| D-002 | Decision | Packs may be partial. Rules, techniques, combatants, localization, and presentation can ship separately. | A roster pack can reference techniques that arrive in another pack. |
+| D-003 | Decision | References are soft at pack-load time. Missing technique, affinity, token, trait, stat, or asset references are not automatically fatal for partial packs. | Validation distinguishes authoring warnings from runtime errors. |
+| D-004 | Decision | Mechanics are data plus native primitives, not arbitrary scripts. | Complex behavior becomes reusable atoms, guards, formulas, selectors, phases, and calculation hooks. |
+| D-005 | Decision | Localized names/descriptions live in data. | Private or original content can localize without engine branches. |
+| D-006 | Decision | Visuals use declarative presentation assets and timelines. | A pack can reference sprites, effects, sounds, and reusable animation primitives. |
+| D-007 | Decision | Private compatibility packs, generators, snapshots, and source-specific names remain local or ignored. | The public engine stays publishable and agnostic. |
+| D-008 | Decision | Generated traits with no reusable native behavior remain localized named data without effects. | The engine does not add one-off branches before a primitive and public test exist. |
+| D-009 | Decision | Form/build-category slots should be generated only from explicit source data. | No placeholder slot is invented when a source catalog lacks that field. |
+| D-010 | Decision | Progression systems such as towers, shops, training, and mastery stay outside the battle kernel. | Hosts compile progression into battle inputs and consume battle summaries without adding campaign vocabulary to Core. |
+
+## Pack Model
+
+| Feature | Status | Notes |
+|---|---|---|
+| JSON content loading | Done | `ContentPackLoader` loads rules, tokens, traits, techniques, combatants, and presentation. |
+| Partial pack loading | Done | `ruleset` and `presentation` are optional. Missing cross-pack references are allowed. |
+| Pack composition | Done | `ContentPackComposer` merges packs into a playable composed pack. |
+| Active technique loadout | Done | `techniqueIds` defines the default active technique set. |
+| Technique pool | Done | `techniquePoolIds` defines the legal pool and may reference future technique packs. |
+| Technique resources | Done | `baseResource` initializes tracked active-technique resources and `resourceCost` is consumed at runtime. |
+| Resource exhaustion fallback | Done | `resourceExhaustion.fallbackTechniqueId` can substitute a configured fallback technique when the chosen technique and every active technique are empty. |
+| Technique affinity overrides | Done | `affinityOverrides` lets a technique replace chart multipliers for specific defender affinities. |
+| Stat profile definitions | Done | `statProfiles` define named per-stat multipliers that presets can reference through `statProfileId`. |
+| Stat derivation definition | Done | `statDerivation` derives preset stats from base stats, level, individual values, effort values, and profile multipliers. |
+| Trait slot definitions | Done | `traitSlots` define content-owned categories such as passive, equipment, and innate; strict validation catches missing slots and slot/trait mismatches. |
+| Localized display names | Done | `displayNames` supports locale keys such as `en` and `es`. |
+| Localized descriptions/flavor | Partial | Techniques expose typed localized `descriptions`; trait/token/UI/log flavor is still planned. |
+| Pack dependency metadata | Planned | Needed for warnings such as "requires rules-core >= x". |
+| Authoring validation | Done | `ContentPackValidator.ValidateAuthoring` reports unresolved partial-pack references as warnings without making the result invalid. |
+| Strict validation mode | Done | `ContentPackValidator.ValidateStrict` reports unresolved composed references without breaking partial pack loading. |
+| Asset resolver roots | Planned | Needed to resolve assets outside the pack folder. |
+| Pack manifest schema version | Planned | Needed before publishing pack tooling. |
+
+## Battle Runtime
+
+| Feature | Status | Notes |
+|---|---|---|
+| Deterministic turn execution | Done | Choices are planned, ordered, executed, traced, and returned as immutable results. |
+| Battle replay manifests | Done | `BattleReplayManifest` captures engine version, ruleset version, content hash, seed, choices, and a deterministic SHA-256 event-log hash; `BattleReplayRunner` executes manifests and reports metadata or event-log drift. |
+| Priority and action stat ordering | Done | Technique priority and stat schema action stat are data-driven. |
+| Affinity chart | Done | Multipliers are data-defined, product-composed over defender affinities, and can be overridden per technique. |
+| Parametric damage model | Partial | Supports `powerPlusStatDelta` plus `levelScaled` stat-ratio damage with level, affinity, same-affinity bonus, and critical multiplier. |
+| Calculation traces | Done | Damage traces expose base/final values, modifiers, source, target, and hit number. |
+| Accuracy | Done | Base technique accuracy, per-technique bypass flags, and accuracy/evasion stages are applied during hit checks. |
+| Critical hits | Partial | Critical stage atoms support no-crit default, base chance opt-in, and forced/high stages through the generic stage table. Richer modifiers remain planned. |
+| Multi-hit techniques | Partial | Fixed hit count exists; random hit-count distributions are planned. |
+| Two-turn techniques | Partial | Continuation queue plus charging/invulnerability token shapes exist; richer interruption and bypass rules are planned. |
+| Conditional priority | Done | Guard expressions can model priority attacks that fail when the target's plan does not match. |
+| Protection | Partial | Guard token and consecutive failure chance exist; full bypass categories are planned. |
+| Entry hazards | Partial | Side tokens, switch-in damage, token-stack layers, and clearing exist; affinity-scaled hazards remain planned. |
+| Side screens | Partial | Side tokens can modify incoming category damage; bypass rules and multi-target scaling remain planned. |
+| Relay/pass mechanics | Partial | Switching and tagged token transfer exist; full stat/volatile transfer policy is planned. |
+| Self-defeat attacks | Done | `SelfFaint` atom exists. |
+| No-effect messaging | Done | Zero-affinity damage emits `TechniqueHadNoEffect` without applying damage. |
+| Stat stages | Done | Generic bounded stages clamp to -6..+6 and affect damage stats, action ordering, accuracy, and evasion. |
+| Status conditions | Partial | Action locks, residuals, token clearing, source-owner selectors, and immunity-like guards are expressible; exact duration policies remain content work. |
+| Weather-style field state | Partial | Field tokens can modify damage, action order, accuracy, upkeep, and healing; exact edge cases remain content work. |
+| Terrain and rooms | Partial | Field tokens can express grounded/airborne guard shapes; room-style ordering changes remain planned. |
+| Resources | Done | Tracked active-technique resources decrement when a technique is used, block individual empty choices with `resource.empty`, and can execute a ruleset fallback when every active technique is empty. |
+| Items/equipment | Partial | Equipment-style traits can heal, modify damage/action order, react after tagged hits, consume slots, and keep generic technique locks until switch-out. Broader catalog coverage remains private-pack work. |
+| Abilities/passives | Partial | Passive-style traits can run switch-in, switch-out, modify-damage, after-hit, upkeep, low-health, newly-applied-token, stat-stage-change, weather, survival, and immunity effects. |
+| Build/profile modifiers | Done | Presets can carry level, individual values, effort values, and agnostic `statProfileId`; `CreateCombatant(..., presetId)` derives stats from them. |
+| Level/stat derivation formulas | Done | Scaled stat derivation is generic and data-defined. |
+| Forced switch and drag effects | Planned | Needed for replacement and forced-position mechanics. |
+| Multi-combatant formats | Planned | Singles first; multi-target formats require target selection and spread damage rules. |
+
+## DSL Primitives
+
+| Primitive Area | Status | Current Coverage | Expected Growth |
+|---|---|---|---|
+| Effect phases | Partial | Plan, before action, before accuracy, hit count, modify damage, after hit, after action, switch-in, switch-out, and end-round effects. | Faint, replacement, richer upkeep. |
+| Atoms | Partial | Fail, damage-and-fail, token apply/clear, token-tag clearing, direct damage, healing, damage modifier, action-stat modifier, accuracy modifier, health-floor preservation, technique lock set/clear, continuation, switch, transfer, self-faint, hit count, critical stage, stat stage, trait activation, trait-slot clearing. | Resource spend, redirects. |
+| Guards | Partial | Logical guards, source owner, technique tags/categories/affinities, technique-lock mismatch, planned category, acted state, affinity tags, token ids/tags, actor/active trait tags, health fractions, newly applied action tokens, stat-stage changes, action-hit/damage-dealt, switch action, continuation release. | Chance context, last damage, side/field states, format checks. |
+| Formulas | Partial | Constant, max health, combatant/side/field token stacks, divide, power, max, and action damage dealt. | Arithmetic set, min/clamp, random ranges, level/stat lookups, last damage, percentage helpers. |
+| Selectors | Partial | User, target, incoming, source owner, token source, opponent active, sides, field. | All opponents, all allies, random target, previous holder, fainted combatant. |
+| Tags | Partial | Technique, token, affinity, trait tags. | Tag namespaces and authoring validation. |
+
+## Presentation And Assets
+
+| Feature | Status | Notes |
+|---|---|---|
+| Asset declarations | Done | Assets have id, path, and kind. |
+| Sequence/parallel animation steps | Done | Basic timeline structure exists. |
+| Sound step | Done | `playSound` can reference a sound id. |
+| Projectile step | Done | `spawnProjectile` references sprite assets and actor/layout anchors. |
+| Flash step | Done | Basic hit feedback. |
+| Standard battle anchors | Done | `user`, `target`, `scene`, `userFront`, `userBack`, `userBench`, `targetFront`, `targetBack`, `targetCenter`, `targetBench`, `field`, and `projectileOrigin` load from JSON. |
+| Sprite frame playback | Done | `showSpriteFrame` can display a single indexed frame from a sprite asset at an actor/layout anchor. |
+| Animated sprite playback | Done | `playSpriteAnimation` can target an animated sprite asset or sprite sheet range with frame timing and optional looping. |
+| Hit synchronization | Done | `syncBattleEvent` timeline cues map impact frames to runtime `BattleEventKind` values, optional source/detail filters, occurrence index, and declarative hit pause. |
+| Status/weather overlays | Done | `showTokenOverlay` binds a visual overlay asset to a token id, target anchor, layer, duration, and loop flag with strict token/asset validation. |
+| Camera/shake/zoom | Done | `shakeCamera` and `zoomCamera` steps can target the scene or a battle/layout anchor with declarative duration and magnitude/scale. |
+| Particle emission | Done | `emitParticles` emits a referenced particle asset from a battle/layout anchor with count, spread radius, duration, particle lifetime, and layer. |
+| Trails/shaders | Planned | Required for richer projectile paths and high-fidelity technique visuals. |
+| Audio categories | Planned | Sound effects, UI sounds, music, and ducking rules. |
+| Asset pack roots | Planned | Needed to reference host-provided asset roots without copying files. |
+
+## Public/Private Compatibility Boundary
+
+| Area | Status | Source Of Truth |
+|---|---|---|
+| Public sample pack | Done | `packs/aether-circuit/pack.json` with original content. |
+| Public technique matrix | Done | `docs/TECHNIQUE_MATRIX.md` lists public technique ids, primitive shape, coverage, and gaps. |
+| Public tests | Done | Tests use original/fictitious names and scan tracked files for private compatibility vocabulary. |
+| Private compatibility adapters | Local | May exist on the developer machine, but are ignored or kept outside this public repo. |
+| Private generated packs | Local | May validate complex compatibility, but names, assets, snapshots, and data are not tracked. |
+
+## Host Progression Boundary
+
+| Area | Status | Notes |
+|---|---|---|
+| Battle inputs from host progression | Decision | Host systems may prepare stats, levels, techniques, traits, items, resources, seeds, and presentation metadata before creating a battle. |
+| Battle summaries for host progression | Planned | Needed so hosts can update mastery, rewards, retries, training checkpoints, economy, and persistence from battle results without engine-specific campaign code. |
+| Tower/adventure orchestration | Out of Core | Encounter generation, shops, recruitment, save slots, retries, and training loops belong to host apps or adapter packages. |
+| Mastery-style progression | Out of Core | Mastery should compile to normal battle inputs and presentation metadata; the battle runtime should not expose mastery-specific concepts. |
+
+## Validation Policy
+
+| Mode | Status | Purpose |
+|---|---|---|
+| Load-time structural validation | Partial | Parse JSON, required local fields, enum values, formula/guard shape. |
+| Authoring warnings | Done | `ValidateAuthoring` downgrades unresolved `missing-*` references to warnings so partial packs can be inspected before composition. |
+| Composition validation | Done | Presentation validation runs during composition; strict graph validation includes trait slots, stat profile references, and composed references through `ValidateStrict`/`ComposeStrict`. |
+| Runtime validation | Done | Executing an unknown technique throws from `RulesetDefinition.GetTechnique`. |
+| Public surface hygiene | Done | Tracked public files are checked for private compatibility vocabulary. |
+| Replay drift detection | Done | Public replay fixtures execute manifests from a starting state and compare engine version, ruleset version, content hash, and event-log hash. |
+| Private compatibility suite | Local | Representative private-pack tests can run locally without entering the public solution. |

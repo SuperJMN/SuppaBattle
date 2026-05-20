@@ -1,0 +1,307 @@
+namespace SuppaBattle.Core;
+
+public sealed class EffectAtom
+{
+    public EffectPhase Phase { get; init; }
+
+    public AtomKind Kind { get; init; }
+
+    public ActorSelector Target { get; init; } = ActorSelector.Target;
+
+    public GuardExpression? Guard { get; private set; }
+
+    public FormulaExpression? Amount { get; init; }
+
+    public FormulaExpression? ChancePercent { get; private set; }
+
+    public string? TokenId { get; init; }
+
+    public string? StatId { get; init; }
+
+    public int? Duration { get; init; }
+
+    public int Stacks { get; init; } = 1;
+
+    public string? DetailId { get; init; }
+
+    public string? ContinuationTechniqueId { get; init; }
+
+    public string? TokenTag { get; init; }
+
+    public string? TraitSlotId { get; init; }
+
+    public string? LockId { get; init; }
+
+    public static EffectAtom FailAction(EffectPhase phase, string detailId)
+    {
+        return new EffectAtom { Phase = phase, Kind = AtomKind.FailAction, DetailId = detailId };
+    }
+
+    public static EffectAtom ApplyToken(EffectPhase phase, ActorSelector target, string tokenId, int? duration = null, int stacks = 1)
+    {
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.ApplyToken,
+            Target = target,
+            TokenId = tokenId,
+            Duration = duration,
+            Stacks = stacks,
+        };
+    }
+
+    public static EffectAtom DealDamage(EffectPhase phase, ActorSelector target, FormulaExpression amount)
+    {
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.DealDamage,
+            Target = target,
+            Amount = amount,
+        };
+    }
+
+    public static EffectAtom Heal(EffectPhase phase, ActorSelector target, FormulaExpression amount)
+    {
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.Heal,
+            Target = target,
+            Amount = amount,
+        };
+    }
+
+    public static EffectAtom DamageAndFailAction(EffectPhase phase, ActorSelector target, FormulaExpression amount, string detailId)
+    {
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.DamageAndFailAction,
+            Target = target,
+            Amount = amount,
+            DetailId = detailId,
+        };
+    }
+
+    public static EffectAtom ClearToken(EffectPhase phase, ActorSelector target, string tokenId)
+    {
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.ClearToken,
+            Target = target,
+            TokenId = tokenId,
+        };
+    }
+
+    public static EffectAtom ModifyDamage(EffectPhase phase, FormulaExpression amount, string detailId)
+    {
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.ModifyDamage,
+            Amount = amount,
+            DetailId = detailId,
+        };
+    }
+
+    public static EffectAtom ModifyActionStat(EffectPhase phase, FormulaExpression amount, string detailId)
+    {
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.ModifyActionStat,
+            Amount = amount,
+            DetailId = detailId,
+        };
+    }
+
+    public static EffectAtom ModifyAccuracy(EffectPhase phase, FormulaExpression amount, string detailId)
+    {
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.ModifyAccuracy,
+            Amount = amount,
+            DetailId = detailId,
+        };
+    }
+
+    public static EffectAtom PreserveHealthFloor(EffectPhase phase, ActorSelector target, FormulaExpression amount, string detailId)
+    {
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.PreserveHealthFloor,
+            Target = target,
+            Amount = amount,
+            DetailId = detailId,
+        };
+    }
+
+    public static EffectAtom QueueContinuation(EffectPhase phase, string techniqueId, string detailId)
+    {
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.QueueContinuation,
+            ContinuationTechniqueId = techniqueId,
+            DetailId = detailId,
+        };
+    }
+
+    public static EffectAtom SwitchActive(EffectPhase phase)
+    {
+        return new EffectAtom { Phase = phase, Kind = AtomKind.SwitchActive };
+    }
+
+    public static EffectAtom TransferTokens(EffectPhase phase, string tokenTag)
+    {
+        return new EffectAtom { Phase = phase, Kind = AtomKind.TransferTokens, TokenTag = tokenTag };
+    }
+
+    public static EffectAtom SelfFaint(EffectPhase phase)
+    {
+        return new EffectAtom { Phase = phase, Kind = AtomKind.SelfFaint, Target = ActorSelector.User };
+    }
+
+    public static EffectAtom SetHitCount(EffectPhase phase, FormulaExpression amount)
+    {
+        return new EffectAtom { Phase = phase, Kind = AtomKind.SetHitCount, Amount = amount };
+    }
+
+    public static EffectAtom ModifyCriticalStage(EffectPhase phase, FormulaExpression amount)
+    {
+        return new EffectAtom { Phase = phase, Kind = AtomKind.ModifyCriticalStage, Amount = amount };
+    }
+
+    public static EffectAtom ModifyStatStage(EffectPhase phase, ActorSelector target, string statId, FormulaExpression amount)
+    {
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.ModifyStatStage,
+            Target = target,
+            StatId = statId,
+            Amount = amount,
+        };
+    }
+
+    public static EffectAtom ActivateTrait(EffectPhase phase)
+    {
+        return new EffectAtom { Phase = phase, Kind = AtomKind.ActivateTrait, Target = ActorSelector.SourceOwner };
+    }
+
+    public static EffectAtom ClearTraitSlot(EffectPhase phase, ActorSelector target, string slotId)
+    {
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.ClearTraitSlot,
+            Target = target,
+            TraitSlotId = RulesetDefinition.RequireId(slotId, nameof(slotId)),
+        };
+    }
+
+    public static EffectAtom ClearTokensByTag(EffectPhase phase, ActorSelector target, string tokenTag)
+    {
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.ClearTokensByTag,
+            Target = target,
+            TokenTag = RulesetDefinition.RequireId(tokenTag, nameof(tokenTag)),
+        };
+    }
+
+    public static EffectAtom SetTechniqueLock(EffectPhase phase, ActorSelector target, string lockId)
+    {
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.SetTechniqueLock,
+            Target = target,
+            LockId = RulesetDefinition.RequireId(lockId, nameof(lockId)),
+        };
+    }
+
+    public static EffectAtom ClearTechniqueLock(EffectPhase phase, ActorSelector target, string lockId)
+    {
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.ClearTechniqueLock,
+            Target = target,
+            LockId = RulesetDefinition.RequireId(lockId, nameof(lockId)),
+        };
+    }
+
+    public EffectAtom When(GuardExpression guard)
+    {
+        Guard = guard;
+        return this;
+    }
+
+    public EffectAtom WithChance(FormulaExpression chancePercent)
+    {
+        ChancePercent = chancePercent;
+        return this;
+    }
+}
+
+public enum EffectPhase
+{
+    PlanPriority,
+    BeforeAction,
+    BeforeAccuracy,
+    DetermineHitCount,
+    ModifyDamage,
+    AfterHit,
+    AfterAction,
+    SwitchIn,
+    SwitchOut,
+    EndRound,
+}
+
+public enum AtomKind
+{
+    FailAction,
+    ApplyToken,
+    ClearToken,
+    DealDamage,
+    Heal,
+    Drain,
+    Recoil,
+    ModifyDamage,
+    DamageAndFailAction,
+    SelfFaint,
+    QueueContinuation,
+    SwitchActive,
+    TransferTokens,
+    ModifyPriority,
+    ModifyActionStat,
+    ModifyAccuracy,
+    PreserveHealthFloor,
+    SetHitCount,
+    ModifyCriticalStage,
+    ModifyStatStage,
+    ActivateTrait,
+    ClearTraitSlot,
+    ClearTokensByTag,
+    SetTechniqueLock,
+    ClearTechniqueLock,
+}
+
+public enum ActorSelector
+{
+    User,
+    Target,
+    Incoming,
+    SourceOwner,
+    TokenSource,
+    OpponentActive,
+    UserSide,
+    TargetSide,
+    Field,
+}

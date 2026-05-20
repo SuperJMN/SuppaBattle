@@ -1,0 +1,587 @@
+using SuppaBattle.Core;
+using SuppaBattle.Presentation;
+
+namespace SuppaBattle.Content;
+
+public static class ContentPackValidator
+{
+    public static ContentPackValidationResult ValidateAuthoring(ContentPackDefinition pack)
+    {
+        var strict = ValidateStrict(pack);
+        return new ContentPackValidationResult(strict.Issues
+            .Select(issue => issue.Code.StartsWith("missing-", StringComparison.Ordinal)
+                ? issue with { Severity = ContentPackValidationSeverity.Warning }
+                : issue)
+            .ToArray());
+    }
+
+    public static ContentPackValidationResult ValidateStrict(ContentPackDefinition pack)
+    {
+        ArgumentNullException.ThrowIfNull(pack);
+
+        var issues = new List<ContentPackValidationIssue>();
+        var ruleset = pack.Ruleset;
+        var affinityIds = ruleset.Affinities.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var tokenIds = ruleset.Tokens.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var traitSlotIds = ruleset.TraitSlots.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var traitIds = ruleset.Traits.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var traitsById = ruleset.Traits.ToDictionary(x => x.Id, StringComparer.OrdinalIgnoreCase);
+        var techniqueIds = ruleset.Techniques.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var statProfileIds = ruleset.StatProfiles.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var assetIds = pack.Presentation.Assets.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        ValidateAffinityChart(ruleset, affinityIds, issues);
+        ValidateResourceExhaustion(ruleset, techniqueIds, issues);
+        ValidateTraits(ruleset, traitSlotIds, tokenIds, techniqueIds, issues);
+        ValidateTechniques(ruleset, affinityIds, traitSlotIds, tokenIds, techniqueIds, issues);
+        ValidateCombatants(ruleset, affinityIds, traitSlotIds, traitIds, traitsById, techniqueIds, statProfileIds, assetIds, issues);
+        ValidatePresentation(pack.Presentation, assetIds, tokenIds, issues);
+
+        return new ContentPackValidationResult(issues);
+    }
+
+    private static void ValidateAffinityChart(
+        RulesetDefinition ruleset,
+        ISet<string> affinityIds,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        foreach (var (attackAffinityId, row) in ruleset.AffinityChart.Values)
+        {
+            RequireKnown(
+                affinityIds,
+                attackAffinityId,
+                "missing-affinity",
+                $"ruleset.affinityChart.{attackAffinityId}",
+                $"Affinity chart attack affinity '{attackAffinityId}' is not defined.",
+                issues);
+
+            foreach (var defenseAffinityId in row.Keys)
+            {
+                RequireKnown(
+                    affinityIds,
+                    defenseAffinityId,
+                    "missing-affinity",
+                    $"ruleset.affinityChart.{attackAffinityId}.{defenseAffinityId}",
+                    $"Affinity chart defense affinity '{defenseAffinityId}' is not defined.",
+                    issues);
+            }
+        }
+    }
+
+    private static void ValidateResourceExhaustion(
+        RulesetDefinition ruleset,
+        ISet<string> techniqueIds,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        if (ruleset.ResourceExhaustion.FallbackTechniqueId is not { } fallbackTechniqueId)
+        {
+            return;
+        }
+
+        RequireKnown(
+            techniqueIds,
+            fallbackTechniqueId,
+            "missing-technique",
+            "ruleset.resourceExhaustion.fallbackTechniqueId",
+            $"Resource exhaustion fallback references missing technique '{fallbackTechniqueId}'.",
+            issues);
+    }
+
+    private static void ValidateTraits(
+        RulesetDefinition ruleset,
+        ISet<string> traitSlotIds,
+        ISet<string> tokenIds,
+        ISet<string> techniqueIds,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        foreach (var token in ruleset.Tokens)
+        {
+            ValidateEffects(
+                token.Effects,
+                $"ruleset.tokens.{token.Id}.effects",
+                traitSlotIds,
+                tokenIds,
+                techniqueIds,
+                issues);
+        }
+
+        foreach (var trait in ruleset.Traits)
+        {
+            if (traitSlotIds.Count > 0)
+            {
+                RequireKnown(
+                    traitSlotIds,
+                    trait.SlotId,
+                    "missing-trait-slot",
+                    $"ruleset.traits.{trait.Id}.slotId",
+                    $"Trait '{trait.Id}' references missing slot '{trait.SlotId}'.",
+                    issues);
+            }
+
+            ValidateEffects(
+                trait.Effects,
+                $"ruleset.traits.{trait.Id}.effects",
+                traitSlotIds,
+                tokenIds,
+                techniqueIds,
+                issues);
+        }
+    }
+
+    private static void ValidateTechniques(
+        RulesetDefinition ruleset,
+        ISet<string> affinityIds,
+        ISet<string> traitSlotIds,
+        ISet<string> tokenIds,
+        ISet<string> techniqueIds,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        foreach (var technique in ruleset.Techniques)
+        {
+            if (!string.IsNullOrWhiteSpace(technique.AffinityId))
+            {
+                RequireKnown(
+                    affinityIds,
+                    technique.AffinityId,
+                    "missing-affinity",
+                    $"ruleset.techniques.{technique.Id}.affinityId",
+                    $"Technique '{technique.Id}' references missing affinity '{technique.AffinityId}'.",
+                    issues);
+            }
+
+            foreach (var defenderAffinityId in technique.AffinityMultiplierOverrides.Keys)
+            {
+                RequireKnown(
+                    affinityIds,
+                    defenderAffinityId,
+                    "missing-affinity",
+                    $"ruleset.techniques.{technique.Id}.affinityOverrides.{defenderAffinityId}",
+                    $"Technique '{technique.Id}' overrides missing defender affinity '{defenderAffinityId}'.",
+                    issues);
+            }
+
+            ValidateEffects(
+                technique.Effects,
+                $"ruleset.techniques.{technique.Id}.effects",
+                traitSlotIds,
+                tokenIds,
+                techniqueIds,
+                issues);
+        }
+    }
+
+    private static void ValidateCombatants(
+        RulesetDefinition ruleset,
+        ISet<string> affinityIds,
+        ISet<string> traitSlotIds,
+        ISet<string> traitIds,
+        IReadOnlyDictionary<string, TraitDefinition> traitsById,
+        ISet<string> techniqueIds,
+        ISet<string> statProfileIds,
+        ISet<string> assetIds,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        foreach (var combatant in ruleset.CombatantArchetypes)
+        {
+            ValidateCombatantStats(ruleset.StatSchema, combatant, issues);
+
+            for (var index = 0; index < combatant.AffinityIds.Count; index++)
+            {
+                var affinityId = combatant.AffinityIds[index];
+                RequireKnown(
+                    affinityIds,
+                    affinityId,
+                    "missing-affinity",
+                    $"ruleset.combatants.{combatant.Id}.affinityIds[{index}]",
+                    $"Combatant '{combatant.Id}' references missing affinity '{affinityId}'.",
+                    issues);
+            }
+
+            ValidateTechniqueList(
+                combatant.TechniqueIds,
+                techniqueIds,
+                $"ruleset.combatants.{combatant.Id}.techniqueIds",
+                $"Combatant '{combatant.Id}'",
+                issues);
+
+            ValidateTechniqueList(
+                combatant.TechniquePoolIds,
+                techniqueIds,
+                $"ruleset.combatants.{combatant.Id}.techniquePoolIds",
+                $"Combatant '{combatant.Id}' technique pool",
+                issues);
+
+            foreach (var (slotId, traitId) in combatant.TraitsBySlot)
+            {
+                if (traitSlotIds.Count > 0)
+                {
+                    RequireKnown(
+                        traitSlotIds,
+                        slotId,
+                        "missing-trait-slot",
+                        $"ruleset.combatants.{combatant.Id}.traitsBySlot.{slotId}",
+                        $"Combatant '{combatant.Id}' uses missing trait slot '{slotId}'.",
+                        issues);
+                }
+
+                RequireKnown(
+                    traitIds,
+                    traitId,
+                    "missing-trait",
+                    $"ruleset.combatants.{combatant.Id}.traitsBySlot.{slotId}",
+                    $"Combatant '{combatant.Id}' slot '{slotId}' references missing trait '{traitId}'.",
+                    issues);
+
+                if (traitsById.TryGetValue(traitId, out var trait) &&
+                    !string.Equals(trait.SlotId, slotId, StringComparison.OrdinalIgnoreCase))
+                {
+                    AddError(
+                        "trait-slot-mismatch",
+                        $"ruleset.combatants.{combatant.Id}.traitsBySlot.{slotId}",
+                        $"Combatant '{combatant.Id}' assigns trait '{traitId}' to slot '{slotId}', but the trait belongs to slot '{trait.SlotId}'.",
+                        issues);
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(combatant.PortraitAssetId))
+            {
+                RequireKnown(
+                    assetIds,
+                    combatant.PortraitAssetId,
+                    "missing-asset",
+                    $"ruleset.combatants.{combatant.Id}.portraitAssetId",
+                    $"Combatant '{combatant.Id}' references missing portrait asset '{combatant.PortraitAssetId}'.",
+                    issues);
+            }
+
+            ValidatePresets(combatant, techniqueIds, statProfileIds, issues);
+        }
+    }
+
+    private static void ValidateCombatantStats(
+        StatSchema statSchema,
+        CombatantArchetypeDefinition combatant,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        RequireStat(statSchema.Health, combatant, $"ruleset.combatants.{combatant.Id}.stats.{statSchema.Health}", issues);
+        RequireStat(statSchema.Action, combatant, $"ruleset.combatants.{combatant.Id}.stats.{statSchema.Action}", issues);
+
+        foreach (var (categoryId, statId) in statSchema.OffenseByCategory)
+        {
+            RequireStat(statId, combatant, $"ruleset.combatants.{combatant.Id}.stats.{statId}", issues, categoryId);
+        }
+
+        foreach (var (categoryId, statId) in statSchema.DefenseByCategory)
+        {
+            RequireStat(statId, combatant, $"ruleset.combatants.{combatant.Id}.stats.{statId}", issues, categoryId);
+        }
+    }
+
+    private static void ValidatePresets(
+        CombatantArchetypeDefinition combatant,
+        ISet<string> techniqueIds,
+        ISet<string> statProfileIds,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        for (var presetIndex = 0; presetIndex < combatant.Presets.Count; presetIndex++)
+        {
+            var preset = combatant.Presets[presetIndex];
+            ValidateTechniqueList(
+                preset.TechniqueIds,
+                techniqueIds,
+                $"ruleset.combatants.{combatant.Id}.presets[{presetIndex}].techniqueIds",
+                $"Combatant '{combatant.Id}' preset '{preset.Id}'",
+                issues);
+
+            if (!string.IsNullOrWhiteSpace(preset.StatProfileId))
+            {
+                RequireKnown(
+                    statProfileIds,
+                    preset.StatProfileId,
+                    "missing-stat-profile",
+                    $"ruleset.combatants.{combatant.Id}.presets[{presetIndex}].statProfileId",
+                    $"Combatant '{combatant.Id}' preset '{preset.Id}' references missing stat profile '{preset.StatProfileId}'.",
+                    issues);
+            }
+
+            foreach (var statId in preset.IndividualValues.Keys)
+            {
+                if (!combatant.BaseStats.ContainsKey(statId) && !combatant.Stats.ContainsKey(statId))
+                {
+                    AddError(
+                        "missing-stat",
+                        $"ruleset.combatants.{combatant.Id}.presets[{presetIndex}].individualValues.{statId}",
+                        $"Combatant '{combatant.Id}' preset '{preset.Id}' references missing stat '{statId}'.",
+                        issues);
+                }
+            }
+
+            foreach (var statId in preset.EffortValues.Keys)
+            {
+                if (!combatant.BaseStats.ContainsKey(statId) && !combatant.Stats.ContainsKey(statId))
+                {
+                    AddError(
+                        "missing-stat",
+                        $"ruleset.combatants.{combatant.Id}.presets[{presetIndex}].effortValues.{statId}",
+                        $"Combatant '{combatant.Id}' preset '{preset.Id}' references missing stat '{statId}'.",
+                        issues);
+                }
+            }
+        }
+    }
+
+    private static void ValidatePresentation(
+        PresentationDefinition presentation,
+        ISet<string> assetIds,
+        ISet<string> tokenIds,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        foreach (var animation in presentation.Animations)
+        {
+            var index = 0;
+            foreach (var assetId in animation.Root.ReferencedAssetIds())
+            {
+                RequireKnown(
+                    assetIds,
+                    assetId,
+                    "missing-asset",
+                    $"presentation.animations.{animation.Id}.assetRefs[{index}]",
+                    $"Animation '{animation.Id}' references missing asset '{assetId}'.",
+                    issues);
+                index++;
+            }
+
+            index = 0;
+            foreach (var tokenId in animation.Root.ReferencedTokenIds())
+            {
+                RequireKnown(
+                    tokenIds,
+                    tokenId,
+                    "missing-token",
+                    $"presentation.animations.{animation.Id}.tokenRefs[{index}]",
+                    $"Animation '{animation.Id}' references missing token '{tokenId}'.",
+                    issues);
+                index++;
+            }
+        }
+    }
+
+    private static void ValidateTechniqueList(
+        IReadOnlyList<string> references,
+        ISet<string> techniqueIds,
+        string path,
+        string owner,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        for (var index = 0; index < references.Count; index++)
+        {
+            var techniqueId = references[index];
+            RequireKnown(
+                techniqueIds,
+                techniqueId,
+                "missing-technique",
+                $"{path}[{index}]",
+                $"{owner} references missing technique '{techniqueId}'.",
+                issues);
+        }
+    }
+
+    private static void ValidateEffects(
+        IReadOnlyList<EffectAtom> effects,
+        string path,
+        ISet<string> traitSlotIds,
+        ISet<string> tokenIds,
+        ISet<string> techniqueIds,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        for (var index = 0; index < effects.Count; index++)
+        {
+            ValidateEffect(effects[index], $"{path}[{index}]", traitSlotIds, tokenIds, techniqueIds, issues);
+        }
+    }
+
+    private static void ValidateEffect(
+        EffectAtom effect,
+        string path,
+        ISet<string> traitSlotIds,
+        ISet<string> tokenIds,
+        ISet<string> techniqueIds,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        if (!string.IsNullOrWhiteSpace(effect.TokenId))
+        {
+            RequireKnown(
+                tokenIds,
+                effect.TokenId,
+                "missing-token",
+                $"{path}.tokenId",
+                $"Effect references missing token '{effect.TokenId}'.",
+                issues);
+        }
+
+        if (!string.IsNullOrWhiteSpace(effect.ContinuationTechniqueId))
+        {
+            RequireKnown(
+                techniqueIds,
+                effect.ContinuationTechniqueId,
+                "missing-technique",
+                $"{path}.continuationTechniqueId",
+                $"Effect references missing continuation technique '{effect.ContinuationTechniqueId}'.",
+                issues);
+        }
+
+        if (traitSlotIds.Count > 0 && !string.IsNullOrWhiteSpace(effect.TraitSlotId))
+        {
+            RequireKnown(
+                traitSlotIds,
+                effect.TraitSlotId,
+                "missing-trait-slot",
+                $"{path}.traitSlotId",
+                $"Effect references missing trait slot '{effect.TraitSlotId}'.",
+                issues);
+        }
+
+        ValidateFormula(effect.Amount, $"{path}.amount", tokenIds, issues);
+        ValidateFormula(effect.ChancePercent, $"{path}.chancePercent", tokenIds, issues);
+        ValidateGuard(effect.Guard, $"{path}.guard", tokenIds, issues);
+    }
+
+    private static void ValidateFormula(
+        FormulaExpression? formula,
+        string path,
+        ISet<string> tokenIds,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        if (formula is null)
+        {
+            return;
+        }
+
+        if (formula.Kind == FormulaKind.TokenStacks && !string.IsNullOrWhiteSpace(formula.TokenId))
+        {
+            RequireKnown(
+                tokenIds,
+                formula.TokenId,
+                "missing-token",
+                $"{path}.tokenId",
+                $"Formula references missing token '{formula.TokenId}'.",
+                issues);
+        }
+
+        ValidateFormula(formula.Left, $"{path}.left", tokenIds, issues);
+        ValidateFormula(formula.Right, $"{path}.right", tokenIds, issues);
+    }
+
+    private static void ValidateGuard(
+        GuardExpression? guard,
+        string path,
+        ISet<string> tokenIds,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        if (guard is null)
+        {
+            return;
+        }
+
+        if ((guard.Kind is GuardKind.ActorHasToken or GuardKind.ActorReceivedTokenThisAction) &&
+            !string.IsNullOrWhiteSpace(guard.TokenId))
+        {
+            RequireKnown(
+                tokenIds,
+                guard.TokenId,
+                "missing-token",
+                $"{path}.tokenId",
+                $"Guard references missing token '{guard.TokenId}'.",
+                issues);
+        }
+
+        for (var index = 0; index < guard.Children.Count; index++)
+        {
+            ValidateGuard(guard.Children[index], $"{path}.children[{index}]", tokenIds, issues);
+        }
+    }
+
+    private static void RequireStat(
+        string statId,
+        CombatantArchetypeDefinition combatant,
+        string path,
+        ICollection<ContentPackValidationIssue> issues,
+        string? categoryId = null)
+    {
+        if (combatant.Stats.ContainsKey(statId))
+        {
+            return;
+        }
+
+        var categoryText = categoryId is null ? string.Empty : $" for category '{categoryId}'";
+        AddError(
+            "missing-stat",
+            path,
+            $"Combatant '{combatant.Id}' does not define stat '{statId}'{categoryText}.",
+            issues);
+    }
+
+    private static void RequireKnown(
+        ISet<string> knownIds,
+        string id,
+        string code,
+        string path,
+        string message,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        if (!knownIds.Contains(id))
+        {
+            AddError(code, path, message, issues);
+        }
+    }
+
+    private static void AddError(
+        string code,
+        string path,
+        string message,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        issues.Add(new ContentPackValidationIssue(
+            ContentPackValidationSeverity.Error,
+            code,
+            path,
+            message));
+    }
+}
+
+public sealed record ContentPackValidationResult(IReadOnlyList<ContentPackValidationIssue> Issues)
+{
+    public bool IsValid => Issues.All(x => x.Severity != ContentPackValidationSeverity.Error);
+
+    public IReadOnlyList<ContentPackValidationIssue> Errors =>
+        Issues.Where(x => x.Severity == ContentPackValidationSeverity.Error).ToArray();
+
+    public void ThrowIfInvalid()
+    {
+        if (IsValid)
+        {
+            return;
+        }
+
+        throw new ContentValidationException(string.Join(Environment.NewLine, Errors.Select(x => x.ToString())));
+    }
+}
+
+public sealed record ContentPackValidationIssue(
+    ContentPackValidationSeverity Severity,
+    string Code,
+    string Path,
+    string Message)
+{
+    public override string ToString()
+    {
+        return $"{Severity} {Code} at {Path}: {Message}";
+    }
+}
+
+public enum ContentPackValidationSeverity
+{
+    Info,
+    Warning,
+    Error,
+}

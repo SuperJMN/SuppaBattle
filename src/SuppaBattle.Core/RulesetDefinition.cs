@@ -1,0 +1,495 @@
+namespace SuppaBattle.Core;
+
+public sealed class RulesetDefinition
+{
+    private readonly Dictionary<string, AffinityDefinition> affinities;
+    private readonly Dictionary<string, TokenDefinition> tokens;
+    private readonly Dictionary<string, TraitSlotDefinition> traitSlots;
+    private readonly Dictionary<string, TraitDefinition> traits;
+    private readonly Dictionary<string, TechniqueDefinition> techniques;
+    private readonly Dictionary<string, CombatantArchetypeDefinition> combatantArchetypes;
+    private readonly Dictionary<string, StatProfileDefinition> statProfiles;
+
+    public RulesetDefinition(
+        string id,
+        IReadOnlyCollection<AffinityDefinition>? affinities = null,
+        AffinityChart? affinityChart = null,
+        StatSchema? statSchema = null,
+        DamageModel? damageModel = null,
+        StatDerivationDefinition? statDerivation = null,
+        IReadOnlyCollection<StatProfileDefinition>? statProfiles = null,
+        IReadOnlyCollection<TraitSlotDefinition>? traitSlots = null,
+        IReadOnlyCollection<TokenDefinition>? tokens = null,
+        IReadOnlyCollection<TraitDefinition>? traits = null,
+        IReadOnlyCollection<TechniqueDefinition>? techniques = null,
+        IReadOnlyCollection<CombatantArchetypeDefinition>? combatantArchetypes = null,
+        ResourceExhaustionPolicy? resourceExhaustion = null)
+    {
+        Id = RequireId(id, nameof(id));
+        this.affinities = (affinities ?? []).ToDictionary(x => x.Id, StringComparer.OrdinalIgnoreCase);
+        AffinityChart = affinityChart ?? new AffinityChart();
+        StatSchema = statSchema ?? StatSchema.Default;
+        DamageModel = damageModel ?? DamageModel.PowerPlusStatDelta();
+        StatDerivation = statDerivation;
+        ResourceExhaustion = resourceExhaustion ?? new ResourceExhaustionPolicy();
+        this.statProfiles = (statProfiles ?? []).ToDictionary(x => x.Id, StringComparer.OrdinalIgnoreCase);
+        this.traitSlots = (traitSlots ?? []).ToDictionary(x => x.Id, StringComparer.OrdinalIgnoreCase);
+        this.tokens = (tokens ?? []).ToDictionary(x => x.Id, StringComparer.OrdinalIgnoreCase);
+        this.traits = (traits ?? []).ToDictionary(x => x.Id, StringComparer.OrdinalIgnoreCase);
+        this.techniques = (techniques ?? []).ToDictionary(x => x.Id, StringComparer.OrdinalIgnoreCase);
+        this.combatantArchetypes = (combatantArchetypes ?? []).ToDictionary(x => x.Id, StringComparer.OrdinalIgnoreCase);
+    }
+
+    public string Id { get; }
+
+    public IReadOnlyCollection<AffinityDefinition> Affinities => affinities.Values.ToArray();
+
+    public AffinityChart AffinityChart { get; }
+
+    public StatSchema StatSchema { get; }
+
+    public DamageModel DamageModel { get; }
+
+    public StatDerivationDefinition? StatDerivation { get; }
+
+    public ResourceExhaustionPolicy ResourceExhaustion { get; }
+
+    public IReadOnlyCollection<StatProfileDefinition> StatProfiles => statProfiles.Values.ToArray();
+
+    public IReadOnlyCollection<TokenDefinition> Tokens => tokens.Values.ToArray();
+
+    public IReadOnlyCollection<TraitSlotDefinition> TraitSlots => traitSlots.Values.ToArray();
+
+    public IReadOnlyCollection<TraitDefinition> Traits => traits.Values.ToArray();
+
+    public IReadOnlyCollection<TechniqueDefinition> Techniques => techniques.Values.ToArray();
+
+    public IReadOnlyCollection<CombatantArchetypeDefinition> CombatantArchetypes => combatantArchetypes.Values.ToArray();
+
+    public TechniqueDefinition GetTechnique(string id)
+    {
+        if (techniques.TryGetValue(id, out var technique))
+        {
+            return technique;
+        }
+
+        throw new InvalidOperationException($"Technique '{id}' is not registered.");
+    }
+
+    public bool TryGetTechnique(string id, out TechniqueDefinition technique)
+    {
+        return techniques.TryGetValue(id, out technique!);
+    }
+
+    public TokenDefinition? FindToken(string id)
+    {
+        return tokens.TryGetValue(id, out var token) ? token : null;
+    }
+
+    public TraitDefinition? FindTrait(string id)
+    {
+        return traits.TryGetValue(id, out var trait) ? trait : null;
+    }
+
+    public TraitSlotDefinition GetTraitSlot(string id)
+    {
+        if (traitSlots.TryGetValue(id, out var slot))
+        {
+            return slot;
+        }
+
+        throw new InvalidOperationException($"Trait slot '{id}' is not registered.");
+    }
+
+    public TraitSlotDefinition? FindTraitSlot(string id)
+    {
+        return traitSlots.TryGetValue(id, out var slot) ? slot : null;
+    }
+
+    public AffinityDefinition? FindAffinity(string id)
+    {
+        return affinities.TryGetValue(id, out var affinity) ? affinity : null;
+    }
+
+    public CombatantArchetypeDefinition GetCombatantArchetype(string id)
+    {
+        if (combatantArchetypes.TryGetValue(id, out var archetype))
+        {
+            return archetype;
+        }
+
+        throw new InvalidOperationException($"Combatant archetype '{id}' is not registered.");
+    }
+
+    public StatProfileDefinition? FindStatProfile(string id)
+    {
+        return statProfiles.TryGetValue(id, out var profile) ? profile : null;
+    }
+
+    public CombatantState CreateCombatant(string id, string sideId, string archetypeId)
+    {
+        var archetype = GetCombatantArchetype(archetypeId);
+        return CreateCombatant(id, sideId, archetype, archetype.Stats, archetype.TechniqueIds);
+    }
+
+    public CombatantState CreateCombatant(string id, string sideId, string archetypeId, string presetId)
+    {
+        var archetype = GetCombatantArchetype(archetypeId);
+        var preset = archetype.Presets.FirstOrDefault(x => string.Equals(x.Id, presetId, StringComparison.OrdinalIgnoreCase))
+                     ?? throw new InvalidOperationException($"Combatant archetype '{archetypeId}' does not define preset '{presetId}'.");
+        var stats = StatDerivation is null
+            ? archetype.Stats
+            : StatDerivation.DeriveStats(
+                StatSchema,
+                archetype,
+                preset,
+                preset.StatProfileId is null ? null : FindStatProfile(preset.StatProfileId));
+
+        return CreateCombatant(id, sideId, archetype, stats, preset.TechniqueIds);
+    }
+
+    private CombatantState CreateCombatant(
+        string id,
+        string sideId,
+        CombatantArchetypeDefinition archetype,
+        IReadOnlyDictionary<string, int> stats,
+        IReadOnlyList<string> techniqueIds)
+    {
+        var techniqueResources = techniqueIds
+            .Select(techniqueId => techniques.TryGetValue(techniqueId, out var technique) && technique.BaseResource is { } resource
+                ? new KeyValuePair<string, int>(techniqueId, Math.Max(0, resource))
+                : (KeyValuePair<string, int>?)null)
+            .OfType<KeyValuePair<string, int>>()
+            .ToDictionary(x => x.Key, x => x.Value, StringComparer.OrdinalIgnoreCase);
+
+        return new CombatantState(
+            id,
+            archetype.Id,
+            archetype.DisplayName,
+            sideId,
+            archetype.AffinityIds,
+            stats,
+            GetMaxHealth(archetype, stats),
+            techniqueIds,
+            archetype.TraitsBySlot,
+            archetype.TechniquePoolIds,
+            techniqueResources);
+    }
+
+    private int GetMaxHealth(CombatantArchetypeDefinition archetype, IReadOnlyDictionary<string, int> stats)
+    {
+        return stats.TryGetValue(StatSchema.Health, out var value)
+            ? value
+            : throw new InvalidOperationException($"Archetype '{archetype.Id}' does not define health stat '{StatSchema.Health}'.");
+    }
+
+    internal decimal GetAffinityMultiplier(
+        string? attackAffinityId,
+        IReadOnlyCollection<string> defenderAffinityIds,
+        IReadOnlyDictionary<string, decimal>? overrides = null)
+    {
+        if (string.IsNullOrWhiteSpace(attackAffinityId))
+        {
+            return 1m;
+        }
+
+        return AffinityChart.GetMultiplier(attackAffinityId, defenderAffinityIds, overrides);
+    }
+
+    internal static string RequireId(string id, string paramName)
+    {
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            throw new ArgumentException("Identifier cannot be empty.", paramName);
+        }
+
+        return id.Trim();
+    }
+}
+
+public sealed record AffinityDefinition(string Id, IReadOnlyCollection<string>? Tags = null)
+{
+    public IReadOnlyCollection<string> Tags { get; init; } = Tags?.ToArray() ?? [];
+
+    public IReadOnlyDictionary<string, string> DisplayNames { get; init; } =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+    public string GetDisplayName(string? locale)
+    {
+        return LocalizedDisplayName.Resolve(DisplayNames, locale, string.Empty, Id);
+    }
+}
+
+public sealed class AffinityChart
+{
+    private readonly Dictionary<(string Attack, string Defense), decimal> multipliers = new();
+
+    public AffinityChart()
+    {
+    }
+
+    public AffinityChart(IReadOnlyDictionary<string, IReadOnlyDictionary<string, decimal>> values)
+    {
+        foreach (var (attack, row) in values)
+        {
+            foreach (var (defense, multiplier) in row)
+            {
+                Set(attack, defense, multiplier);
+            }
+        }
+    }
+
+    public IReadOnlyDictionary<string, IReadOnlyDictionary<string, decimal>> Values =>
+        multipliers
+            .GroupBy(x => x.Key.Attack, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(
+                g => g.Key,
+                g => (IReadOnlyDictionary<string, decimal>)g.ToDictionary(x => x.Key.Defense, x => x.Value, StringComparer.OrdinalIgnoreCase),
+                StringComparer.OrdinalIgnoreCase);
+
+    public void Set(string attackAffinityId, string defenseAffinityId, decimal multiplier)
+    {
+        multipliers[(Normalize(attackAffinityId), Normalize(defenseAffinityId))] = multiplier;
+    }
+
+    public decimal GetMultiplier(string attackAffinityId, IReadOnlyCollection<string> defenseAffinityIds)
+    {
+        return GetMultiplier(attackAffinityId, defenseAffinityIds, overrides: null);
+    }
+
+    public decimal GetMultiplier(
+        string attackAffinityId,
+        IReadOnlyCollection<string> defenseAffinityIds,
+        IReadOnlyDictionary<string, decimal>? overrides)
+    {
+        var product = 1m;
+        var attack = Normalize(attackAffinityId);
+        foreach (var defenseAffinityId in defenseAffinityIds)
+        {
+            if (TryGetOverride(overrides, defenseAffinityId, out var overrideMultiplier))
+            {
+                product *= overrideMultiplier;
+            }
+            else if (multipliers.TryGetValue((attack, Normalize(defenseAffinityId)), out var multiplier))
+            {
+                product *= multiplier;
+            }
+        }
+
+        return product;
+    }
+
+    private static bool TryGetOverride(
+        IReadOnlyDictionary<string, decimal>? overrides,
+        string defenseAffinityId,
+        out decimal multiplier)
+    {
+        multiplier = 1m;
+        if (overrides is null || overrides.Count == 0)
+        {
+            return false;
+        }
+
+        if (overrides.TryGetValue(defenseAffinityId, out multiplier))
+        {
+            return true;
+        }
+
+        var normalized = Normalize(defenseAffinityId);
+        foreach (var (id, value) in overrides)
+        {
+            if (Normalize(id) == normalized)
+            {
+                multiplier = value;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string Normalize(string id) => RulesetDefinition.RequireId(id, nameof(id)).ToLowerInvariant();
+}
+
+public sealed record ResourceExhaustionPolicy
+{
+    public ResourceExhaustionPolicy(string? fallbackTechniqueId = null)
+    {
+        FallbackTechniqueId = string.IsNullOrWhiteSpace(fallbackTechniqueId)
+            ? null
+            : RulesetDefinition.RequireId(fallbackTechniqueId, nameof(fallbackTechniqueId));
+    }
+
+    public string? FallbackTechniqueId { get; init; }
+}
+
+public sealed record StatSchema(
+    string Health,
+    string Action,
+    IReadOnlyDictionary<string, string> OffenseByCategory,
+    IReadOnlyDictionary<string, string> DefenseByCategory)
+{
+    public static StatSchema Default { get; } = new(
+        "health",
+        "speed",
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["default"] = "attack" },
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["default"] = "defense" });
+
+    public string GetOffenseStat(string categoryId) => Resolve(OffenseByCategory, categoryId, "offense");
+
+    public string GetDefenseStat(string categoryId) => Resolve(DefenseByCategory, categoryId, "defense");
+
+    private static string Resolve(IReadOnlyDictionary<string, string> map, string categoryId, string name)
+    {
+        if (map.TryGetValue(categoryId, out var stat))
+        {
+            return stat;
+        }
+
+        if (map.TryGetValue("default", out var fallback))
+        {
+            return fallback;
+        }
+
+        throw new InvalidOperationException($"No {name} stat is defined for category '{categoryId}'.");
+    }
+}
+
+public sealed record DamageModel(
+    string Kind,
+    decimal CriticalMultiplier,
+    decimal SameAffinityMultiplier = 1m,
+    int DefaultLevel = 50,
+    string? LevelStatId = null)
+{
+    public static DamageModel PowerPlusStatDelta(decimal criticalMultiplier = 1.5m)
+    {
+        return new DamageModel("powerPlusStatDelta", criticalMultiplier);
+    }
+
+    public static DamageModel LevelScaled(
+        decimal criticalMultiplier = 1.5m,
+        decimal sameAffinityMultiplier = 1.5m,
+        int defaultLevel = 50,
+        string? levelStatId = null)
+    {
+        return new DamageModel(
+            "levelScaled",
+            criticalMultiplier,
+            sameAffinityMultiplier,
+            defaultLevel,
+            levelStatId);
+    }
+}
+
+public sealed class RulesetBuilder
+{
+    private readonly string id;
+    private readonly Dictionary<string, AffinityDefinition> affinities = new(StringComparer.OrdinalIgnoreCase);
+    private readonly AffinityChart affinityChart = new();
+    private readonly Dictionary<string, TokenDefinition> tokens = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, TraitSlotDefinition> traitSlots = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, TraitDefinition> traits = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, TechniqueDefinition> techniques = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, CombatantArchetypeDefinition> combatantArchetypes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, StatProfileDefinition> statProfiles = new(StringComparer.OrdinalIgnoreCase);
+    private StatSchema statSchema = StatSchema.Default;
+    private DamageModel damageModel = DamageModel.PowerPlusStatDelta();
+    private StatDerivationDefinition? statDerivation;
+    private ResourceExhaustionPolicy resourceExhaustion = new();
+
+    public RulesetBuilder(string id)
+    {
+        this.id = RulesetDefinition.RequireId(id, nameof(id));
+    }
+
+    public RulesetBuilder AddAffinity(string id, IReadOnlyCollection<string>? tags = null)
+    {
+        affinities[id] = new AffinityDefinition(id, tags);
+        return this;
+    }
+
+    public RulesetBuilder SetAffinity(string attackAffinityId, string defenseAffinityId, decimal multiplier)
+    {
+        affinityChart.Set(attackAffinityId, defenseAffinityId, multiplier);
+        return this;
+    }
+
+    public RulesetBuilder WithStatSchema(StatSchema schema)
+    {
+        statSchema = schema;
+        return this;
+    }
+
+    public RulesetBuilder WithDamageModel(DamageModel model)
+    {
+        damageModel = model;
+        return this;
+    }
+
+    public RulesetBuilder WithStatDerivation(StatDerivationDefinition derivation)
+    {
+        statDerivation = derivation;
+        return this;
+    }
+
+    public RulesetBuilder WithResourceExhaustionPolicy(ResourceExhaustionPolicy policy)
+    {
+        resourceExhaustion = policy;
+        return this;
+    }
+
+    public RulesetBuilder AddStatProfile(StatProfileDefinition profile)
+    {
+        statProfiles[profile.Id] = profile;
+        return this;
+    }
+
+    public RulesetBuilder AddToken(TokenDefinition token)
+    {
+        tokens[token.Id] = token;
+        return this;
+    }
+
+    public RulesetBuilder AddTraitSlot(TraitSlotDefinition slot)
+    {
+        traitSlots[slot.Id] = slot;
+        return this;
+    }
+
+    public RulesetBuilder AddTrait(TraitDefinition trait)
+    {
+        traits[trait.Id] = trait;
+        return this;
+    }
+
+    public RulesetBuilder AddTechnique(TechniqueDefinition technique)
+    {
+        techniques[technique.Id] = technique;
+        return this;
+    }
+
+    public RulesetBuilder AddCombatantArchetype(CombatantArchetypeDefinition archetype)
+    {
+        combatantArchetypes[archetype.Id] = archetype;
+        return this;
+    }
+
+    public RulesetDefinition Build()
+    {
+        return new RulesetDefinition(
+            id,
+            affinities.Values.ToArray(),
+            affinityChart,
+            statSchema,
+            damageModel,
+            statDerivation,
+            statProfiles.Values.ToArray(),
+            traitSlots.Values.ToArray(),
+            tokens.Values.ToArray(),
+            traits.Values.ToArray(),
+            techniques.Values.ToArray(),
+            combatantArchetypes.Values.ToArray(),
+            resourceExhaustion);
+    }
+}

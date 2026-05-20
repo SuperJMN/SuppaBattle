@@ -1,0 +1,191 @@
+using SuppaBattle.Core;
+
+namespace SuppaBattle.Presentation;
+
+public sealed record PresentationDefinition(
+    IReadOnlyList<AnimationDefinition> Animations,
+    IReadOnlyList<AssetDefinition> Assets)
+{
+    public AnimationDefinition GetAnimation(string id)
+    {
+        return Animations.FirstOrDefault(x => string.Equals(x.Id, id, StringComparison.OrdinalIgnoreCase))
+               ?? throw new ContentValidationException($"Animation '{id}' is not defined.");
+    }
+
+    public void Validate()
+    {
+        var assetIds = Assets.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var animation in Animations)
+        {
+            foreach (var spriteKey in animation.Root.ReferencedAssetIds())
+            {
+                if (!assetIds.Contains(spriteKey))
+                {
+                    throw new ContentValidationException($"Animation '{animation.Id}' references missing asset '{spriteKey}'.");
+                }
+            }
+        }
+    }
+}
+
+public sealed record AnimationDefinition(string Id, AnimationStep Root);
+
+public sealed record AssetDefinition(string Id, string Path, string Kind);
+
+public abstract record AnimationStep
+{
+    public virtual IEnumerable<string> ReferencedAssetIds()
+    {
+        yield break;
+    }
+
+    public virtual IEnumerable<SyncBattleEventStep> BattleEventSyncs()
+    {
+        yield break;
+    }
+
+    public virtual IEnumerable<string> ReferencedTokenIds()
+    {
+        yield break;
+    }
+}
+
+public sealed record SequenceStep(IReadOnlyList<AnimationStep> Steps) : AnimationStep
+{
+    public override IEnumerable<string> ReferencedAssetIds() => Steps.SelectMany(x => x.ReferencedAssetIds());
+
+    public override IEnumerable<SyncBattleEventStep> BattleEventSyncs() => Steps.SelectMany(x => x.BattleEventSyncs());
+
+    public override IEnumerable<string> ReferencedTokenIds() => Steps.SelectMany(x => x.ReferencedTokenIds());
+}
+
+public sealed record ParallelStep(IReadOnlyList<AnimationStep> Steps) : AnimationStep
+{
+    public override IEnumerable<string> ReferencedAssetIds() => Steps.SelectMany(x => x.ReferencedAssetIds());
+
+    public override IEnumerable<SyncBattleEventStep> BattleEventSyncs() => Steps.SelectMany(x => x.BattleEventSyncs());
+
+    public override IEnumerable<string> ReferencedTokenIds() => Steps.SelectMany(x => x.ReferencedTokenIds());
+}
+
+public sealed record PlaySoundStep(string SoundId) : AnimationStep;
+
+public sealed record SpawnProjectileStep(
+    string SpriteKey,
+    ActorAnchor Origin,
+    ActorAnchor Destination,
+    int DurationMs) : AnimationStep
+{
+    public override IEnumerable<string> ReferencedAssetIds()
+    {
+        yield return SpriteKey;
+    }
+}
+
+public sealed record ShowSpriteFrameStep(
+    string SpriteKey,
+    ActorAnchor Target,
+    int FrameIndex,
+    int DurationMs) : AnimationStep
+{
+    public override IEnumerable<string> ReferencedAssetIds()
+    {
+        yield return SpriteKey;
+    }
+}
+
+public sealed record PlaySpriteAnimationStep(
+    string SpriteKey,
+    ActorAnchor Target,
+    int StartFrame,
+    int FrameCount,
+    int FrameDurationMs,
+    bool Loop) : AnimationStep
+{
+    public override IEnumerable<string> ReferencedAssetIds()
+    {
+        yield return SpriteKey;
+    }
+}
+
+public sealed record SyncBattleEventStep(
+    BattleEventKind EventKind,
+    string? SourceId,
+    string? DetailId,
+    int Occurrence,
+    int PauseMs) : AnimationStep
+{
+    public override IEnumerable<SyncBattleEventStep> BattleEventSyncs()
+    {
+        yield return this;
+    }
+}
+
+public sealed record ShakeCameraStep(
+    ActorAnchor Target,
+    decimal Magnitude,
+    int DurationMs) : AnimationStep;
+
+public sealed record ZoomCameraStep(
+    ActorAnchor Target,
+    decimal Scale,
+    int DurationMs) : AnimationStep;
+
+public sealed record ShowTokenOverlayStep(
+    string TokenId,
+    string OverlayAssetId,
+    ActorAnchor Target,
+    string Layer,
+    int DurationMs,
+    bool Loop) : AnimationStep
+{
+    public override IEnumerable<string> ReferencedAssetIds()
+    {
+        yield return OverlayAssetId;
+    }
+
+    public override IEnumerable<string> ReferencedTokenIds()
+    {
+        yield return TokenId;
+    }
+}
+
+public sealed record EmitParticlesStep(
+    string ParticleAssetId,
+    ActorAnchor Origin,
+    int Count,
+    decimal SpreadRadius,
+    int DurationMs,
+    int ParticleLifetimeMs,
+    string Layer) : AnimationStep
+{
+    public override IEnumerable<string> ReferencedAssetIds()
+    {
+        yield return ParticleAssetId;
+    }
+}
+
+public sealed record FlashStep(ActorAnchor Target, string Color, int DurationMs) : AnimationStep;
+
+public enum ActorAnchor
+{
+    User,
+    Target,
+    Scene,
+    UserFront,
+    UserBack,
+    UserBench,
+    TargetFront,
+    TargetBack,
+    TargetCenter,
+    TargetBench,
+    Field,
+    ProjectileOrigin,
+}
+
+public sealed class ContentValidationException : Exception
+{
+    public ContentValidationException(string message) : base(message)
+    {
+    }
+}

@@ -1,0 +1,327 @@
+# Roadmap
+
+This roadmap tracks the path from the current agnostic battle kernel to a
+complete data-pack engine. Keep it current whenever a mechanic, pack schema rule,
+or presentation primitive lands.
+
+## Strategic Goal: Complete Battle Modeling
+
+The engine target is complete battle execution, not campaign progression.
+Progression systems can prepare combatants before a battle and consume battle
+summaries afterward, but they must not add campaign-specific concepts to the
+kernel.
+
+Priority order:
+
+1. **Private battle-parity pack and harness**: generate a private compatibility
+   pack from the reference app's current battle catalog, validate it against
+   `ContentPackValidator`, and keep exact catalog names/assets/snapshots outside
+   the public repo.
+2. **Determinism and replay contract**: record `EngineVersion`,
+   `RulesetVersion`, `ContentHash`, seed, choices, and event-log hash, then
+   replay manifests to detect metadata or event-log drift.
+3. **Core battle gaps**: close mechanics that are battle semantics, especially
+   resource exhaustion fallbacks, random hit distributions, status application
+   policy, reflection/redirection, first-class continuation/replacement hooks,
+   forced switch/drag, multi-target/spread rules, and fuller weather/terrain/side
+   lifecycles.
+4. **Presentation parity**: build the adapter from pack/state/events/calculation
+   traces into a battle-screen timeline, then add high-fidelity primitives only
+   when the adapter needs them.
+5. **Authoring and migration tooling**: add warnings, locale coverage,
+   dependency metadata, schema snapshots, migration versioning, and concise pack
+   author examples.
+
+Host progression boundary:
+
+- A tower, training loop, shop, recruitment system, or mastery-like progression
+  layer belongs outside Core.
+- Such a host layer may derive stats, unlock techniques, choose loadouts,
+  assign traits/items, set resources, select encounters, choose seeds, and attach
+  presentation metadata before battle creation.
+- After battle completion, the host layer may read a battle summary to update
+  rewards, retries, economy, persistence, training checkpoints, or mastery-like
+  progress.
+- If progression needs new engine support, the support must be framed as a
+  battle-agnostic primitive, not as tower or mastery vocabulary.
+
+## Milestone 0: Current Baseline
+
+Status: `Done`
+
+- Core deterministic battle loop.
+- Data-defined affinities, stat schema, damage model, techniques, tokens, traits,
+  formulas, guards, phases, and basic effect atoms.
+- Localized `displayNames` on affinities, techniques, tokens, traits, and
+  combatant archetypes.
+- Localized technique `descriptions`.
+- `techniqueIds` for active/default loadouts.
+- `techniquePoolIds` for legal pools with soft references.
+- Typed combatant `baseStats`, presets, agnostic stat profile aliases, and effort
+  values.
+- Partial pack loading.
+- Pack composition with `ContentPackComposer` plus strict composed validation
+  through `ContentPackValidator` and `ComposeStrict`.
+- Reference `aether-circuit` pack with original content and representative
+  mechanics.
+
+## Milestone 1: Pack Model And Public Sample Pack
+
+Status: `Done`
+
+- Public pack format covers rules, affinities, techniques, combatants,
+  localization, animations, and assets.
+- Public `aether-circuit` pack validates pluggable original combatants and
+  representative combat mechanics without code registration.
+- Generated or private compatibility outputs are ignored and must stay outside
+  the public surface.
+- Public docs and tests describe compatibility generically as private or external
+  packs.
+
+## Milestone 2: Ruleset Fidelity
+
+Status: `Done`
+
+Implemented:
+
+- Added `levelScaled` damage beside `powerPlusStatDelta`: level-scaled base
+  damage, stat ratio, affinity effectiveness, and same-affinity bonus.
+- Added per-technique affinity overrides.
+- Added `baseResource` loading and runtime `resourceCost` consumption for active
+  techniques, including action failure when tracked resources are empty.
+- Added per-technique accuracy bypass flags and no-effect messaging for
+  zero-affinity damage.
+- Added bounded stat stages with `modifyStatStage` atoms; stages affect damage
+  stats, action ordering, accuracy, and evasion.
+- Added content-defined `statProfiles`, `statDerivation`, preset level,
+  individual values, and effort values. Preset combatant creation can now derive
+  playable stats from base stats plus profile/build data without source-specific
+  vocabulary.
+
+## Milestone 3: Status, Field, And Side Systems
+
+Status: `Done`
+
+Implemented:
+
+- Added reusable major-status primitives as data-defined combatant tokens. The
+  core supports source-owner selectors/guards, damage modifiers, action-stat
+  modifiers, token clearing, and end-round token effects.
+- Added reusable volatile-condition primitives for action blocking, self damage,
+  token-source healing, continuation states, trapping, and invulnerability.
+- Added field-token support for weather-style damage modifiers and residuals.
+- Added side-screen and layered-hazard support using side tokens, source-side
+  guards, side/field token stack formulas, and clear-token atoms.
+- Added terrain-style field-token support with grounded/airborne guards.
+
+## Milestone 4: Trait, Equipment, And Build Slots
+
+Status: `Partial`
+
+Implemented:
+
+- Added content-defined `traitSlots` with strict validation for slot ids,
+  missing traits, and trait-to-slot mismatches.
+- Added trait-compatible phases for switch-in, switch-out, before accuracy,
+  after hit, damage modification, action-stat modification, after action, and
+  end-round upkeep.
+- Added reusable trait atoms for activation messages, slot consumption, and
+  token-by-tag clearing.
+- Added reusable guards for low/full health fractions, active trait tags, tokens
+  newly received during the current action, and stat-stage changes.
+- Added generic technique locks that remember a selected technique until
+  switch-out.
+- Added immediate consumable cleanup through action-phase trait-slot clearing
+  plus token-tag clearing.
+- Locked the generated-catalog policy: traits without reusable native behavior
+  remain localized named data with no effects until a primitive and public test
+  exist.
+
+Remaining:
+
+- `Partial`: richer equipment/passive catalogs remain private-pack work until a
+  reusable primitive is justified. Add only generic guards, atoms, selectors, or
+  formulas that multiple battle rules can reuse.
+- `Blocked`: form or build-category slots require explicit source data. Do not
+  invent placeholders.
+
+## Milestone 5: Technique Catalog Completeness
+
+Status: `Partial`
+
+Implemented:
+
+- Current public mechanics are represented as techniques with ids, localized
+  names/descriptions, affinity, category, power, accuracy, priority, resource
+  cost, targeting, tags, and effects.
+- Added `damageDealt` and `max` formulas so drain, recoil, and minimum-1
+  damage/healing shapes can be expressed compositionally through existing `heal`
+  and `dealDamage` atoms.
+- Critical-stage handling now supports a no-crit default, base chance opt-in,
+  and higher critical stages through the same generic pipeline.
+- Added public regression coverage for damage-based healing, recoil,
+  max-health self recovery, base critical chance, guard, conditional priority,
+  hazards, charge/release, relay, multi-hit, forced critical, and self-defeat
+  shapes.
+- Added ruleset-level resource exhaustion fallback: if the chosen active
+  technique is empty and every active technique is empty, the engine can execute
+  a configured fallback technique and emit a `ResourceFallbackUsed` event.
+- Added a public technique matrix at `docs/TECHNIQUE_MATRIX.md`.
+
+Remaining:
+
+- `High`: richer resource exhaustion policies beyond all-active-empty fallback
+  actions remain incomplete.
+- `High`: status application needs a fuller generic pipeline for exclusivity,
+  immunities, terrain/field blockers, substitutes/screens/guards, reflection,
+  and redirection.
+- `High`: first-class continuation and replacement hooks are still needed for
+  charge/release, delayed effects, interruption/cancel policies, faint
+  replacement, forced switch, and drag effects.
+- `High`: random hit-count distributions, affinity-scaled hazards, richer
+  critical-stage modifiers, source-specific bypasses, and multi-target spread
+  rules remain gaps.
+- `Medium`: richer ability/item catalogs should be driven by generated/private
+  pack data and should add native primitives only when data composition is not
+  enough.
+- `Blocked`: any exact compatibility rule that requires source-specific data not
+  present locally should be documented as a private pack gap, not invented in the
+  engine.
+
+## Milestone 6: Presentation Completeness
+
+Status: `Partial`
+
+Implemented:
+
+- Asset declarations with id, path, and kind.
+- Sequence and parallel animation steps.
+- Sound, projectile, and flash steps.
+- Standard battle/layout anchors: `user`, `target`, `scene`, `userFront`,
+  `userBack`, `userBench`, `targetFront`, `targetBack`, `targetCenter`,
+  `targetBench`, `field`, and `projectileOrigin`.
+- JSON loader coverage for layout anchors in projectile and flash steps.
+- Sprite frame playback and animated sprite playback steps.
+- `syncBattleEvent` timeline cues for impact-frame alignment with runtime battle
+  events, including declarative hit-pause duration.
+- Camera shake and zoom steps for scene-wide and anchor-focused impact emphasis.
+- Token-driven overlays with strict token and asset reference validation.
+- Particle emission steps with strict particle asset reference validation.
+
+Remaining:
+
+- `High`: adapter from `ContentPack + BattleState + BattleEvent/Calculations +
+  PresentationDefinition` into a host battle-screen/timeline model.
+- `High`: capability flags and explicit fallbacks for GPU, audio, and expensive
+  timeline primitives.
+- `Medium`: trails and shader effect primitives.
+- `Medium`: sound/music asset categories, embedded timing hooks, and richer
+  audio events.
+- `Medium`: smoke tests for asset resolution and non-empty timelines.
+
+Next host slice before high-fidelity GUI parity:
+
+1. `Done in SuppaBattle.Arena`: add a generic battle screen state with active
+   combatants, HP, actions, log, outcome, and front/back assets.
+2. `Done in SuppaBattle.Arena`: add an async battle session that chooses an
+   action, locks controls during playback, and returns presentation steps
+   instead of only a final `TurnResult`.
+3. `Done in SuppaBattle.Arena`: build a presentation builder from `BattleEvent`
+   plus `CalculationTrace` into HP/log/KO/damage steps with static fallbacks.
+4. `Next`: make the Avalonia battle scene execute pack-authored
+   `PresentationDefinition` primitives instead of only rendering the static
+   HP/log timeline.
+
+## Milestone 7: Tooling And Validation
+
+Status: `Partial`
+
+Implemented:
+
+- Strict composed-pack validation reports errors for unresolved techniques,
+  affinities, tokens, trait slots, traits, stat refs, and asset ids.
+- Authoring validation reports unresolved partial-pack references as warnings
+  without making the pack invalid.
+- Public tests scan tracked files for private compatibility vocabulary.
+- Battle replay manifests capture engine version, ruleset version, content hash,
+  seed, turn choices, and a deterministic event-log hash.
+- Battle replay runner fixtures execute manifests from a starting state and
+  report engine-version, ruleset-version, content-hash, and event-log drift.
+
+Remaining:
+
+- `High`: private compatibility generation and validation in ignored local
+  artifacts or a separate private repo.
+- `Medium`: broken locale coverage.
+- `Medium`: pack dependency metadata.
+- `Medium`: schema snapshots and migration versioning.
+- `Medium`: pack-author docs with examples for a new combatant, a new technique,
+  and a new visual primitive.
+
+## Milestone 8: Private Battle Parity
+
+Status: `Planned`
+
+Goal: prove the public engine can model a full, current, production-sized battle
+ruleset without public source-specific vocabulary.
+
+Priority order:
+
+1. Generate a private pack from the reference battle catalog: affinities, stat
+   schema, combatants, presets, techniques, resources, traits, items, statuses,
+   field/side states, presentation assets, and localization.
+2. Run strict composed validation and report every unresolved reference or
+   unsupported mechanic as a concrete gap.
+3. Build a private parity suite with representative battle transcripts: resource
+   exhaustion, status blocking/reflection, hazards, screens, weather/terrain,
+   switch/faint replacement, continuations, held items, passives, multi-hit, and
+   high-fidelity presentation cues.
+4. Promote only reusable gaps into public roadmap work. Keep catalog-specific
+   names, assets, generated snapshots, and exact compatibility data private.
+
+Exit criteria:
+
+- A generated private pack can represent the current battle catalog without
+  handwritten engine branches.
+- Known deviations are either public reusable primitives to implement or private
+  source-data gaps documented alongside the generator.
+- Battle replay manifests can reproduce representative parity fixtures.
+
+## Host Progression And Campaign Layers
+
+Status: `Out of Core`
+
+These systems are important for complete games, but they are not battle-kernel
+requirements:
+
+- Tower or adventure maps, floors, steps, retries, shops, recruitment, economy,
+  persistence, and training loops.
+- Mastery-like progression, potential ranks, contribution tracking, reward
+  notifications, and balance telemetry.
+- Host UI flows for roster picking, move configuration, reward screens, and
+  responsive layouts.
+
+Recommended modeling:
+
+1. Store progression state in the host app or a host-specific pack layer.
+2. Compile progression into battle inputs: effective stats, levels, selected
+   techniques, unlocked technique pools, traits/items, resources, random seed
+   policy, and presentation metadata.
+3. Execute the battle through SuppaBattle.Core without campaign concepts.
+4. Consume a battle summary to update progression: participants, winner,
+   defeated combatants, resources, rewards, retries, training checkpoints, and
+   telemetry.
+5. Keep optional visual flair, such as mastery rank badges or aura metadata, in
+   presentation metadata consumed by the host renderer rather than in combat
+   calculations.
+
+## Open Questions
+
+- Whether UI text/message localization should be part of content packs or a
+  separate localization pack.
+- Whether unresolved references should be warnings by default and errors only in
+  strict composed validation.
+- Which high-fidelity presentation primitive should be native next: trails,
+  shader effects, or richer audio timing.
+- How much of the host progression/battle-summary contract belongs in a shared
+  package versus each host application.

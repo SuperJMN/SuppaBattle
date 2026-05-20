@@ -1,0 +1,425 @@
+{
+  "id": "aether-circuit",
+  "ruleset": {
+    "id": "aether-circuit-rules",
+    "affinities": [
+      { "id": "neutral" },
+      { "id": "ember" },
+      { "id": "root" },
+      { "id": "solar" },
+      { "id": "spark" },
+      { "id": "gale", "tags": [ "airborne" ] }
+    ],
+    "affinityChart": {
+      "ember": { "root": 2.0 },
+      "solar": { "root": 1.5 },
+      "spark": { "gale": 2.0 }
+    },
+    "statSchema": {
+      "health": "vitality",
+      "action": "tempo",
+      "offenseByCategory": {
+        "melee": "force",
+        "ranged": "focus",
+        "utility": "force"
+      },
+      "defenseByCategory": {
+        "melee": "guard",
+        "ranged": "ward",
+        "utility": "guard"
+      }
+    },
+    "damageModel": {
+      "kind": "powerPlusStatDelta",
+      "criticalMultiplier": 2.0
+    },
+    "traitSlots": [
+      { "id": "innate", "tags": [ "passive" ] }
+    ],
+    "tokens": [
+      {
+        "id": "phase-guarded",
+        "scope": "combatant",
+        "effects": [
+          {
+            "phase": "beforeAction",
+            "kind": "failAction",
+            "detailId": "phase-guard.block",
+            "when": {
+              "kind": "all",
+              "children": [
+                { "kind": "sourceOwnerIsTarget" },
+                { "kind": "techniqueHasTag", "tag": "hostile" }
+              ]
+            }
+          }
+        ]
+      },
+      { "id": "phase-guard-chain", "scope": "combatant" },
+      { "id": "radiant-field", "scope": "field" },
+      {
+        "id": "caltrops",
+        "scope": "side",
+        "effects": [
+          {
+            "phase": "switchIn",
+            "kind": "dealDamage",
+            "target": "incoming",
+            "amount": {
+              "kind": "divide",
+              "left": { "kind": "maxHealth", "actor": "incoming" },
+              "right": 8
+            },
+            "when": {
+              "kind": "not",
+              "child": {
+                "kind": "actorHasAffinityTag",
+                "actor": "incoming",
+                "tag": "airborne"
+              }
+            }
+          }
+        ]
+      },
+      { "id": "battle-focus", "scope": "combatant", "tags": [ "transferable" ] }
+    ],
+    "techniques": [
+      {
+        "id": "thorn-jab",
+        "displayName": "Thorn Jab",
+        "affinityId": "root",
+        "categoryId": "melee",
+        "power": 20,
+        "accuracy": 100,
+        "tags": [ "hostile" ]
+      },
+      {
+        "id": "focus-breath",
+        "displayName": "Focus Breath",
+        "categoryId": "utility",
+        "targeting": "self"
+      },
+      {
+        "id": "phase-guard",
+        "displayName": "Phase Guard",
+        "categoryId": "utility",
+        "priority": 4,
+        "targeting": "self",
+        "effects": [
+          {
+            "phase": "afterAction",
+            "kind": "applyToken",
+            "target": "user",
+            "tokenId": "phase-guarded",
+            "duration": 1,
+            "chancePercent": {
+              "kind": "divide",
+              "left": 100,
+              "right": {
+                "kind": "pow",
+                "left": 3,
+                "right": {
+                  "kind": "tokenStacks",
+                  "actor": "user",
+                  "tokenId": "phase-guard-chain"
+                }
+              }
+            }
+          },
+          {
+            "phase": "afterAction",
+            "kind": "applyToken",
+            "target": "user",
+            "tokenId": "phase-guard-chain"
+          }
+        ]
+      },
+      {
+        "id": "cinder-ambush",
+        "displayName": "Cinder Ambush",
+        "affinityId": "ember",
+        "categoryId": "melee",
+        "power": 70,
+        "priority": 1,
+        "tags": [ "hostile" ],
+        "effects": [
+          {
+            "phase": "beforeAction",
+            "kind": "failAction",
+            "detailId": "cinder-ambush.failed",
+            "when": {
+              "kind": "any",
+              "children": [
+                { "kind": "targetAlreadyActed" },
+                {
+                  "kind": "not",
+                  "child": {
+                    "kind": "targetPlannedCategoryIs",
+                    "categories": [ "melee", "ranged" ]
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "scatter-caltrops",
+        "displayName": "Scatter Caltrops",
+        "categoryId": "utility",
+        "targeting": "opposingSide",
+        "effects": [
+          {
+            "phase": "afterAction",
+            "kind": "applyToken",
+            "target": "targetSide",
+            "tokenId": "caltrops"
+          }
+        ]
+      },
+      {
+        "id": "solar-lance",
+        "displayName": "Solar Lance",
+        "affinityId": "solar",
+        "categoryId": "ranged",
+        "power": 80,
+        "tags": [ "hostile" ],
+        "effects": [
+          {
+            "phase": "beforeAction",
+            "kind": "queueContinuation",
+            "continuationTechniqueId": "solar-lance",
+            "detailId": "solar-lance.charge",
+            "when": {
+              "kind": "all",
+              "children": [
+                {
+                  "kind": "not",
+                  "child": { "kind": "isContinuationRelease" }
+                },
+                {
+                  "kind": "not",
+                  "child": {
+                    "kind": "fieldHasToken",
+                    "tokenId": "radiant-field"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "relay-shift",
+        "displayName": "Relay Shift",
+        "categoryId": "utility",
+        "targeting": "self",
+        "effects": [
+          { "phase": "afterAction", "kind": "switchActive" },
+          {
+            "phase": "afterAction",
+            "kind": "transferTokens",
+            "tokenTag": "transferable"
+          }
+        ]
+      },
+      {
+        "id": "triple-spark",
+        "displayName": "Triple Spark",
+        "affinityId": "spark",
+        "categoryId": "ranged",
+        "power": 10,
+        "tags": [ "hostile" ],
+        "effects": [
+          {
+            "phase": "determineHitCount",
+            "kind": "setHitCount",
+            "amount": 3
+          }
+        ]
+      },
+      {
+        "id": "precision-cut",
+        "displayName": "Precision Cut",
+        "categoryId": "melee",
+        "power": 30,
+        "tags": [ "hostile" ],
+        "effects": [
+          {
+            "phase": "beforeAction",
+            "kind": "modifyCriticalStage",
+            "amount": 4
+          }
+        ]
+      },
+      {
+        "id": "core-overload",
+        "displayName": "Core Overload",
+        "categoryId": "melee",
+        "power": 120,
+        "tags": [ "hostile" ],
+        "effects": [
+          { "phase": "afterAction", "kind": "selfFaint" }
+        ]
+      }
+    ],
+    "combatants": [
+      {
+        "id": "cinder-kit",
+        "displayName": "Cinder Kit",
+        "affinityIds": [ "ember" ],
+        "stats": { "vitality": 120, "force": 30, "focus": 25, "guard": 20, "ward": 20, "tempo": 30 },
+        "techniqueIds": [ "phase-guard", "cinder-ambush", "scatter-caltrops", "focus-breath", "core-overload", "thorn-jab" ],
+        "traitsBySlot": { "innate": "quick-tempered" },
+        "portraitAssetId": "cinder-kit-front"
+      },
+      {
+        "id": "relay-moth",
+        "displayName": "Relay Moth",
+        "affinityIds": [ "gale" ],
+        "stats": { "vitality": 96, "force": 18, "focus": 30, "guard": 14, "ward": 20, "tempo": 45 },
+        "techniqueIds": [ "relay-shift", "focus-breath", "triple-spark" ],
+        "traitsBySlot": { "innate": "drifting" },
+        "portraitAssetId": "relay-moth-front"
+      },
+      {
+        "id": "bulwark-seed",
+        "displayName": "Bulwark Seed",
+        "affinityIds": [ "root" ],
+        "stats": { "vitality": 160, "force": 24, "focus": 15, "guard": 30, "ward": 22, "tempo": 12 },
+        "techniqueIds": [ "thorn-jab", "focus-breath", "phase-guard" ],
+        "traitsBySlot": { "innate": "rooted" },
+        "portraitAssetId": "bulwark-seed-front"
+      },
+      {
+        "id": "sky-glider",
+        "displayName": "Sky Glider",
+        "affinityIds": [ "gale" ],
+        "stats": { "vitality": 96, "force": 18, "focus": 28, "guard": 15, "ward": 18, "tempo": 40 },
+        "techniqueIds": [ "thorn-jab", "focus-breath" ],
+        "traitsBySlot": { "innate": "airborne" },
+        "portraitAssetId": "sky-glider-front"
+      },
+      {
+        "id": "solar-hart",
+        "displayName": "Solar Hart",
+        "affinityIds": [ "solar" ],
+        "stats": { "vitality": 120, "force": 24, "focus": 32, "guard": 18, "ward": 20, "tempo": 24 },
+        "techniqueIds": [ "solar-lance", "triple-spark", "precision-cut", "core-overload", "focus-breath" ],
+        "traitsBySlot": { "innate": "radiant" },
+        "portraitAssetId": "solar-hart-front"
+      },
+      {
+        "id": "spark-imp",
+        "displayName": "Spark Imp",
+        "affinityIds": [ "spark" ],
+        "stats": { "vitality": 104, "force": 18, "focus": 34, "guard": 16, "ward": 18, "tempo": 38 },
+        "techniqueIds": [ "triple-spark", "precision-cut", "focus-breath" ],
+        "traitsBySlot": { "innate": "volatile" },
+        "portraitAssetId": "spark-imp-front"
+      }
+    ]
+  },
+  "presentation": {
+    "animations": [
+      {
+        "id": "phase-guard",
+        "root": {
+          "kind": "showTokenOverlay",
+          "tokenId": "phase-guarded",
+          "overlayAssetId": "phase-guard-overlay",
+          "target": "userFront",
+          "layer": "status",
+          "durationMs": 300,
+          "loop": true
+        }
+      },
+      {
+        "id": "solar-lance",
+        "root": {
+          "kind": "sequence",
+          "steps": [
+            { "kind": "playSound", "soundId": "solar-lance" },
+            {
+              "kind": "spawnProjectile",
+              "spriteKey": "solar-lance-bolt",
+              "origin": "user",
+              "destination": "target",
+              "durationMs": 360
+            },
+            {
+              "kind": "syncBattleEvent",
+              "eventKind": "damageApplied",
+              "sourceId": "solar-lance",
+              "occurrence": 1,
+              "pauseMs": 70
+            },
+            {
+              "kind": "emitParticles",
+              "particleAssetId": "solar-spark-particle",
+              "origin": "targetCenter",
+              "count": 24,
+              "spreadRadius": 32,
+              "durationMs": 120,
+              "particleLifetimeMs": 360,
+              "layer": "impact"
+            },
+            { "kind": "shakeCamera", "target": "scene", "magnitude": 0.25, "durationMs": 80 },
+            { "kind": "zoomCamera", "target": "targetCenter", "scale": 1.08, "durationMs": 100 },
+            { "kind": "flash", "target": "target", "color": "#ffd65a", "durationMs": 120 }
+          ]
+        }
+      },
+      {
+        "id": "triple-spark",
+        "root": {
+          "kind": "sequence",
+          "steps": [
+            {
+              "kind": "parallel",
+              "steps": [
+                { "kind": "playSound", "soundId": "triple-spark" },
+                {
+                  "kind": "showSpriteFrame",
+                  "spriteKey": "spark-burst-sheet",
+                  "target": "projectileOrigin",
+                  "frameIndex": 0,
+                  "durationMs": 60
+                },
+                {
+                  "kind": "spawnProjectile",
+                  "spriteKey": "spark-dot",
+                  "origin": "user",
+                  "destination": "target",
+                  "durationMs": 180
+                }
+              ]
+            },
+            {
+              "kind": "playSpriteAnimation",
+              "spriteKey": "spark-burst-loop",
+              "target": "targetCenter",
+              "startFrame": 0,
+              "frameCount": 6,
+              "frameDurationMs": 40
+            }
+          ]
+        }
+      }
+    ],
+    "assets": [
+      { "id": "phase-guard-overlay", "path": "overlays/phase-guard.gif", "kind": "animatedSprite" },
+      { "id": "solar-lance-bolt", "path": "effects/solar-lance-bolt.png", "kind": "sprite" },
+      { "id": "solar-spark-particle", "path": "effects/solar-spark-particle.png", "kind": "particleSprite" },
+      { "id": "spark-dot", "path": "effects/spark-dot.png", "kind": "sprite" },
+      { "id": "spark-burst-sheet", "path": "effects/spark-burst-sheet.png", "kind": "spriteSheet" },
+      { "id": "spark-burst-loop", "path": "effects/spark-burst-loop.gif", "kind": "animatedSprite" },
+      { "id": "cinder-kit-front", "path": "combatants/cinder-kit/front.png", "kind": "sprite" },
+      { "id": "relay-moth-front", "path": "combatants/relay-moth/front.png", "kind": "sprite" },
+      { "id": "bulwark-seed-front", "path": "combatants/bulwark-seed/front.png", "kind": "sprite" },
+      { "id": "sky-glider-front", "path": "combatants/sky-glider/front.png", "kind": "sprite" },
+      { "id": "solar-hart-front", "path": "combatants/solar-hart/front.png", "kind": "sprite" },
+      { "id": "spark-imp-front", "path": "combatants/spark-imp/front.png", "kind": "sprite" }
+    ]
+  }
+}

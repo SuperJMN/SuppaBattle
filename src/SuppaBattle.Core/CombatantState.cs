@@ -1,0 +1,247 @@
+namespace SuppaBattle.Core;
+
+public sealed class CombatantState
+{
+    private const int MinStatStage = -6;
+    private const int MaxStatStage = 6;
+
+    private readonly Dictionary<string, int> stats;
+    private readonly Dictionary<string, string> traitsBySlot;
+    private readonly Dictionary<string, int> techniqueResources;
+    private readonly Dictionary<string, string> techniqueLocks;
+    private readonly Dictionary<string, int> statStages;
+
+    public CombatantState(
+        string Id,
+        string ArchetypeId,
+        string DisplayName,
+        string SideId,
+        IReadOnlyList<string> AffinityIds,
+        IReadOnlyDictionary<string, int> Stats,
+        int CurrentHealth,
+        IReadOnlyList<string> TechniqueIds,
+        IReadOnlyDictionary<string, string> TraitsBySlot,
+        IReadOnlyList<string>? TechniquePoolIds = null,
+        IReadOnlyDictionary<string, int>? TechniqueResources = null,
+        IReadOnlyDictionary<string, string>? TechniqueLocks = null,
+        IReadOnlyDictionary<string, int>? StatStages = null)
+    {
+        this.Id = RulesetDefinition.RequireId(Id, nameof(Id));
+        this.ArchetypeId = RulesetDefinition.RequireId(ArchetypeId, nameof(ArchetypeId));
+        this.DisplayName = string.IsNullOrWhiteSpace(DisplayName) ? this.Id : DisplayName;
+        this.SideId = RulesetDefinition.RequireId(SideId, nameof(SideId));
+        this.AffinityIds = AffinityIds.ToArray();
+        stats = new Dictionary<string, int>(Stats, StringComparer.OrdinalIgnoreCase);
+        this.CurrentHealth = CurrentHealth;
+        this.TechniqueIds = TechniqueIds.ToArray();
+        this.TechniquePoolIds = (TechniquePoolIds ?? TechniqueIds).ToArray();
+        traitsBySlot = new Dictionary<string, string>(TraitsBySlot, StringComparer.OrdinalIgnoreCase);
+        techniqueResources = new Dictionary<string, int>(TechniqueResources ?? new Dictionary<string, int>(), StringComparer.OrdinalIgnoreCase);
+        techniqueLocks = new Dictionary<string, string>(TechniqueLocks ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase);
+        statStages = (StatStages ?? new Dictionary<string, int>())
+            .ToDictionary(x => x.Key, x => ClampStatStage(x.Value), StringComparer.OrdinalIgnoreCase);
+    }
+
+    public string Id { get; }
+
+    public string ArchetypeId { get; }
+
+    public string DisplayName { get; }
+
+    public string SideId { get; }
+
+    public IReadOnlyList<string> AffinityIds { get; }
+
+    public IReadOnlyList<string> TechniqueIds { get; }
+
+    public IReadOnlyList<string> TechniquePoolIds { get; }
+
+    public IReadOnlyDictionary<string, int> Stats => stats;
+
+    public IReadOnlyDictionary<string, string> TraitsBySlot => traitsBySlot;
+
+    public IReadOnlyDictionary<string, int> TechniqueResources => techniqueResources;
+
+    public IReadOnlyDictionary<string, string> TechniqueLocks => techniqueLocks;
+
+    public IReadOnlyDictionary<string, int> StatStages => statStages;
+
+    public int CurrentHealth { get; private set; }
+
+    public string? PendingTechniqueId { get; private set; }
+
+    public List<StateToken> Tokens { get; } = [];
+
+    public int MaxHealth(string healthStatId) => GetStat(healthStatId);
+
+    public bool IsDefeated => CurrentHealth <= 0;
+
+    public int GetStat(string statId) => stats.TryGetValue(statId, out var value) ? value : 0;
+
+    public int GetEffectiveStat(string statId)
+    {
+        return ApplyStatStage(GetStat(statId), GetStatStage(statId));
+    }
+
+    public int GetStatStage(string statId)
+    {
+        return statStages.TryGetValue(statId, out var stage) ? stage : 0;
+    }
+
+    public int ChangeStatStage(string statId, int delta)
+    {
+        var next = ClampStatStage(GetStatStage(statId) + delta);
+        if (next == 0)
+        {
+            statStages.Remove(statId);
+        }
+        else
+        {
+            statStages[statId] = next;
+        }
+
+        return next;
+    }
+
+    public int? GetTechniqueResource(string techniqueId)
+    {
+        return techniqueResources.TryGetValue(techniqueId, out var value) ? value : null;
+    }
+
+    public bool CanPayTechniqueResource(TechniqueDefinition technique)
+    {
+        if (technique.BaseResource is null || technique.ResourceCost <= 0)
+        {
+            return true;
+        }
+
+        var current = techniqueResources.TryGetValue(technique.Id, out var value)
+            ? value
+            : Math.Max(0, technique.BaseResource.Value);
+        return current >= technique.ResourceCost;
+    }
+
+    public bool TrySpendTechniqueResource(TechniqueDefinition technique)
+    {
+        if (technique.BaseResource is null || technique.ResourceCost <= 0)
+        {
+            return true;
+        }
+
+        if (!techniqueResources.TryGetValue(technique.Id, out var current))
+        {
+            current = Math.Max(0, technique.BaseResource.Value);
+        }
+
+        if (current < technique.ResourceCost)
+        {
+            techniqueResources[technique.Id] = current;
+            return false;
+        }
+
+        techniqueResources[technique.Id] = current - technique.ResourceCost;
+        return true;
+    }
+
+    public string? GetTechniqueLock(string lockId)
+    {
+        return techniqueLocks.TryGetValue(lockId, out var techniqueId) ? techniqueId : null;
+    }
+
+    public void SetTechniqueLock(string lockId, string techniqueId)
+    {
+        techniqueLocks[RulesetDefinition.RequireId(lockId, nameof(lockId))] =
+            RulesetDefinition.RequireId(techniqueId, nameof(techniqueId));
+    }
+
+    public void ClearTechniqueLock(string lockId)
+    {
+        techniqueLocks.Remove(RulesetDefinition.RequireId(lockId, nameof(lockId)));
+    }
+
+    public bool HasToken(string tokenId) => Tokens.Any(x => string.Equals(x.Id, tokenId, StringComparison.OrdinalIgnoreCase));
+
+    public StateToken? GetToken(string tokenId) => Tokens.FirstOrDefault(x => string.Equals(x.Id, tokenId, StringComparison.OrdinalIgnoreCase));
+
+    public string? ClearTraitSlot(string slotId)
+    {
+        if (!traitsBySlot.TryGetValue(slotId, out var traitId))
+        {
+            return null;
+        }
+
+        traitsBySlot.Remove(slotId);
+        return traitId;
+    }
+
+    public CombatantState AddToken(string tokenId, int stacks = 1, int? duration = null)
+    {
+        var clone = Clone();
+        StateToken.AddOrStack(clone.Tokens, new StateToken(tokenId, stacks, duration));
+        return clone;
+    }
+
+    public int ApplyDamage(int amount)
+    {
+        var actual = Math.Min(CurrentHealth, Math.Max(0, amount));
+        CurrentHealth -= actual;
+        return actual;
+    }
+
+    public int Heal(int amount, string healthStatId)
+    {
+        var max = MaxHealth(healthStatId);
+        var actual = Math.Min(max - CurrentHealth, Math.Max(0, amount));
+        CurrentHealth += actual;
+        return actual;
+    }
+
+    public void Defeat()
+    {
+        CurrentHealth = 0;
+    }
+
+    internal void SetPendingTechnique(string? techniqueId)
+    {
+        PendingTechniqueId = techniqueId;
+    }
+
+    public CombatantState Clone()
+    {
+        var clone = new CombatantState(
+            Id,
+            ArchetypeId,
+            DisplayName,
+            SideId,
+            AffinityIds.ToArray(),
+            new Dictionary<string, int>(stats, StringComparer.OrdinalIgnoreCase),
+            CurrentHealth,
+            TechniqueIds.ToArray(),
+            new Dictionary<string, string>(traitsBySlot, StringComparer.OrdinalIgnoreCase),
+            TechniquePoolIds.ToArray(),
+            new Dictionary<string, int>(techniqueResources, StringComparer.OrdinalIgnoreCase),
+            new Dictionary<string, string>(techniqueLocks, StringComparer.OrdinalIgnoreCase),
+            new Dictionary<string, int>(statStages, StringComparer.OrdinalIgnoreCase));
+
+        clone.SetPendingTechnique(PendingTechniqueId);
+        clone.Tokens.AddRange(Tokens.Select(x => x.Clone()));
+        return clone;
+    }
+
+    private static int ClampStatStage(int stage)
+    {
+        return Math.Clamp(stage, MinStatStage, MaxStatStage);
+    }
+
+    private static int ApplyStatStage(int baseValue, int stage)
+    {
+        if (stage == 0)
+        {
+            return baseValue;
+        }
+
+        return Math.Max(1, stage > 0
+            ? baseValue * (2 + stage) / 2
+            : baseValue * 2 / (2 - stage));
+    }
+}
