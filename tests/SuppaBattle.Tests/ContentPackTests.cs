@@ -562,6 +562,120 @@ public sealed class ContentPackTests
     }
 
     [Fact]
+    public void JsonPackLoader_LoadsDirectionalBarrageAndSparkleBurstSteps()
+    {
+        const string json = """
+        {
+          "id": "drain-presentation-pack",
+          "presentation": {
+            "animations": [
+              {
+                "id": "drain-demo",
+                "root": {
+                  "kind": "sequence",
+                  "steps": [
+                    {
+                      "kind": "projectileBarrage",
+                      "origin": "targetCenter",
+                      "destination": "user",
+                      "particleAssetId": "drain-orb",
+                      "count": 14,
+                      "sizePixels": 10,
+                      "spread": 45,
+                      "staggerDelayMs": 75,
+                      "travelDurationMs": 600,
+                      "easing": "cubicEaseIn",
+                      "color": "#22FF22",
+                      "layer": "effect"
+                    },
+                    {
+                      "kind": "sparkleBurst",
+                      "target": "user",
+                      "count": 11,
+                      "sizePixels": 16,
+                      "spreadRadius": 34,
+                      "durationMs": 900,
+                      "staggerDelayMs": 45,
+                      "color": "#CCFFDD",
+                      "layer": "effect"
+                    }
+                  ]
+                }
+              }
+            ],
+            "assets": [
+              { "id": "drain-orb", "path": "effects/drain-orb.png", "kind": "particleSprite" }
+            ]
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+        var sequence = Assert.IsType<SequenceStep>(pack.Presentation.GetAnimation("drain-demo").Root);
+
+        var barrage = Assert.IsType<ProjectileBarrageStep>(sequence.Steps[0]);
+        Assert.Equal("drain-orb", barrage.ParticleAssetId);
+        Assert.Equal(ActorAnchor.TargetCenter, barrage.Origin);
+        Assert.Equal(ActorAnchor.User, barrage.Destination);
+        Assert.Equal(14, barrage.Count);
+        Assert.Equal(10m, barrage.SizePixels);
+        Assert.Equal(45m, barrage.Spread);
+        Assert.Equal(75, barrage.StaggerDelayMs);
+        Assert.Equal(600, barrage.TravelDurationMs);
+        Assert.Equal(AnimationEasing.CubicEaseIn, barrage.Easing);
+        Assert.Equal("#22FF22", barrage.Color);
+        Assert.Equal("effect", barrage.Layer);
+
+        var sparkle = Assert.IsType<SparkleBurstStep>(sequence.Steps[1]);
+        Assert.Equal(ActorAnchor.User, sparkle.Target);
+        Assert.Equal(11, sparkle.Count);
+        Assert.Equal(16m, sparkle.SizePixels);
+        Assert.Equal(34m, sparkle.SpreadRadius);
+        Assert.Equal(900, sparkle.DurationMs);
+        Assert.Equal(45, sparkle.StaggerDelayMs);
+        Assert.Equal("#CCFFDD", sparkle.Color);
+        Assert.Equal("effect", sparkle.Layer);
+
+        Assert.Equal(["drain-orb"], sequence.ReferencedAssetIds());
+        pack.Presentation.Validate();
+    }
+
+    [Fact]
+    public void JsonPackLoader_AllowsProceduralDirectionalBarrageWithoutParticleAsset()
+    {
+        const string json = """
+        {
+          "id": "procedural-drain-pack",
+          "presentation": {
+            "animations": [
+              {
+                "id": "drain-demo",
+                "root": {
+                  "kind": "projectileBarrage",
+                  "origin": "targetCenter",
+                  "destination": "user",
+                  "count": 6,
+                  "color": "#44DD44"
+                }
+              }
+            ]
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+        var barrage = Assert.IsType<ProjectileBarrageStep>(pack.Presentation.GetAnimation("drain-demo").Root);
+
+        Assert.Null(barrage.ParticleAssetId);
+        Assert.Equal(ActorAnchor.TargetCenter, barrage.Origin);
+        Assert.Equal(ActorAnchor.User, barrage.Destination);
+        Assert.Equal(6, barrage.Count);
+        Assert.Equal("#44DD44", barrage.Color);
+        Assert.Empty(barrage.ReferencedAssetIds());
+        pack.Presentation.Validate();
+    }
+
+    [Fact]
     public void ContentPackValidator_StrictModeReportsMissingTokenOverlayReferences()
     {
         const string json = """

@@ -114,6 +114,28 @@ public sealed record SpawnProjectileStep(
     }
 }
 
+public sealed record ProjectileBarrageStep(
+    string? ParticleAssetId,
+    ActorAnchor Origin,
+    ActorAnchor Destination,
+    int Count,
+    decimal SizePixels,
+    decimal Spread,
+    int StaggerDelayMs,
+    int TravelDurationMs,
+    AnimationEasing Easing,
+    string Color,
+    string Layer) : AnimationStep
+{
+    public override IEnumerable<string> ReferencedAssetIds()
+    {
+        if (!string.IsNullOrWhiteSpace(ParticleAssetId))
+        {
+            yield return ParticleAssetId;
+        }
+    }
+}
+
 public sealed record ShowSpriteFrameStep(
     string SpriteKey,
     ActorAnchor Target,
@@ -196,6 +218,16 @@ public sealed record EmitParticlesStep(
         yield return ParticleAssetId;
     }
 }
+
+public sealed record SparkleBurstStep(
+    ActorAnchor Target,
+    int Count,
+    decimal SizePixels,
+    decimal SpreadRadius,
+    int DurationMs,
+    int StaggerDelayMs,
+    string Color,
+    string Layer) : AnimationStep;
 
 public sealed record FlashStep(ActorAnchor Target, string Color, int DurationMs) : AnimationStep;
 
