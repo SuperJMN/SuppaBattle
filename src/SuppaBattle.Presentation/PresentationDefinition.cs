@@ -68,7 +68,39 @@ public sealed record ParallelStep(IReadOnlyList<AnimationStep> Steps) : Animatio
     public override IEnumerable<string> ReferencedTokenIds() => Steps.SelectMany(x => x.ReferencedTokenIds());
 }
 
-public sealed record PlaySoundStep(string SoundId) : AnimationStep;
+public sealed record WaitStep(int DurationMs) : AnimationStep;
+
+public sealed record PlaySoundStep(string SoundId) : AnimationStep
+{
+    public override IEnumerable<string> ReferencedAssetIds()
+    {
+        yield return SoundId;
+    }
+}
+
+public sealed record LungeActorStep(
+    ActorAnchor Actor,
+    decimal Distance,
+    int DurationMs,
+    AnimationEasing Easing) : AnimationStep;
+
+public sealed record ShiftActorStep(
+    ActorAnchor Actor,
+    decimal ForwardOffset,
+    decimal VerticalOffset,
+    int DurationMs,
+    AnimationEasing Easing) : AnimationStep;
+
+public sealed record ReturnActorStep(
+    ActorAnchor Actor,
+    int DurationMs,
+    AnimationEasing Easing) : AnimationStep;
+
+public sealed record ShakeActorStep(
+    ActorAnchor Target,
+    decimal Amplitude,
+    int Oscillations,
+    int DurationMs) : AnimationStep;
 
 public sealed record SpawnProjectileStep(
     string SpriteKey,
@@ -181,6 +213,13 @@ public enum ActorAnchor
     TargetBench,
     Field,
     ProjectileOrigin,
+}
+
+public enum AnimationEasing
+{
+    Linear,
+    CubicEaseIn,
+    CubicEaseOut,
 }
 
 public sealed class ContentValidationException : Exception

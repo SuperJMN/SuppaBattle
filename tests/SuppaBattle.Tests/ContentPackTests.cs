@@ -107,6 +107,7 @@ public sealed class ContentPackTests
               }
             ],
             "assets": [
+              { "id": "spark-bolt", "path": "audio/spark-bolt.wav", "kind": "sound" },
               { "id": "spark", "path": "effects/spark.png", "kind": "sprite" }
             ]
           }
@@ -159,6 +160,101 @@ public sealed class ContentPackTests
 
         var error = Assert.Throws<ContentValidationException>(() => presentation.Validate());
         Assert.Contains("unknown", error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void PresentationDefinition_RejectsMissingSoundAssetReferences()
+    {
+        var presentation = new PresentationDefinition(
+            Animations:
+            [
+                new AnimationDefinition("missing-sound", new PlaySoundStep("unknown-sound")),
+            ],
+            Assets: []);
+
+        var error = Assert.Throws<ContentValidationException>(() => presentation.Validate());
+        Assert.Contains("unknown-sound", error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void JsonPackLoader_LoadsMotionAndActorImpactSteps()
+    {
+        const string json = """
+        {
+          "id": "motion-pack",
+          "presentation": {
+            "animations": [
+              {
+                "id": "motion-demo",
+                "root": {
+                  "kind": "sequence",
+                  "steps": [
+                    { "kind": "wait", "durationMs": 45 },
+                    {
+                      "kind": "lunge",
+                      "actor": "user",
+                      "distance": 42.5,
+                      "durationMs": 120,
+                      "easing": "cubicEaseIn"
+                    },
+                    {
+                      "kind": "shiftActor",
+                      "actor": "target",
+                      "forwardOffset": -12,
+                      "verticalOffset": 8,
+                      "durationMs": 90,
+                      "easing": "linear"
+                    },
+                    {
+                      "kind": "shakeActor",
+                      "target": "target",
+                      "amplitude": 7.5,
+                      "oscillations": 4,
+                      "durationMs": 180
+                    },
+                    {
+                      "kind": "returnActor",
+                      "actor": "user",
+                      "durationMs": 150,
+                      "easing": "cubicEaseOut"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+        var sequence = Assert.IsType<SequenceStep>(pack.Presentation.GetAnimation("motion-demo").Root);
+
+        var wait = Assert.IsType<WaitStep>(sequence.Steps[0]);
+        Assert.Equal(45, wait.DurationMs);
+
+        var lunge = Assert.IsType<LungeActorStep>(sequence.Steps[1]);
+        Assert.Equal(ActorAnchor.User, lunge.Actor);
+        Assert.Equal(42.5m, lunge.Distance);
+        Assert.Equal(120, lunge.DurationMs);
+        Assert.Equal(AnimationEasing.CubicEaseIn, lunge.Easing);
+
+        var shift = Assert.IsType<ShiftActorStep>(sequence.Steps[2]);
+        Assert.Equal(ActorAnchor.Target, shift.Actor);
+        Assert.Equal(-12m, shift.ForwardOffset);
+        Assert.Equal(8m, shift.VerticalOffset);
+        Assert.Equal(90, shift.DurationMs);
+        Assert.Equal(AnimationEasing.Linear, shift.Easing);
+
+        var shake = Assert.IsType<ShakeActorStep>(sequence.Steps[3]);
+        Assert.Equal(ActorAnchor.Target, shake.Target);
+        Assert.Equal(7.5m, shake.Amplitude);
+        Assert.Equal(4, shake.Oscillations);
+        Assert.Equal(180, shake.DurationMs);
+
+        var returnActor = Assert.IsType<ReturnActorStep>(sequence.Steps[4]);
+        Assert.Equal(ActorAnchor.User, returnActor.Actor);
+        Assert.Equal(150, returnActor.DurationMs);
+        Assert.Equal(AnimationEasing.CubicEaseOut, returnActor.Easing);
     }
 
     [Fact]

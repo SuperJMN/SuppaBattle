@@ -394,7 +394,28 @@ public static class ContentPackLoader
         {
             "sequence" => new SequenceStep(OptionalArray(element, "steps").Select(LoadStep).ToArray()),
             "parallel" => new ParallelStep(OptionalArray(element, "steps").Select(LoadStep).ToArray()),
+            "wait" => new WaitStep(OptionalIntAtLeast(element, "durationMs", 0, 0)),
             "playsound" => new PlaySoundStep(RequiredString(element, "soundId")),
+            "lunge" => new LungeActorStep(
+                ParseEnum<ActorAnchor>(RequiredString(element, "actor")),
+                OptionalDecimalAtLeast(element, "distance", 0m, 0m),
+                OptionalIntAtLeast(element, "durationMs", 0, 0),
+                ParseEnum<AnimationEasing>(OptionalString(element, "easing") ?? "linear")),
+            "shiftactor" => new ShiftActorStep(
+                ParseEnum<ActorAnchor>(RequiredString(element, "actor")),
+                OptionalDecimal(element, "forwardOffset", 0m),
+                OptionalDecimal(element, "verticalOffset", 0m),
+                OptionalIntAtLeast(element, "durationMs", 0, 0),
+                ParseEnum<AnimationEasing>(OptionalString(element, "easing") ?? "linear")),
+            "returnactor" => new ReturnActorStep(
+                ParseEnum<ActorAnchor>(RequiredString(element, "actor")),
+                OptionalIntAtLeast(element, "durationMs", 0, 0),
+                ParseEnum<AnimationEasing>(OptionalString(element, "easing") ?? "linear")),
+            "shakeactor" => new ShakeActorStep(
+                ParseEnum<ActorAnchor>(OptionalString(element, "target") ?? "target"),
+                OptionalDecimalAtLeast(element, "amplitude", 0m, 0m),
+                OptionalIntAtLeast(element, "oscillations", 1, 1),
+                OptionalIntAtLeast(element, "durationMs", 0, 0)),
             "spawnprojectile" => new SpawnProjectileStep(
                 RequiredString(element, "spriteKey"),
                 ParseEnum<ActorAnchor>(RequiredString(element, "origin")),

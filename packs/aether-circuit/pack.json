@@ -408,6 +408,8 @@
       }
     ],
     "assets": [
+      { "id": "solar-lance", "path": "sounds/solar-lance.wav", "kind": "sound" },
+      { "id": "triple-spark", "path": "sounds/triple-spark.wav", "kind": "sound" },
       { "id": "phase-guard-overlay", "path": "overlays/phase-guard.gif", "kind": "animatedSprite" },
       { "id": "solar-lance-bolt", "path": "effects/solar-lance-bolt.png", "kind": "sprite" },
       { "id": "solar-spark-particle", "path": "effects/solar-spark-particle.png", "kind": "particleSprite" },
