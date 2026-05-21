@@ -474,6 +474,10 @@ public static class ContentPackLoader
                 OptionalString(element, "detailId"),
                 OptionalIntAtLeast(element, "occurrence", 1, 1),
                 OptionalIntAtLeast(element, "pauseMs", 0, 0)),
+            "calculationswitch" => new CalculationSwitchStep(
+                RequiredString(element, "modifierLabel"),
+                OptionalArray(element, "branches").Select(LoadCalculationSwitchBranch).ToArray(),
+                element.TryGetProperty("default", out var defaultStep) ? LoadStep(defaultStep) : null),
             "shakecamera" => new ShakeCameraStep(
                 ParseEnum<ActorAnchor>(OptionalString(element, "target") ?? "scene"),
                 OptionalDecimalAtLeast(element, "magnitude", 0m, 0m),
@@ -512,6 +516,14 @@ public static class ContentPackLoader
                 OptionalInt(element, "durationMs", 0)),
             _ => throw new ContentValidationException($"Animation step kind '{kind}' is not supported."),
         };
+    }
+
+    private static CalculationSwitchBranch LoadCalculationSwitchBranch(JsonElement element)
+    {
+        return new CalculationSwitchBranch(
+            ParseEnum<CalculationComparison>(RequiredString(element, "comparison")),
+            OptionalDecimal(element, "value", 0m),
+            LoadStep(element.GetProperty("step")));
     }
 
     private static string ComputeHash(string json)

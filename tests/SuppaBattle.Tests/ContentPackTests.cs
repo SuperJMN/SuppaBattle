@@ -466,6 +466,85 @@ public sealed class ContentPackTests
     }
 
     [Fact]
+    public void JsonPackLoader_LoadsCalculationSwitchStepsForDamageResponses()
+    {
+        const string json = """
+        {
+          "id": "calculation-response-pack",
+          "presentation": {
+            "animations": [
+              {
+                "id": "strike",
+                "root": {
+                  "kind": "calculationSwitch",
+                  "modifierLabel": "affinity.multiplier",
+                  "branches": [
+                    {
+                      "comparison": "lessThan",
+                      "value": 1,
+                      "step": { "kind": "playSound", "soundId": "soft-impact" }
+                    },
+                    {
+                      "comparison": "greaterThan",
+                      "value": 1,
+                      "step": { "kind": "playSound", "soundId": "hard-impact" }
+                    }
+                  ],
+                  "default": { "kind": "flash", "target": "target", "color": "#ffffff", "durationMs": 80 }
+                }
+              }
+            ],
+            "assets": [
+              { "id": "soft-impact", "path": "audio/soft-impact.wav", "kind": "sound" },
+              { "id": "hard-impact", "path": "audio/hard-impact.wav", "kind": "sound" }
+            ]
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+        var switchStep = Assert.IsType<CalculationSwitchStep>(pack.Presentation.GetAnimation("strike").Root);
+
+        Assert.Equal("affinity.multiplier", switchStep.ModifierLabel);
+        Assert.Collection(
+            switchStep.Branches,
+            branch =>
+            {
+                Assert.Equal(CalculationComparison.LessThan, branch.Comparison);
+                Assert.Equal(1m, branch.Value);
+                var sound = Assert.IsType<PlaySoundStep>(branch.Step);
+                Assert.Equal("soft-impact", sound.SoundId);
+            },
+            branch =>
+            {
+                Assert.Equal(CalculationComparison.GreaterThan, branch.Comparison);
+                Assert.Equal(1m, branch.Value);
+                var sound = Assert.IsType<PlaySoundStep>(branch.Step);
+                Assert.Equal("hard-impact", sound.SoundId);
+            });
+        Assert.IsType<FlashStep>(switchStep.Default);
+        Assert.Equal(["soft-impact", "hard-impact"], switchStep.ReferencedAssetIds());
+
+        var selected = switchStep.SelectStep(
+            [
+                new CalculationTrace(
+                    CalculationKind.Damage,
+                    "actor",
+                    "target",
+                    "strike",
+                    20m,
+                    40m,
+                    [new CalculationModifier("affinity.multiplier", 20m, 40m, 2m)])
+            ],
+            "actor",
+            "target",
+            "strike");
+
+        var selectedSound = Assert.IsType<PlaySoundStep>(selected);
+        Assert.Equal("hard-impact", selectedSound.SoundId);
+    }
+
+    [Fact]
     public void JsonPackLoader_LoadsCameraShakeAndZoomSteps()
     {
         const string json = """

@@ -229,6 +229,128 @@ public sealed record SyncBattleEventStep(
     }
 }
 
+public sealed record CalculationSwitchStep(
+    string ModifierLabel,
+    IReadOnlyList<CalculationSwitchBranch> Branches,
+    AnimationStep? Default) : AnimationStep
+{
+    public AnimationStep? SelectStep(
+        IReadOnlyList<CalculationTrace> calculations,
+        string? subjectId,
+        string? targetId,
+        string? sourceId)
+    {
+        ArgumentNullException.ThrowIfNull(calculations);
+
+        var modifier = calculations
+            .Where(calculation => MatchesCalculation(calculation, subjectId, targetId, sourceId))
+            .SelectMany(calculation => calculation.Modifiers)
+            .FirstOrDefault(modifier => string.Equals(modifier.Label, ModifierLabel, StringComparison.OrdinalIgnoreCase));
+
+        if (modifier is null)
+        {
+            return Default;
+        }
+
+        var value = modifier.Operand ?? modifier.ResultValue;
+        return Branches.FirstOrDefault(branch => branch.Matches(value))?.Step ?? Default;
+    }
+
+    public override IEnumerable<string> ReferencedAssetIds()
+    {
+        foreach (var assetId in Branches.SelectMany(branch => branch.Step.ReferencedAssetIds()))
+        {
+            yield return assetId;
+        }
+
+        if (Default is not null)
+        {
+            foreach (var assetId in Default.ReferencedAssetIds())
+            {
+                yield return assetId;
+            }
+        }
+    }
+
+    public override IEnumerable<SyncBattleEventStep> BattleEventSyncs()
+    {
+        foreach (var sync in Branches.SelectMany(branch => branch.Step.BattleEventSyncs()))
+        {
+            yield return sync;
+        }
+
+        if (Default is not null)
+        {
+            foreach (var sync in Default.BattleEventSyncs())
+            {
+                yield return sync;
+            }
+        }
+    }
+
+    public override IEnumerable<string> ReferencedTokenIds()
+    {
+        foreach (var tokenId in Branches.SelectMany(branch => branch.Step.ReferencedTokenIds()))
+        {
+            yield return tokenId;
+        }
+
+        if (Default is not null)
+        {
+            foreach (var tokenId in Default.ReferencedTokenIds())
+            {
+                yield return tokenId;
+            }
+        }
+    }
+
+    private static bool MatchesCalculation(
+        CalculationTrace calculation,
+        string? subjectId,
+        string? targetId,
+        string? sourceId)
+    {
+        return calculation.Kind == CalculationKind.Damage
+               && MatchesId(calculation.SubjectId, subjectId)
+               && MatchesId(calculation.TargetId, targetId)
+               && MatchesId(calculation.SourceId, sourceId);
+    }
+
+    private static bool MatchesId(string? calculationValue, string? cueValue)
+    {
+        return string.IsNullOrWhiteSpace(cueValue)
+               || string.Equals(calculationValue, cueValue, StringComparison.OrdinalIgnoreCase);
+    }
+}
+
+public sealed record CalculationSwitchBranch(
+    CalculationComparison Comparison,
+    decimal Value,
+    AnimationStep Step)
+{
+    public bool Matches(decimal value)
+    {
+        return Comparison switch
+        {
+            CalculationComparison.LessThan => value < Value,
+            CalculationComparison.LessThanOrEqual => value <= Value,
+            CalculationComparison.Equal => value == Value,
+            CalculationComparison.GreaterThanOrEqual => value >= Value,
+            CalculationComparison.GreaterThan => value > Value,
+            _ => false,
+        };
+    }
+}
+
+public enum CalculationComparison
+{
+    LessThan,
+    LessThanOrEqual,
+    Equal,
+    GreaterThanOrEqual,
+    GreaterThan,
+}
+
 public sealed record ShakeCameraStep(
     ActorAnchor Target,
     decimal Magnitude,

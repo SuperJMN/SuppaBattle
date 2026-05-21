@@ -113,6 +113,7 @@ Status values:
 | Sprite frame playback | Done | `showSpriteFrame` can display a single indexed frame from a sprite asset at an actor/layout anchor. |
 | Animated sprite playback | Done | `playSpriteAnimation` can target an animated sprite asset or sprite sheet range with frame timing and optional looping. |
 | Hit synchronization | Done | `syncBattleEvent` timeline cues map impact frames to runtime `BattleEventKind` values, optional source/detail filters, occurrence index, and declarative hit pause. |
+| Calculation-driven presentation branching | Done | `calculationSwitch` can select a nested presentation step by comparing a named calculation modifier, enabling pack-authored damage-scale responses such as alternate sound, flash, or camera feedback. |
 | Timeline token overlays | Done | `showTokenOverlay` binds a temporary visual overlay asset to a token id, target anchor, layer, duration, and loop flag with strict token/asset validation. |
 | Render layer routing | Local | `SuppaBattle.Arena` maps existing `layer` hints and front/back anchors into bounded background, between-actor, front-actor, scene-overlay, and top-overlay canvases. |
 | Persistent visual attachments | Local | Packs can declare token-keyed combatant, side, or field attachments with strict token/asset validation; `SuppaBattle.Arena` projects active attachments from screen state and mounts/unmounts them through renderer-owned layers during playback. |
