@@ -104,6 +104,15 @@ public sealed record ParallelStep(IReadOnlyList<AnimationStep> Steps) : Animatio
     public override IEnumerable<string> ReferencedTokenIds() => Steps.SelectMany(x => x.ReferencedTokenIds());
 }
 
+public sealed record RepeatStep(AnimationStep Step, int Count) : AnimationStep
+{
+    public override IEnumerable<string> ReferencedAssetIds() => Step.ReferencedAssetIds();
+
+    public override IEnumerable<SyncBattleEventStep> BattleEventSyncs() => Step.BattleEventSyncs();
+
+    public override IEnumerable<string> ReferencedTokenIds() => Step.ReferencedTokenIds();
+}
+
 public sealed record WaitStep(int DurationMs) : AnimationStep;
 
 public sealed record PlaySoundStep(string SoundId) : AnimationStep
@@ -144,6 +153,12 @@ public sealed record ScaleActorStep(
     int DurationMs,
     AnimationEasing Easing) : AnimationStep;
 
+public sealed record RotateActorStep(
+    ActorAnchor Actor,
+    decimal Degrees,
+    int DurationMs,
+    AnimationEasing Easing) : AnimationStep;
+
 public sealed record BlinkActorStep(
     ActorAnchor Actor,
     int Blinks,
@@ -164,6 +179,14 @@ public sealed record ShakeActorStep(
     decimal Amplitude,
     int Oscillations,
     int DurationMs) : AnimationStep;
+
+public sealed record TintActorStep(
+    ActorAnchor Target,
+    string Color,
+    decimal Opacity,
+    int DurationMs,
+    int FadeInMs,
+    int FadeOutMs) : AnimationStep;
 
 public sealed record SpawnProjectileStep(
     string SpriteKey,
@@ -196,6 +219,46 @@ public sealed record ProjectileBarrageStep(
         {
             yield return ParticleAssetId;
         }
+    }
+}
+
+public sealed record ArcProjectileStep(
+    string SpriteKey,
+    ActorAnchor Origin,
+    ActorAnchor Destination,
+    decimal SizePixels,
+    decimal ArcHeight,
+    int DurationMs,
+    bool RotateAlongTrajectory,
+    decimal RotationOffsetDegrees,
+    string Layer) : AnimationStep
+{
+    public override IEnumerable<string> ReferencedAssetIds()
+    {
+        yield return SpriteKey;
+    }
+}
+
+public sealed record ArcProjectileBarrageStep(
+    string SpriteKey,
+    ActorAnchor Origin,
+    ActorAnchor Destination,
+    int Count,
+    decimal SizePixels,
+    decimal ArcHeight,
+    decimal Spread,
+    int LaunchWindowMs,
+    int TravelDurationMs,
+    AnimationEasing Easing,
+    bool RotateAlongTrajectory,
+    decimal RotationOffsetDegrees,
+    decimal RotationJitterDegrees,
+    decimal Seed,
+    string Layer) : AnimationStep
+{
+    public override IEnumerable<string> ReferencedAssetIds()
+    {
+        yield return SpriteKey;
     }
 }
 
@@ -430,6 +493,57 @@ public sealed record SparkleBurstStep(
     int DurationMs,
     int StaggerDelayMs,
     string Color,
+    string Layer) : AnimationStep;
+
+public sealed record FallingSpritesStep(
+    string SpriteKey,
+    ActorAnchor Target,
+    int Count,
+    decimal SizePixels,
+    decimal SpreadX,
+    decimal FallDistance,
+    int DurationMs,
+    int StaggerDelayMs,
+    string Layer) : AnimationStep
+{
+    public override IEnumerable<string> ReferencedAssetIds()
+    {
+        yield return SpriteKey;
+    }
+}
+
+public sealed record OrbitSpritesStep(
+    string SpriteKey,
+    ActorAnchor Target,
+    int Count,
+    decimal SizePixels,
+    decimal RadiusX,
+    decimal RadiusY,
+    decimal Orbits,
+    int DurationMs,
+    string Layer) : AnimationStep
+{
+    public override IEnumerable<string> ReferencedAssetIds()
+    {
+        yield return SpriteKey;
+    }
+}
+
+public sealed record BeamStep(
+    ActorAnchor Origin,
+    ActorAnchor Destination,
+    string Color,
+    decimal WidthPixels,
+    int DurationMs,
+    string Layer) : AnimationStep;
+
+public sealed record ScreenTintStep(
+    ActorAnchor Target,
+    string Color,
+    decimal Opacity,
+    int FadeInMs,
+    int HoldMs,
+    int FadeOutMs,
     string Layer) : AnimationStep;
 
 public sealed record FlashStep(ActorAnchor Target, string Color, int DurationMs) : AnimationStep;

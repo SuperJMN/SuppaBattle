@@ -103,15 +103,21 @@ Status values:
 |---|---|---|
 | Asset declarations | Done | Assets have id, path, and kind. |
 | Sequence/parallel animation steps | Done | Basic timeline structure exists. |
+| Repeat animation step | Done | `repeat` runs a nested animation step a bounded number of times for rapid dash, wobble, or multi-hit authoring without duplicating JSON. |
 | Wait/timing step | Done | `wait` can pause a timeline without adding a visual or audio effect. |
 | Sound step | Done | `playSound` can reference a sound id. |
 | Actor motion/impact steps | Done | `lunge`, `shiftActor`, `returnActor`, and `shakeActor` cover basic combatant motion and hit feedback with easing where relevant. |
+| Actor transform/color accents | Done | `rotateActor` and `tintActor` cover sustained wobble/spin and non-instant color overlays without source-specific effect names. |
 | Projectile step | Done | `spawnProjectile` references sprite assets and actor/layout anchors. |
 | Projectile barrage | Done | `projectileBarrage` can emit multiple directional particles with optional asset, stagger, spread, color, and easing. |
+| Arc projectiles | Done | `arcProjectile` and `arcProjectileBarrage` support sprite-backed parabolic paths, deterministic spread, optional tangent rotation, launch windows, and layer routing. |
+| Beam primitive | Done | `beam` draws a temporary procedural energy line between anchors with color, width, duration, and layer routing. |
 | Flash step | Done | Basic hit feedback. |
+| Screen tint | Done | `screenTint` applies a timed full-scene color overlay with independent fade-in, hold, and fade-out phases. |
 | Standard battle anchors | Done | `user`, `target`, `scene`, `userFront`, `userBack`, `userBench`, `targetFront`, `targetBack`, `targetCenter`, `targetBench`, `field`, and `projectileOrigin` load from JSON. |
 | Sprite frame playback | Done | `showSpriteFrame` can display a single indexed frame from a sprite asset at an actor/layout anchor. |
 | Animated sprite playback | Done | `playSpriteAnimation` can target an animated sprite asset or sprite sheet range with frame timing and optional looping. |
+| Sprite motion emitters | Done | `fallingSprites` and `orbitSprites` cover rain/hail/rockfall and orbiting weapon/status accents with reusable sprite assets. |
 | Hit synchronization | Done | `syncBattleEvent` timeline cues map impact frames to runtime `BattleEventKind` values, optional source/detail filters, occurrence index, and declarative hit pause. |
 | Calculation-driven presentation branching | Done | `calculationSwitch` can select a nested presentation step by comparing a named calculation modifier, enabling pack-authored damage-scale responses such as alternate sound, flash, or camera feedback. |
 | Timeline token overlays | Done | `showTokenOverlay` binds a temporary visual overlay asset to a token id, target anchor, layer, duration, and loop flag with strict token/asset validation. |
@@ -124,7 +130,7 @@ Status values:
 | Host animation execution | Local | `SuppaBattle.Arena` consumes pack-authored technique animations during battle playback and falls back to static/procedural visuals when assets are absent. |
 | Host event-sync playback | Local | `SuppaBattle.Arena` uses `syncBattleEvent` cues to advance matching HP/log frames at visual impact time while the pack animation continues running. |
 | Animation explorer | Local | `SuppaBattle.Arena` can play pack-authored technique animations and built-in primitive probes against selected combatant previews. |
-| Trails/shaders | Planned | Required for richer projectile paths and high-fidelity technique visuals. |
+| Trails/shaders | Planned | Required for higher-fidelity GPU-specific technique visuals; current public surface uses declarative fallbacks first. |
 | Audio categories | Planned | Sound effects, UI sounds, music, and ducking rules. |
 | Asset pack roots | Planned | Needed to reference host-provided asset roots without copying files. |
 

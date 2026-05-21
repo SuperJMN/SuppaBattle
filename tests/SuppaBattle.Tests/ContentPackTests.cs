@@ -924,6 +924,145 @@ public sealed class ContentPackTests
     }
 
     [Fact]
+    public void JsonPackLoader_LoadsReferencePresentationPrimitives()
+    {
+        const string json = """
+        {
+          "id": "reference-primitive-pack",
+          "presentation": {
+            "animations": [
+              {
+                "id": "reference-suite",
+                "root": {
+                  "kind": "sequence",
+                  "steps": [
+                    {
+                      "kind": "repeat",
+                      "count": 3,
+                      "step": {
+                        "kind": "rotateActor",
+                        "actor": "user",
+                        "degrees": 18,
+                        "durationMs": 120,
+                        "easing": "cubicEaseOut"
+                      }
+                    },
+                    {
+                      "kind": "tintActor",
+                      "target": "target",
+                      "color": "#88CCFF",
+                      "opacity": 0.42,
+                      "durationMs": 500,
+                      "fadeInMs": 120,
+                      "fadeOutMs": 180
+                    },
+                    {
+                      "kind": "screenTint",
+                      "target": "field",
+                      "color": "#112244",
+                      "opacity": 0.25,
+                      "fadeInMs": 100,
+                      "holdMs": 400,
+                      "fadeOutMs": 120,
+                      "layer": "sceneOverlay"
+                    },
+                    {
+                      "kind": "beam",
+                      "origin": "projectileOrigin",
+                      "destination": "targetCenter",
+                      "color": "#88CCFF",
+                      "widthPixels": 16,
+                      "durationMs": 620,
+                      "layer": "effect"
+                    },
+                    {
+                      "kind": "arcProjectile",
+                      "spriteKey": "icicle",
+                      "origin": "projectileOrigin",
+                      "destination": "targetCenter",
+                      "sizePixels": 22,
+                      "arcHeight": 58,
+                      "durationMs": 460,
+                      "rotateAlongTrajectory": true,
+                      "rotationOffsetDegrees": 90,
+                      "layer": "effect"
+                    },
+                    {
+                      "kind": "arcProjectileBarrage",
+                      "spriteKey": "rock",
+                      "origin": "field",
+                      "destination": "targetCenter",
+                      "count": 5,
+                      "sizePixels": 34,
+                      "arcHeight": 86,
+                      "spread": 44,
+                      "launchWindowMs": 180,
+                      "travelDurationMs": 520,
+                      "easing": "cubicEaseIn",
+                      "rotateAlongTrajectory": true,
+                      "rotationOffsetDegrees": 12,
+                      "rotationJitterDegrees": 24,
+                      "seed": 7.5,
+                      "layer": "effect"
+                    },
+                    {
+                      "kind": "fallingSprites",
+                      "spriteKey": "water-drop",
+                      "target": "targetCenter",
+                      "count": 6,
+                      "sizePixels": 14,
+                      "spreadX": 80,
+                      "fallDistance": 70,
+                      "durationMs": 900,
+                      "staggerDelayMs": 45,
+                      "layer": "effect"
+                    },
+                    {
+                      "kind": "orbitSprites",
+                      "spriteKey": "sword",
+                      "target": "user",
+                      "count": 3,
+                      "sizePixels": 48,
+                      "radiusX": 24,
+                      "radiusY": 10,
+                      "orbits": 1.5,
+                      "durationMs": 1200,
+                      "layer": "effect"
+                    }
+                  ]
+                }
+              }
+            ],
+            "assets": [
+              { "id": "icicle", "path": "effects/icicle.png", "kind": "sprite" },
+              { "id": "rock", "path": "effects/rock.png", "kind": "sprite" },
+              { "id": "water-drop", "path": "effects/water-drop.png", "kind": "sprite" },
+              { "id": "sword", "path": "effects/sword.png", "kind": "sprite" }
+            ]
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+        var sequence = Assert.IsType<SequenceStep>(pack.Presentation.GetAnimation("reference-suite").Root);
+
+        Assert.Equal(
+            [
+                "RepeatStep",
+                "TintActorStep",
+                "ScreenTintStep",
+                "BeamStep",
+                "ArcProjectileStep",
+                "ArcProjectileBarrageStep",
+                "FallingSpritesStep",
+                "OrbitSpritesStep",
+            ],
+            sequence.Steps.Select(step => step.GetType().Name).ToArray());
+        Assert.Equal(["icicle", "rock", "water-drop", "sword"], sequence.ReferencedAssetIds());
+        pack.Presentation.Validate();
+    }
+
+    [Fact]
     public void ContentPackValidator_StrictModeReportsMissingTokenOverlayReferences()
     {
         const string json = """

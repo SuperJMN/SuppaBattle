@@ -238,6 +238,14 @@ Implemented:
   `faint`, `switch-out`, and `switch-in` animations using those primitives.
 - `SuppaBattle.Arena` uses pack-authored or generic lifecycle cues for KO,
   switch-out, and switch-in presentation frames.
+- The reference-app scan has been promoted into agnostic presentation
+  primitives for `repeat`, `rotateActor`, `tintActor`, `screenTint`, `beam`,
+  `arcProjectile`, `arcProjectileBarrage`, `fallingSprites`, and
+  `orbitSprites`, with loader coverage, Arena explorer probes, and host
+  playback support.
+- A local compatibility presentation pack now uses those primitives for beam,
+  hazard, weather, falling-impact, orbiting-status, and repeated-movement
+  choreography examples.
 
 Remaining:
 
@@ -250,10 +258,8 @@ Remaining:
   battle-kernel logic.
 - `High`: capability flags and explicit fallbacks for GPU, audio, and expensive
   timeline primitives.
-- `Medium`: arc projectile and arc barrage primitives with optional animated
-  projectile frames, tangent rotation, deterministic spread, and layer routing.
 - `Medium`: trails and shader effect primitives, including explicit non-GPU
-  fallbacks.
+  fallbacks and capability flags.
 - `Medium`: sound/music asset categories, embedded timing hooks, and richer
   audio events.
 - `Medium`: desktop smoke tests for asset resolution, non-empty timelines, and
@@ -285,8 +291,9 @@ Host GUI-parity progress in `SuppaBattle.Arena`:
    renderer-owned layers during playback.
 9. `Done in SuppaBattle.Arena`: add lifecycle transform primitives and use them
    for faint, knockout, switch-out, and switch-in presentation frames.
-10. `Next`: add arc projectile and arc barrage primitives before richer shader
-   projectile variants.
+10. `Done in SuppaBattle.Arena`: add reference-derived presentation primitives
+   for repeat, actor rotation/tint, screen tint, beams, arc projectiles,
+   falling sprites, and orbiting sprites before richer shader variants.
 11. `Next`: broaden GUI-side sync coverage for repeated/detail-filtered events
    and non-HP updates.
 12. `Next`: formalize capability flags and fallback policy for audio, animated
