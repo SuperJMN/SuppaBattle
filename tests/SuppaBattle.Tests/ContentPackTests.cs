@@ -368,6 +368,46 @@ public sealed class ContentPackTests
     }
 
     [Fact]
+    public void JsonPackLoader_LoadsConvergingSpritePairSteps()
+    {
+        const string json = """
+        {
+          "id": "sprite-pair-pack",
+          "presentation": {
+            "animations": [
+              {
+                "id": "clamp-demo",
+                "root": {
+                  "kind": "convergeSpritePair",
+                  "firstSpriteKey": "upper-clamp",
+                  "secondSpriteKey": "lower-clamp",
+                  "target": "targetCenter",
+                  "axis": "vertical",
+                  "sizePixels": 96,
+                  "openOffsetPixels": 42,
+                  "closedOffsetPixels": 4,
+                  "durationMs": 500,
+                  "layer": "effect"
+                }
+              }
+            ],
+            "assets": [
+              { "id": "upper-clamp", "path": "effects/upper.png", "kind": "sprite" },
+              { "id": "lower-clamp", "path": "effects/lower.png", "kind": "sprite" }
+            ]
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+        var pair = pack.Presentation.GetAnimation("clamp-demo").Root;
+
+        Assert.Equal("ConvergeSpritePairStep", pair.GetType().Name);
+        Assert.Equal(["upper-clamp", "lower-clamp"], pair.ReferencedAssetIds());
+        pack.Presentation.Validate();
+    }
+
+    [Fact]
     public void JsonPackLoader_LoadsBattleEventSyncStepsForImpactFrames()
     {
         const string json = """

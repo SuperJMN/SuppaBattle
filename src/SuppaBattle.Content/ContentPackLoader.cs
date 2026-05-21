@@ -445,6 +445,16 @@ public static class ContentPackLoader
                 OptionalInt(element, "frameCount", 0),
                 OptionalInt(element, "frameDurationMs", 0),
                 OptionalBool(element, "loop", false)),
+            "convergespritepair" => new ConvergeSpritePairStep(
+                RequiredString(element, "firstSpriteKey"),
+                RequiredString(element, "secondSpriteKey"),
+                ParseEnum<ActorAnchor>(OptionalString(element, "target") ?? "targetCenter"),
+                ParseEnum<SpritePairAxis>(OptionalString(element, "axis") ?? "vertical"),
+                OptionalDecimalAtLeast(element, "sizePixels", 88m, 0m),
+                OptionalDecimalAtLeast(element, "openOffsetPixels", 32m, 0m),
+                OptionalDecimalAtLeast(element, "closedOffsetPixels", 0m, 0m),
+                OptionalIntAtLeast(element, "durationMs", 500, 0),
+                OptionalString(element, "layer") ?? "effect"),
             "syncbattleevent" => new SyncBattleEventStep(
                 ParseEnum<BattleEventKind>(RequiredString(element, "eventKind")),
                 OptionalString(element, "sourceId"),

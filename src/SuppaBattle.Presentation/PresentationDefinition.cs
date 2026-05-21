@@ -162,6 +162,24 @@ public sealed record PlaySpriteAnimationStep(
     }
 }
 
+public sealed record ConvergeSpritePairStep(
+    string FirstSpriteKey,
+    string SecondSpriteKey,
+    ActorAnchor Target,
+    SpritePairAxis Axis,
+    decimal SizePixels,
+    decimal OpenOffsetPixels,
+    decimal ClosedOffsetPixels,
+    int DurationMs,
+    string Layer) : AnimationStep
+{
+    public override IEnumerable<string> ReferencedAssetIds()
+    {
+        yield return FirstSpriteKey;
+        yield return SecondSpriteKey;
+    }
+}
+
 public sealed record SyncBattleEventStep(
     BattleEventKind EventKind,
     string? SourceId,
@@ -252,6 +270,12 @@ public enum AnimationEasing
     Linear,
     CubicEaseIn,
     CubicEaseOut,
+}
+
+public enum SpritePairAxis
+{
+    Vertical,
+    Horizontal,
 }
 
 public sealed class ContentValidationException : Exception
