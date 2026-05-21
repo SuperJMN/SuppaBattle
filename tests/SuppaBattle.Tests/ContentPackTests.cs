@@ -1063,6 +1063,86 @@ public sealed class ContentPackTests
     }
 
     [Fact]
+    public void JsonPackLoader_LoadsFlockAndRisingParticlePrimitives()
+    {
+        const string json = """
+        {
+          "id": "reference-particle-pack",
+          "presentation": {
+            "animations": [
+              {
+                "id": "particle-suite",
+                "root": {
+                  "kind": "sequence",
+                  "steps": [
+                    {
+                      "kind": "projectileFlock",
+                      "spriteKey": "icicle",
+                      "origin": "projectileOrigin",
+                      "destination": "targetCenter",
+                      "count": 14,
+                      "sizePixels": 30,
+                      "spread": 70,
+                      "launchWindowMs": 220,
+                      "travelDurationMs": 780,
+                      "easing": "cubicEaseIn",
+                      "rotateAlongTrajectory": true,
+                      "rotationOffsetDegrees": -90,
+                      "rotationJitterDegrees": 18,
+                      "seed": 3,
+                      "layer": "effect"
+                    },
+                    {
+                      "kind": "risingParticles",
+                      "particleAssetId": "bubble",
+                      "target": "targetCenter",
+                      "count": 10,
+                      "sizePixels": 13,
+                      "spreadX": 70,
+                      "riseDistance": 92,
+                      "durationMs": 1050,
+                      "staggerDelayMs": 55,
+                      "color": "#B044C8",
+                      "layer": "effect"
+                    }
+                  ]
+                }
+              }
+            ],
+            "assets": [
+              { "id": "icicle", "path": "effects/icicle.png", "kind": "sprite" },
+              { "id": "bubble", "path": "effects/bubble.png", "kind": "sprite" }
+            ]
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+        var sequence = Assert.IsType<SequenceStep>(pack.Presentation.GetAnimation("particle-suite").Root);
+
+        var flock = Assert.IsType<ProjectileFlockStep>(sequence.Steps[0]);
+        Assert.Equal("icicle", flock.SpriteKey);
+        Assert.Equal(14, flock.Count);
+        Assert.Equal(70m, flock.Spread);
+        Assert.Equal(220, flock.LaunchWindowMs);
+        Assert.Equal(780, flock.TravelDurationMs);
+        Assert.True(flock.RotateAlongTrajectory);
+        Assert.Equal(-90m, flock.RotationOffsetDegrees);
+        Assert.Equal(18m, flock.RotationJitterDegrees);
+        Assert.Equal(3m, flock.Seed);
+
+        var bubbles = Assert.IsType<RisingParticlesStep>(sequence.Steps[1]);
+        Assert.Equal("bubble", bubbles.ParticleAssetId);
+        Assert.Equal(ActorAnchor.TargetCenter, bubbles.Target);
+        Assert.Equal(10, bubbles.Count);
+        Assert.Equal(92m, bubbles.RiseDistance);
+        Assert.Equal("#B044C8", bubbles.Color);
+
+        Assert.Equal(["icicle", "bubble"], sequence.ReferencedAssetIds());
+        pack.Presentation.Validate();
+    }
+
+    [Fact]
     public void ContentPackValidator_StrictModeReportsMissingTokenOverlayReferences()
     {
         const string json = """
