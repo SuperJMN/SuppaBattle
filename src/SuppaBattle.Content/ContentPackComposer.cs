@@ -109,6 +109,7 @@ public static class ContentPackComposer
         var animations = new Dictionary<string, AnimationDefinition>(StringComparer.OrdinalIgnoreCase);
         var assets = new Dictionary<string, AssetDefinition>(StringComparer.OrdinalIgnoreCase);
         var visualAttachments = new Dictionary<string, VisualAttachmentDefinition>(StringComparer.OrdinalIgnoreCase);
+        string? battleThemeAssetId = null;
 
         foreach (var presentation in presentations)
         {
@@ -126,12 +127,18 @@ public static class ContentPackComposer
             {
                 visualAttachments[attachment.Id] = attachment;
             }
+
+            if (!string.IsNullOrWhiteSpace(presentation.BattleThemeAssetId))
+            {
+                battleThemeAssetId = presentation.BattleThemeAssetId;
+            }
         }
 
         return new PresentationDefinition(
             animations.Values.ToArray(),
             assets.Values.ToArray(),
-            visualAttachments.Values.ToArray());
+            visualAttachments.Values.ToArray(),
+            battleThemeAssetId);
     }
 
     private static string ComputeHash(string id, IReadOnlyCollection<ContentPackDefinition> packs)

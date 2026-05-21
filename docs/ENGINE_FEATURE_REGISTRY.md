@@ -130,6 +130,7 @@ Status values:
 | Host animation execution | Local | `SuppaBattle.Arena` consumes pack-authored technique animations during battle playback and falls back to static/procedural visuals when assets are absent. |
 | Host event-sync playback | Local | `SuppaBattle.Arena` uses `syncBattleEvent` cues to advance matching HP/log frames at visual impact time while the pack animation continues running. |
 | Animation explorer | Local | `SuppaBattle.Arena` can play pack-authored technique animations and built-in primitive probes against selected combatant previews. |
+| Battle theme metadata | Done | Presentation packs can declare `battleThemeAssetId`, validated against pack assets; hosts can resolve that asset and play it during battle. |
 | Trails/shaders | Planned | Required for higher-fidelity GPU-specific technique visuals; current public surface uses declarative fallbacks first. |
 | Audio categories | Planned | Sound effects, UI sounds, music, and ducking rules. |
 | Asset pack roots | Planned | Needed to reference host-provided asset roots without copying files. |

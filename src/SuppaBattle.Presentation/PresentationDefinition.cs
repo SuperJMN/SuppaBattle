@@ -5,7 +5,8 @@ namespace SuppaBattle.Presentation;
 public sealed record PresentationDefinition(
     IReadOnlyList<AnimationDefinition> Animations,
     IReadOnlyList<AssetDefinition> Assets,
-    IReadOnlyList<VisualAttachmentDefinition> VisualAttachments)
+    IReadOnlyList<VisualAttachmentDefinition> VisualAttachments,
+    string? BattleThemeAssetId = null)
 {
     public AnimationDefinition GetAnimation(string id)
     {
@@ -33,6 +34,11 @@ public sealed record PresentationDefinition(
             {
                 throw new ContentValidationException($"Visual attachment '{attachment.Id}' references missing asset '{attachment.AssetId}'.");
             }
+        }
+
+        if (!string.IsNullOrWhiteSpace(BattleThemeAssetId) && !assetIds.Contains(BattleThemeAssetId))
+        {
+            throw new ContentValidationException($"Battle theme references missing asset '{BattleThemeAssetId}'.");
         }
     }
 }

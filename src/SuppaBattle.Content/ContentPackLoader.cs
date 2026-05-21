@@ -380,7 +380,8 @@ public static class ContentPackLoader
                     RequiredString(a, "path"),
                     RequiredString(a, "kind")))
                 .ToArray(),
-            OptionalArray(element, "visualAttachments").Select(LoadVisualAttachment).ToArray());
+            OptionalArray(element, "visualAttachments").Select(LoadVisualAttachment).ToArray(),
+            OptionalString(element, "battleThemeAssetId"));
     }
 
     private static AnimationDefinition LoadAnimation(JsonElement element)

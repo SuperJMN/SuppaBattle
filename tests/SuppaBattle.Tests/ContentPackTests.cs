@@ -94,6 +94,7 @@ public sealed class ContentPackTests
             ]
           },
           "presentation": {
+            "battleThemeAssetId": "main-battle-theme",
             "animations": [
               {
                 "id": "spark-bolt",
@@ -107,6 +108,7 @@ public sealed class ContentPackTests
               }
             ],
             "assets": [
+              { "id": "main-battle-theme", "path": "audio/battle.mp3", "kind": "music" },
               { "id": "spark-bolt", "path": "audio/spark-bolt.wav", "kind": "sound" },
               { "id": "spark", "path": "effects/spark.png", "kind": "sprite" }
             ]
@@ -143,6 +145,7 @@ public sealed class ContentPackTests
         Assert.Equal(1.1m, Assert.Single(first.Ruleset.StatProfiles, x => x.Id == "hasty").StatMultipliers["tempo"]);
         Assert.Equal(34, first.Ruleset.CreateCombatant("derived-demo", "left", "demo-critter", "fast-caster").Stats["vitality"]);
         Assert.Equal(20, first.Ruleset.CreateCombatant("derived-demo-2", "left", "demo-critter", "fast-caster").Stats["tempo"]);
+        Assert.Equal("main-battle-theme", first.Presentation.BattleThemeAssetId);
         Assert.IsType<SequenceStep>(first.Presentation.GetAnimation("spark-bolt").Root);
     }
 
@@ -176,6 +179,19 @@ public sealed class ContentPackTests
 
         var error = Assert.Throws<ContentValidationException>(() => presentation.Validate());
         Assert.Contains("unknown-sound", error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void PresentationDefinition_RejectsMissingBattleThemeAssetReferences()
+    {
+        var presentation = new PresentationDefinition(
+            Animations: [],
+            Assets: [],
+            VisualAttachments: [],
+            BattleThemeAssetId: "missing-theme");
+
+        var error = Assert.Throws<ContentValidationException>(() => presentation.Validate());
+        Assert.Contains("missing-theme", error.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

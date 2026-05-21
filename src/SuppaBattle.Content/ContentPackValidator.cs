@@ -382,6 +382,17 @@ public static class ContentPackValidator
                 $"Visual attachment '{attachment.Id}' references missing token '{attachment.TokenId}'.",
                 issues);
         }
+
+        if (!string.IsNullOrWhiteSpace(presentation.BattleThemeAssetId))
+        {
+            RequireKnown(
+                assetIds,
+                presentation.BattleThemeAssetId,
+                "missing-asset",
+                "presentation.battleThemeAssetId",
+                $"Battle theme references missing asset '{presentation.BattleThemeAssetId}'.",
+                issues);
+        }
     }
 
     private static void ValidateTechniqueList(
