@@ -4,7 +4,8 @@ namespace SuppaBattle.Presentation;
 
 public sealed record PresentationDefinition(
     IReadOnlyList<AnimationDefinition> Animations,
-    IReadOnlyList<AssetDefinition> Assets)
+    IReadOnlyList<AssetDefinition> Assets,
+    IReadOnlyList<VisualAttachmentDefinition> VisualAttachments)
 {
     public AnimationDefinition GetAnimation(string id)
     {
@@ -25,12 +26,47 @@ public sealed record PresentationDefinition(
                 }
             }
         }
+
+        foreach (var attachment in VisualAttachments)
+        {
+            if (!assetIds.Contains(attachment.AssetId))
+            {
+                throw new ContentValidationException($"Visual attachment '{attachment.Id}' references missing asset '{attachment.AssetId}'.");
+            }
+        }
     }
 }
 
 public sealed record AnimationDefinition(string Id, AnimationStep Root);
 
 public sealed record AssetDefinition(string Id, string Path, string Kind);
+
+public sealed record VisualAttachmentDefinition(
+    string Id,
+    string TokenId,
+    VisualAttachmentScope Scope,
+    string AssetId,
+    ActorAnchor Target,
+    string Layer,
+    bool Loop)
+{
+    public IEnumerable<string> ReferencedAssetIds()
+    {
+        yield return AssetId;
+    }
+
+    public IEnumerable<string> ReferencedTokenIds()
+    {
+        yield return TokenId;
+    }
+}
+
+public enum VisualAttachmentScope
+{
+    Combatant,
+    Side,
+    Field,
+}
 
 public abstract record AnimationStep
 {

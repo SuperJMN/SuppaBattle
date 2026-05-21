@@ -28,7 +28,7 @@ public static class ContentPackLoader
             : new RulesetDefinition(packId);
         var presentation = root.TryGetProperty("presentation", out var presentationElement)
             ? LoadPresentation(presentationElement)
-            : new PresentationDefinition([], []);
+            : new PresentationDefinition([], [], []);
 
         return new ContentPackDefinition(
             packId,
@@ -379,12 +379,25 @@ public static class ContentPackLoader
                     RequiredString(a, "id"),
                     RequiredString(a, "path"),
                     RequiredString(a, "kind")))
-                .ToArray());
+                .ToArray(),
+            OptionalArray(element, "visualAttachments").Select(LoadVisualAttachment).ToArray());
     }
 
     private static AnimationDefinition LoadAnimation(JsonElement element)
     {
         return new AnimationDefinition(RequiredString(element, "id"), LoadStep(element.GetProperty("root")));
+    }
+
+    private static VisualAttachmentDefinition LoadVisualAttachment(JsonElement element)
+    {
+        return new VisualAttachmentDefinition(
+            RequiredString(element, "id"),
+            RequiredString(element, "tokenId"),
+            ParseEnum<VisualAttachmentScope>(OptionalString(element, "scope") ?? "combatant"),
+            RequiredString(element, "assetId"),
+            ParseEnum<ActorAnchor>(OptionalString(element, "target") ?? "targetCenter"),
+            OptionalString(element, "layer") ?? "status",
+            OptionalBool(element, "loop", true));
     }
 
     private static AnimationStep LoadStep(JsonElement element)

@@ -208,7 +208,7 @@ Implemented:
 - `syncBattleEvent` timeline cues for impact-frame alignment with runtime battle
   events, including declarative hit-pause duration.
 - Camera shake and zoom steps for scene-wide and anchor-focused impact emphasis.
-- Token-driven overlays with strict token and asset reference validation.
+- Timeline token overlays with strict token and asset reference validation.
 - Particle emission steps with strict particle asset reference validation.
 - Sparkle burst steps for procedural healing or reward-style accents.
 - `SuppaBattle.Arena` can execute pack-authored technique animations during
@@ -222,15 +222,36 @@ Implemented:
 - `SuppaBattle.Arena` keeps a self-contained local compatibility pack with
   rules, roster, techniques, assets, and presentation child packs for repeatable
   host playback checks.
+- `SuppaBattle.Arena` routes existing presentation `layer` hints through a
+  bounded renderer-owned stack for background, between-actor, front-actor,
+  scene-overlay, and top-overlay effects, with front/back anchors resolving
+  side-aware position and depth.
+- Presentation packs can declare persistent `visualAttachments` keyed to
+  combatant, side, or field tokens, with strict token/asset validation.
+- `SuppaBattle.Arena` exposes combatant, side, and field tokens in battle screen
+  state and projects active pack-authored visual attachments from that state.
+- `SuppaBattle.Arena` mounts projected persistent visual attachments into the
+  renderer-owned layer stack during playback, updates them as token state
+  changes, and keeps actor-bound attachments positioned with actor motion.
 
 Remaining:
 
+- `High`: preserve the primitive boundary by separating `target`, `layer`,
+  `lifetime`, and `visual` concepts. New primitives should be reusable across
+  packs and techniques; source-specific vocabulary, one-off effect names, and
+  arbitrary renderer escape hatches stay out of the public engine surface.
+- `High`: add lifecycle transform primitives for faint, knockout, switch-out, and
+  switch-in choreography: actor fade, scale, blink, visibility reset, and
+  prepare-entry pose.
 - `High`: richer GUI-side `syncBattleEvent` coverage for multiple sync points,
   detail-filtered events, and non-HP visual updates. This remains host work, not
   battle-kernel logic.
 - `High`: capability flags and explicit fallbacks for GPU, audio, and expensive
   timeline primitives.
-- `Medium`: trails and shader effect primitives.
+- `Medium`: arc projectile and arc barrage primitives with optional animated
+  projectile frames, tangent rotation, deterministic spread, and layer routing.
+- `Medium`: trails and shader effect primitives, including explicit non-GPU
+  fallbacks.
 - `Medium`: sound/music asset categories, embedded timing hooks, and richer
   audio events.
 - `Medium`: desktop smoke tests for asset resolution, non-empty timelines, and
@@ -254,9 +275,19 @@ Host GUI-parity progress in `SuppaBattle.Arena`:
 6. `Done in SuppaBattle.Arena`: connect `syncBattleEvent` cues to host HP/log
    frame progression so impact timing is driven by event occurrence, not only by
    frame order.
-7. `Next`: broaden GUI-side sync coverage for repeated/detail-filtered events
+7. `Done in SuppaBattle.Arena`: split the current single effect canvas into
+   bounded generic render layers and route existing `layer` hints/anchors
+   through them.
+8. `Done in SuppaBattle.Arena`: project combatant, side, and field tokens into
+   pack-authored persistent visual attachments and mount/unmount them through
+   renderer-owned layers during playback.
+9. `Next`: add lifecycle transform primitives and use them for faint, knockout,
+   switch-out, and switch-in presentation frames.
+10. `Next`: add arc projectile and arc barrage primitives before richer shader
+   projectile variants.
+11. `Next`: broaden GUI-side sync coverage for repeated/detail-filtered events
    and non-HP updates.
-8. `Next`: formalize capability flags and fallback policy for audio, animated
+12. `Next`: formalize capability flags and fallback policy for audio, animated
    sprites, particles, camera transforms, and expensive effects.
 
 ## Milestone 7: Tooling And Validation

@@ -156,7 +156,8 @@ public sealed class ContentPackTests
                     "missing-projectile",
                     new SpawnProjectileStep("unknown", ActorAnchor.User, ActorAnchor.Target, DurationMs: 120)),
             ],
-            Assets: []);
+            Assets: [],
+            VisualAttachments: []);
 
         var error = Assert.Throws<ContentValidationException>(() => presentation.Validate());
         Assert.Contains("unknown", error.Message, StringComparison.OrdinalIgnoreCase);
@@ -170,7 +171,8 @@ public sealed class ContentPackTests
             [
                 new AnimationDefinition("missing-sound", new PlaySoundStep("unknown-sound")),
             ],
-            Assets: []);
+            Assets: [],
+            VisualAttachments: []);
 
         var error = Assert.Throws<ContentValidationException>(() => presentation.Validate());
         Assert.Contains("unknown-sound", error.Message, StringComparison.OrdinalIgnoreCase);
@@ -559,6 +561,51 @@ public sealed class ContentPackTests
     }
 
     [Fact]
+    public void JsonPackLoader_LoadsPersistentVisualAttachments()
+    {
+        const string json = """
+        {
+          "id": "attachment-pack",
+          "ruleset": {
+            "tokens": [
+              { "id": "burning", "scope": "combatant" }
+            ]
+          },
+          "presentation": {
+            "visualAttachments": [
+              {
+                "id": "burning-aura",
+                "tokenId": "burning",
+                "scope": "combatant",
+                "assetId": "burning-aura",
+                "target": "targetCenter",
+                "layer": "status",
+                "loop": true
+              }
+            ],
+            "assets": [
+              { "id": "burning-aura", "path": "overlays/burning-aura.gif", "kind": "animatedSprite" }
+            ]
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+        var attachment = Assert.Single(pack.Presentation.VisualAttachments);
+
+        Assert.Equal("burning-aura", attachment.Id);
+        Assert.Equal("burning", attachment.TokenId);
+        Assert.Equal(VisualAttachmentScope.Combatant, attachment.Scope);
+        Assert.Equal("burning-aura", attachment.AssetId);
+        Assert.Equal(ActorAnchor.TargetCenter, attachment.Target);
+        Assert.Equal("status", attachment.Layer);
+        Assert.True(attachment.Loop);
+        Assert.Equal("burning-aura", attachment.ReferencedAssetIds().Single());
+        Assert.Equal("burning", attachment.ReferencedTokenIds().Single());
+        Assert.True(ContentPackValidator.ValidateStrict(pack).IsValid);
+    }
+
+    [Fact]
     public void JsonPackLoader_LoadsParticleEmissionSteps()
     {
         const string json = """
@@ -743,6 +790,31 @@ public sealed class ContentPackTests
         var result = ContentPackValidator.ValidateStrict(ContentPackLoader.LoadJson(json));
 
         Assert.Contains(result.Issues, HasIssue("missing-token", "presentation.animations.bad-overlay.tokenRefs[0]"));
+    }
+
+    [Fact]
+    public void ContentPackValidator_StrictModeReportsMissingVisualAttachmentReferences()
+    {
+        const string json = """
+        {
+          "id": "bad-attachment-pack",
+          "presentation": {
+            "visualAttachments": [
+              {
+                "id": "missing-aura",
+                "tokenId": "missing-token",
+                "scope": "combatant",
+                "assetId": "missing-asset"
+              }
+            ]
+          }
+        }
+        """;
+
+        var result = ContentPackValidator.ValidateStrict(ContentPackLoader.LoadJson(json));
+
+        Assert.Contains(result.Issues, HasIssue("missing-asset", "presentation.visualAttachments.missing-aura.assetRef"));
+        Assert.Contains(result.Issues, HasIssue("missing-token", "presentation.visualAttachments.missing-aura.tokenRef"));
     }
 
     [Fact]
