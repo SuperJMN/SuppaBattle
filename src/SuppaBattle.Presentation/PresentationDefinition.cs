@@ -132,6 +132,33 @@ public sealed record ReturnActorStep(
     int DurationMs,
     AnimationEasing Easing) : AnimationStep;
 
+public sealed record FadeActorStep(
+    ActorAnchor Actor,
+    decimal Opacity,
+    int DurationMs,
+    AnimationEasing Easing) : AnimationStep;
+
+public sealed record ScaleActorStep(
+    ActorAnchor Actor,
+    decimal Scale,
+    int DurationMs,
+    AnimationEasing Easing) : AnimationStep;
+
+public sealed record BlinkActorStep(
+    ActorAnchor Actor,
+    int Blinks,
+    int DurationMs,
+    decimal MinimumOpacity) : AnimationStep;
+
+public sealed record ResetActorVisualStep(ActorAnchor Actor) : AnimationStep;
+
+public sealed record PrepareEntryPoseStep(
+    ActorAnchor Actor,
+    decimal BackOffset,
+    decimal VerticalOffset,
+    decimal Scale,
+    decimal Opacity) : AnimationStep;
+
 public sealed record ShakeActorStep(
     ActorAnchor Target,
     decimal Amplitude,

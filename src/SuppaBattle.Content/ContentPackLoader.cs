@@ -424,6 +424,29 @@ public static class ContentPackLoader
                 ParseEnum<ActorAnchor>(RequiredString(element, "actor")),
                 OptionalIntAtLeast(element, "durationMs", 0, 0),
                 ParseEnum<AnimationEasing>(OptionalString(element, "easing") ?? "linear")),
+            "fadeactor" => new FadeActorStep(
+                ParseEnum<ActorAnchor>(RequiredString(element, "actor")),
+                OptionalDecimalAtLeast(element, "opacity", 1m, 0m),
+                OptionalIntAtLeast(element, "durationMs", 0, 0),
+                ParseEnum<AnimationEasing>(OptionalString(element, "easing") ?? "linear")),
+            "scaleactor" => new ScaleActorStep(
+                ParseEnum<ActorAnchor>(RequiredString(element, "actor")),
+                OptionalDecimalAtLeast(element, "scale", 1m, 0m),
+                OptionalIntAtLeast(element, "durationMs", 0, 0),
+                ParseEnum<AnimationEasing>(OptionalString(element, "easing") ?? "linear")),
+            "blinkactor" => new BlinkActorStep(
+                ParseEnum<ActorAnchor>(RequiredString(element, "actor")),
+                OptionalIntAtLeast(element, "blinks", 2, 1),
+                OptionalIntAtLeast(element, "durationMs", 0, 0),
+                OptionalDecimalAtLeast(element, "minimumOpacity", 0m, 0m)),
+            "resetactorvisual" => new ResetActorVisualStep(
+                ParseEnum<ActorAnchor>(RequiredString(element, "actor"))),
+            "prepareentrypose" => new PrepareEntryPoseStep(
+                ParseEnum<ActorAnchor>(RequiredString(element, "actor")),
+                OptionalDecimalAtLeast(element, "backOffset", 44m, 0m),
+                OptionalDecimal(element, "verticalOffset", 0m),
+                OptionalDecimalAtLeast(element, "scale", 0.92m, 0m),
+                OptionalDecimalAtLeast(element, "opacity", 0m, 0m)),
             "shakeactor" => new ShakeActorStep(
                 ParseEnum<ActorAnchor>(OptionalString(element, "target") ?? "target"),
                 OptionalDecimalAtLeast(element, "amplitude", 0m, 0m),

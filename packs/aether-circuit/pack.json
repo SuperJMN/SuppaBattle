@@ -335,6 +335,51 @@
         }
       },
       {
+        "id": "faint",
+        "root": {
+          "kind": "sequence",
+          "steps": [
+            { "kind": "blinkActor", "actor": "user", "blinks": 2, "durationMs": 220, "minimumOpacity": 0.25 },
+            {
+              "kind": "parallel",
+              "steps": [
+                { "kind": "fadeActor", "actor": "user", "opacity": 0, "durationMs": 340, "easing": "cubicEaseIn" },
+                { "kind": "scaleActor", "actor": "user", "scale": 0.72, "durationMs": 340, "easing": "cubicEaseIn" }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "switch-out",
+        "root": {
+          "kind": "parallel",
+          "steps": [
+            { "kind": "fadeActor", "actor": "user", "opacity": 0, "durationMs": 180, "easing": "cubicEaseIn" },
+            { "kind": "shiftActor", "actor": "user", "forwardOffset": -34, "verticalOffset": 0, "durationMs": 180, "easing": "cubicEaseIn" },
+            { "kind": "scaleActor", "actor": "user", "scale": 0.9, "durationMs": 180, "easing": "cubicEaseIn" }
+          ]
+        }
+      },
+      {
+        "id": "switch-in",
+        "root": {
+          "kind": "sequence",
+          "steps": [
+            { "kind": "prepareEntryPose", "actor": "user", "backOffset": 44, "verticalOffset": 0, "scale": 0.92, "opacity": 0 },
+            {
+              "kind": "parallel",
+              "steps": [
+                { "kind": "fadeActor", "actor": "user", "opacity": 1, "durationMs": 220, "easing": "cubicEaseOut" },
+                { "kind": "returnActor", "actor": "user", "durationMs": 220, "easing": "cubicEaseOut" },
+                { "kind": "scaleActor", "actor": "user", "scale": 1, "durationMs": 220, "easing": "cubicEaseOut" }
+              ]
+            },
+            { "kind": "resetActorVisual", "actor": "user" }
+          ]
+        }
+      },
+      {
         "id": "solar-lance",
         "root": {
           "kind": "sequence",

@@ -117,7 +117,7 @@ Status values:
 | Timeline token overlays | Done | `showTokenOverlay` binds a temporary visual overlay asset to a token id, target anchor, layer, duration, and loop flag with strict token/asset validation. |
 | Render layer routing | Local | `SuppaBattle.Arena` maps existing `layer` hints and front/back anchors into bounded background, between-actor, front-actor, scene-overlay, and top-overlay canvases. |
 | Persistent visual attachments | Local | Packs can declare token-keyed combatant, side, or field attachments with strict token/asset validation; `SuppaBattle.Arena` projects active attachments from screen state and mounts/unmounts them through renderer-owned layers during playback. |
-| Lifecycle choreography | Planned | Faint, knockout, switch-out, and switch-in need reusable fade, scale, blink, visibility reset, and prepare-entry primitives. |
+| Lifecycle choreography | Done | Actor `fadeActor`, `scaleActor`, `blinkActor`, `resetActorVisual`, and `prepareEntryPose` steps support generic faint, switch-out, and switch-in timelines. |
 | Camera/shake/zoom | Done | `shakeCamera` and `zoomCamera` steps can target the scene or a battle/layout anchor with declarative duration and magnitude/scale. |
 | Particle emission | Done | `emitParticles` emits a referenced particle asset from a battle/layout anchor with count, spread radius, duration, particle lifetime, and layer. |
 | Sparkle burst | Done | `sparkleBurst` emits procedural star particles from an anchor for healing, reward, or drain-style accents without requiring a packed sprite asset. |

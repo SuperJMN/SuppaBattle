@@ -260,6 +260,88 @@ public sealed class ContentPackTests
     }
 
     [Fact]
+    public void JsonPackLoader_LoadsLifecycleTransformSteps()
+    {
+        const string json = """
+        {
+          "id": "lifecycle-pack",
+          "presentation": {
+            "animations": [
+              {
+                "id": "entry-and-faint",
+                "root": {
+                  "kind": "sequence",
+                  "steps": [
+                    {
+                      "kind": "prepareEntryPose",
+                      "actor": "user",
+                      "backOffset": 48,
+                      "verticalOffset": 12,
+                      "scale": 0.85,
+                      "opacity": 0.25
+                    },
+                    {
+                      "kind": "fadeActor",
+                      "actor": "user",
+                      "opacity": 1,
+                      "durationMs": 180,
+                      "easing": "cubicEaseOut"
+                    },
+                    {
+                      "kind": "scaleActor",
+                      "actor": "target",
+                      "scale": 0.6,
+                      "durationMs": 220,
+                      "easing": "cubicEaseIn"
+                    },
+                    {
+                      "kind": "blinkActor",
+                      "actor": "target",
+                      "blinks": 3,
+                      "durationMs": 360,
+                      "minimumOpacity": 0.15
+                    },
+                    { "kind": "resetActorVisual", "actor": "target" }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+        var sequence = Assert.IsType<SequenceStep>(pack.Presentation.GetAnimation("entry-and-faint").Root);
+
+        var prepare = Assert.IsType<PrepareEntryPoseStep>(sequence.Steps[0]);
+        Assert.Equal(ActorAnchor.User, prepare.Actor);
+        Assert.Equal(48m, prepare.BackOffset);
+        Assert.Equal(12m, prepare.VerticalOffset);
+        Assert.Equal(0.85m, prepare.Scale);
+        Assert.Equal(0.25m, prepare.Opacity);
+
+        var fade = Assert.IsType<FadeActorStep>(sequence.Steps[1]);
+        Assert.Equal(ActorAnchor.User, fade.Actor);
+        Assert.Equal(1m, fade.Opacity);
+        Assert.Equal(180, fade.DurationMs);
+        Assert.Equal(AnimationEasing.CubicEaseOut, fade.Easing);
+
+        var scale = Assert.IsType<ScaleActorStep>(sequence.Steps[2]);
+        Assert.Equal(ActorAnchor.Target, scale.Actor);
+        Assert.Equal(0.6m, scale.Scale);
+        Assert.Equal(220, scale.DurationMs);
+        Assert.Equal(AnimationEasing.CubicEaseIn, scale.Easing);
+
+        var blink = Assert.IsType<BlinkActorStep>(sequence.Steps[3]);
+        Assert.Equal(ActorAnchor.Target, blink.Actor);
+        Assert.Equal(3, blink.Blinks);
+        Assert.Equal(360, blink.DurationMs);
+        Assert.Equal(0.15m, blink.MinimumOpacity);
+
+        Assert.IsType<ResetActorVisualStep>(sequence.Steps[4]);
+    }
+
+    [Fact]
     public void JsonPackLoader_LoadsBattleLayoutAnchorsForPresentationSteps()
     {
         const string json = """

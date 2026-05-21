@@ -233,6 +233,11 @@ Implemented:
 - `SuppaBattle.Arena` mounts projected persistent visual attachments into the
   renderer-owned layer stack during playback, updates them as token state
   changes, and keeps actor-bound attachments positioned with actor motion.
+- Lifecycle transform primitives now cover actor fade, scale, blink, visual
+  reset, and prepare-entry pose. The public sample pack includes generic
+  `faint`, `switch-out`, and `switch-in` animations using those primitives.
+- `SuppaBattle.Arena` uses pack-authored or generic lifecycle cues for KO,
+  switch-out, and switch-in presentation frames.
 
 Remaining:
 
@@ -240,9 +245,6 @@ Remaining:
   `lifetime`, and `visual` concepts. New primitives should be reusable across
   packs and techniques; source-specific vocabulary, one-off effect names, and
   arbitrary renderer escape hatches stay out of the public engine surface.
-- `High`: add lifecycle transform primitives for faint, knockout, switch-out, and
-  switch-in choreography: actor fade, scale, blink, visibility reset, and
-  prepare-entry pose.
 - `High`: richer GUI-side `syncBattleEvent` coverage for multiple sync points,
   detail-filtered events, and non-HP visual updates. This remains host work, not
   battle-kernel logic.
@@ -281,8 +283,8 @@ Host GUI-parity progress in `SuppaBattle.Arena`:
 8. `Done in SuppaBattle.Arena`: project combatant, side, and field tokens into
    pack-authored persistent visual attachments and mount/unmount them through
    renderer-owned layers during playback.
-9. `Next`: add lifecycle transform primitives and use them for faint, knockout,
-   switch-out, and switch-in presentation frames.
+9. `Done in SuppaBattle.Arena`: add lifecycle transform primitives and use them
+   for faint, knockout, switch-out, and switch-in presentation frames.
 10. `Next`: add arc projectile and arc barrage primitives before richer shader
    projectile variants.
 11. `Next`: broaden GUI-side sync coverage for repeated/detail-filtered events
