@@ -196,7 +196,10 @@ Implemented:
 
 - Asset declarations with id, path, and kind.
 - Sequence and parallel animation steps.
+- Wait/timing steps.
 - Sound, projectile, and flash steps.
+- Actor motion and impact steps: lunge, shift, return, and shake.
+- Directional projectile barrage steps for multi-particle travel effects.
 - Standard battle/layout anchors: `user`, `target`, `scene`, `userFront`,
   `userBack`, `userBench`, `targetFront`, `targetBack`, `targetCenter`,
   `targetBench`, `field`, and `projectileOrigin`.
@@ -207,19 +210,33 @@ Implemented:
 - Camera shake and zoom steps for scene-wide and anchor-focused impact emphasis.
 - Token-driven overlays with strict token and asset reference validation.
 - Particle emission steps with strict particle asset reference validation.
+- Sparkle burst steps for procedural healing or reward-style accents.
+- `SuppaBattle.Arena` can execute pack-authored technique animations during
+  battle playback, including audio, actor/camera movement, projectiles, sprite
+  effects, token overlays, particles, sparkle bursts, and static/procedural
+  fallbacks when assets are absent.
+- `SuppaBattle.Arena` uses `syncBattleEvent` cues to let matching HP/log frames
+  advance at the declared impact point while the visual cue continues running.
+- `SuppaBattle.Arena` includes an animation explorer for pack-authored technique
+  animations and built-in primitive probes.
+- `SuppaBattle.Arena` keeps a self-contained local compatibility pack with
+  rules, roster, techniques, assets, and presentation child packs for repeatable
+  host playback checks.
 
 Remaining:
 
-- `High`: adapter from `ContentPack + BattleState + BattleEvent/Calculations +
-  PresentationDefinition` into a host battle-screen/timeline model.
+- `High`: richer GUI-side `syncBattleEvent` coverage for multiple sync points,
+  detail-filtered events, and non-HP visual updates. This remains host work, not
+  battle-kernel logic.
 - `High`: capability flags and explicit fallbacks for GPU, audio, and expensive
   timeline primitives.
 - `Medium`: trails and shader effect primitives.
 - `Medium`: sound/music asset categories, embedded timing hooks, and richer
   audio events.
-- `Medium`: smoke tests for asset resolution and non-empty timelines.
+- `Medium`: desktop smoke tests for asset resolution, non-empty timelines, and
+  nonblank battle/explorer rendering.
 
-Next host slice before high-fidelity GUI parity:
+Host GUI-parity progress in `SuppaBattle.Arena`:
 
 1. `Done in SuppaBattle.Arena`: add a generic battle screen state with active
    combatants, HP, actions, log, outcome, and front/back assets.
@@ -228,9 +245,19 @@ Next host slice before high-fidelity GUI parity:
    instead of only a final `TurnResult`.
 3. `Done in SuppaBattle.Arena`: build a presentation builder from `BattleEvent`
    plus `CalculationTrace` into HP/log/KO/damage steps with static fallbacks.
-4. `Next`: make the Avalonia battle scene execute pack-authored
-   `PresentationDefinition` primitives instead of only rendering the static
-   HP/log timeline.
+4. `Done in SuppaBattle.Arena`: make the Avalonia battle scene execute
+   pack-authored `PresentationDefinition` primitives instead of only rendering
+   the static HP/log timeline.
+5. `Done in SuppaBattle.Arena`: add an animation explorer that can play
+   technique animations and primitive probes against arbitrary combatant
+   previews.
+6. `Done in SuppaBattle.Arena`: connect `syncBattleEvent` cues to host HP/log
+   frame progression so impact timing is driven by event occurrence, not only by
+   frame order.
+7. `Next`: broaden GUI-side sync coverage for repeated/detail-filtered events
+   and non-HP updates.
+8. `Next`: formalize capability flags and fallback policy for audio, animated
+   sprites, particles, camera transforms, and expensive effects.
 
 ## Milestone 7: Tooling And Validation
 
@@ -247,11 +274,17 @@ Implemented:
   seed, turn choices, and a deterministic event-log hash.
 - Battle replay runner fixtures execute manifests from a starting state and
   report engine-version, ruleset-version, content-hash, and event-log drift.
+- `SuppaBattle.Arena` can load container pack roots with ordered child packs,
+  compose them into one session, and resolve presentation assets relative to the
+  declaring child pack.
+- `SuppaBattle.Arena` versions a self-contained local compatibility pack for
+  repeatable host-level playback checks.
 
 Remaining:
 
-- `High`: private compatibility generation and validation in ignored local
-  artifacts or a separate private repo.
+- `High`: dedicated private compatibility generation, validation, and drift
+  snapshots in ignored local artifacts or a separate private repo. Arena's local
+  compatibility pack is a useful host smoke target, not the full private suite.
 - `Medium`: broken locale coverage.
 - `Medium`: pack dependency metadata.
 - `Medium`: schema snapshots and migration versioning.

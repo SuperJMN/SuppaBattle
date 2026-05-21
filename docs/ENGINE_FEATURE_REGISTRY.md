@@ -10,6 +10,10 @@ Status values:
 - `Partial`: implemented enough for current examples, but not complete.
 - `Planned`: not implemented yet.
 - `Decision`: architectural rule to preserve.
+- `Local`: available in a host, private, or local artifact rather than as a
+  public engine primitive.
+- `Out of Core`: intentionally owned by host apps or adapters, not the battle
+  kernel.
 
 ## Design Decisions
 
@@ -99,8 +103,11 @@ Status values:
 |---|---|---|
 | Asset declarations | Done | Assets have id, path, and kind. |
 | Sequence/parallel animation steps | Done | Basic timeline structure exists. |
+| Wait/timing step | Done | `wait` can pause a timeline without adding a visual or audio effect. |
 | Sound step | Done | `playSound` can reference a sound id. |
+| Actor motion/impact steps | Done | `lunge`, `shiftActor`, `returnActor`, and `shakeActor` cover basic combatant motion and hit feedback with easing where relevant. |
 | Projectile step | Done | `spawnProjectile` references sprite assets and actor/layout anchors. |
+| Projectile barrage | Done | `projectileBarrage` can emit multiple directional particles with optional asset, stagger, spread, color, and easing. |
 | Flash step | Done | Basic hit feedback. |
 | Standard battle anchors | Done | `user`, `target`, `scene`, `userFront`, `userBack`, `userBench`, `targetFront`, `targetBack`, `targetCenter`, `targetBench`, `field`, and `projectileOrigin` load from JSON. |
 | Sprite frame playback | Done | `showSpriteFrame` can display a single indexed frame from a sprite asset at an actor/layout anchor. |
@@ -109,6 +116,10 @@ Status values:
 | Status/weather overlays | Done | `showTokenOverlay` binds a visual overlay asset to a token id, target anchor, layer, duration, and loop flag with strict token/asset validation. |
 | Camera/shake/zoom | Done | `shakeCamera` and `zoomCamera` steps can target the scene or a battle/layout anchor with declarative duration and magnitude/scale. |
 | Particle emission | Done | `emitParticles` emits a referenced particle asset from a battle/layout anchor with count, spread radius, duration, particle lifetime, and layer. |
+| Sparkle burst | Done | `sparkleBurst` emits procedural star particles from an anchor for healing, reward, or drain-style accents without requiring a packed sprite asset. |
+| Host animation execution | Local | `SuppaBattle.Arena` consumes pack-authored technique animations during battle playback and falls back to static/procedural visuals when assets are absent. |
+| Host event-sync playback | Local | `SuppaBattle.Arena` uses `syncBattleEvent` cues to advance matching HP/log frames at visual impact time while the pack animation continues running. |
+| Animation explorer | Local | `SuppaBattle.Arena` can play pack-authored technique animations and built-in primitive probes against selected combatant previews. |
 | Trails/shaders | Planned | Required for richer projectile paths and high-fidelity technique visuals. |
 | Audio categories | Planned | Sound effects, UI sounds, music, and ducking rules. |
 | Asset pack roots | Planned | Needed to reference host-provided asset roots without copying files. |
@@ -120,6 +131,7 @@ Status values:
 | Public sample pack | Done | `packs/aether-circuit/pack.json` with original content. |
 | Public technique matrix | Done | `docs/TECHNIQUE_MATRIX.md` lists public technique ids, primitive shape, coverage, and gaps. |
 | Public tests | Done | Tests use original/fictitious names and scan tracked files for private compatibility vocabulary. |
+| Arena local compatibility pack | Local | `SuppaBattle.Arena` versions a self-contained compatibility pack for host playback smoke checks while keeping engine APIs source-agnostic. |
 | Private compatibility adapters | Local | May exist on the developer machine, but are ignored or kept outside this public repo. |
 | Private generated packs | Local | May validate complex compatibility, but names, assets, snapshots, and data are not tracked. |
 
@@ -142,4 +154,5 @@ Status values:
 | Runtime validation | Done | Executing an unknown technique throws from `RulesetDefinition.GetTechnique`. |
 | Public surface hygiene | Done | Tracked public files are checked for private compatibility vocabulary. |
 | Replay drift detection | Done | Public replay fixtures execute manifests from a starting state and compare engine version, ruleset version, content hash, and event-log hash. |
+| Host playback smoke coverage | Partial | Arena tests cover pack asset resolution, visual cue dispatch, animation explorer behavior, and selected presentation samples; desktop nonblank/render smoke remains planned. |
 | Private compatibility suite | Local | Representative private-pack tests can run locally without entering the public solution. |
