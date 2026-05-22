@@ -426,6 +426,10 @@ public static class ContentPackLoader
             "repeat" => new RepeatStep(
                 LoadStep(element.GetProperty("step")),
                 OptionalIntAtLeast(element, "count", 1, 1)),
+            "featuregate" => new FeatureGateStep(
+                ParseEnum<PresentationFeature>(RequiredString(element, "feature")),
+                LoadStep(element.GetProperty("step")),
+                element.TryGetProperty("fallback", out var fallback) ? LoadStep(fallback) : null),
             "wait" => new WaitStep(OptionalIntAtLeast(element, "durationMs", 0, 0)),
             "playsound" => new PlaySoundStep(
                 RequiredString(element, "soundId"),

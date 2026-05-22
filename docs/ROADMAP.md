@@ -253,6 +253,11 @@ Implemented:
 - A local compatibility presentation pack now uses those primitives for beam,
   hazard, weather, falling-impact, orbiting-status, and repeated-movement
   choreography examples.
+- Packs can wrap timeline fragments in `featureGate` steps for audio, music,
+  animated sprites, particles, camera transforms, expensive effects, and GPU
+  effects. Fallback branches are validated like primary branches, and
+  `SuppaBattle.Arena` executes the supported branch or degrades with a
+  deduplicated warning.
 
 Remaining:
 
@@ -260,10 +265,8 @@ Remaining:
   `lifetime`, and `visual` concepts. New primitives should be reusable across
   packs and techniques; source-specific vocabulary, one-off effect names, and
   arbitrary renderer escape hatches stay out of the public engine surface.
-- `High`: capability flags and explicit fallbacks for GPU, audio, and expensive
-  timeline primitives.
 - `Medium`: trails and shader effect primitives, including explicit non-GPU
-  fallbacks and capability flags.
+  fallbacks and feature flags.
 - `Medium`: sound/music asset categories, embedded timing hooks, and richer
   audio events.
 - `Medium`: desktop smoke tests for asset resolution, non-empty timelines, and
@@ -300,8 +303,11 @@ Host GUI-parity progress in `SuppaBattle.Arena`:
    falling sprites, and orbiting sprites before richer shader variants.
 11. `Done in SuppaBattle.Arena`: broaden GUI-side sync coverage for
    repeated/detail-filtered events and non-HP updates.
-12. `Next`: formalize capability flags and fallback policy for audio, animated
-   sprites, particles, camera transforms, and expensive effects.
+12. `Done in SuppaBattle.Arena`: formalize feature flags and fallback policy
+   for audio, animated sprites, particles, camera transforms, and expensive
+   effects.
+13. `Next`: add desktop smoke tests for asset resolution, non-empty timelines,
+   and nonblank battle/explorer rendering.
 
 ## Milestone 7: Tooling And Validation
 

@@ -211,6 +211,60 @@ public sealed class ContentPackTests
     }
 
     [Fact]
+    public void JsonPackLoader_LoadsFeatureGateSteps()
+    {
+        const string json = """
+        {
+          "id": "feature-pack",
+          "presentation": {
+            "animations": [
+              {
+                "id": "gated-impact",
+                "root": {
+                  "kind": "featureGate",
+                  "feature": "gpuEffects",
+                  "step": { "kind": "playSpriteAnimation", "spriteKey": "premium-impact", "target": "target", "frameCount": 4, "frameDurationMs": 60 },
+                  "fallback": { "kind": "playSound", "soundId": "fallback-impact" }
+                }
+              }
+            ],
+            "assets": [
+              { "id": "premium-impact", "path": "effects/premium.png", "kind": "animatedSprite" },
+              { "id": "fallback-impact", "path": "audio/fallback.wav", "kind": "sound" }
+            ]
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+
+        var gate = Assert.IsType<FeatureGateStep>(pack.Presentation.GetAnimation("gated-impact").Root);
+        Assert.Equal(PresentationFeature.GpuEffects, gate.Feature);
+        Assert.IsType<PlaySpriteAnimationStep>(gate.Step);
+        Assert.IsType<PlaySoundStep>(gate.Fallback);
+    }
+
+    [Fact]
+    public void PresentationDefinition_RejectsMissingFeatureGateAssetReferences()
+    {
+        var presentation = new PresentationDefinition(
+            Animations:
+            [
+                new AnimationDefinition(
+                    "gated-impact",
+                    new FeatureGateStep(
+                        PresentationFeature.GpuEffects,
+                        new PlaySpriteAnimationStep("premium-impact", ActorAnchor.Target, 0, 4, 60, false),
+                        new PlaySoundStep("missing-fallback"))),
+            ],
+            Assets: [new AssetDefinition("premium-impact", "effects/premium.png", "animatedSprite")],
+            VisualAttachments: []);
+
+        var error = Assert.Throws<ContentValidationException>(() => presentation.Validate());
+        Assert.Contains("missing-fallback", error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void JsonPackLoader_LoadsMotionAndActorImpactSteps()
     {
         const string json = """

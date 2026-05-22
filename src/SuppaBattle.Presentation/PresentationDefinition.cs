@@ -125,6 +125,71 @@ public sealed record RepeatStep(AnimationStep Step, int Count) : AnimationStep
     public override IEnumerable<string> ReferencedTokenIds() => Step.ReferencedTokenIds();
 }
 
+public sealed record FeatureGateStep(
+    PresentationFeature Feature,
+    AnimationStep Step,
+    AnimationStep? Fallback) : AnimationStep
+{
+    public override IEnumerable<string> ReferencedAssetIds()
+    {
+        foreach (var assetId in Step.ReferencedAssetIds())
+        {
+            yield return assetId;
+        }
+
+        if (Fallback is not null)
+        {
+            foreach (var assetId in Fallback.ReferencedAssetIds())
+            {
+                yield return assetId;
+            }
+        }
+    }
+
+    public override IEnumerable<SyncBattleEventStep> BattleEventSyncs()
+    {
+        foreach (var sync in Step.BattleEventSyncs())
+        {
+            yield return sync;
+        }
+
+        if (Fallback is not null)
+        {
+            foreach (var sync in Fallback.BattleEventSyncs())
+            {
+                yield return sync;
+            }
+        }
+    }
+
+    public override IEnumerable<string> ReferencedTokenIds()
+    {
+        foreach (var tokenId in Step.ReferencedTokenIds())
+        {
+            yield return tokenId;
+        }
+
+        if (Fallback is not null)
+        {
+            foreach (var tokenId in Fallback.ReferencedTokenIds())
+            {
+                yield return tokenId;
+            }
+        }
+    }
+}
+
+public enum PresentationFeature
+{
+    Audio,
+    Music,
+    AnimatedSprites,
+    Particles,
+    CameraTransforms,
+    ExpensiveEffects,
+    GpuEffects,
+}
+
 public sealed record WaitStep(int DurationMs) : AnimationStep;
 
 public sealed record PlaySoundStep(string SoundId, decimal Pitch = 1m) : AnimationStep

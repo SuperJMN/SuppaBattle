@@ -104,6 +104,7 @@ Status values:
 | Asset declarations | Done | Assets have id, path, and kind. |
 | Sequence/parallel animation steps | Done | Basic timeline structure exists. |
 | Repeat animation step | Done | `repeat` runs a nested animation step a bounded number of times for rapid dash, wobble, or multi-hit authoring without duplicating JSON. |
+| Feature gates | Done | `featureGate` lets packs require audio, music, animated sprites, particles, camera transforms, expensive effects, or GPU effects for a nested step and provide a validated fallback branch. |
 | Wait/timing step | Done | `wait` can pause a timeline without adding a visual or audio effect. |
 | Sound steps | Done | `playSound` can reference a fixed sound id; `playActorSound` can resolve an actor-scoped sound id template such as `{archetype}-cry`; both accept pack-authored `pitch` values. |
 | Actor motion/impact steps | Done | `lunge`, `shiftActor`, `returnActor`, and `shakeActor` cover basic combatant motion and hit feedback with easing where relevant. |
@@ -127,11 +128,11 @@ Status values:
 | Camera/shake/zoom | Done | `shakeCamera` and `zoomCamera` steps can target the scene or a battle/layout anchor with declarative duration and magnitude/scale. |
 | Particle emission | Done | `emitParticles` emits a referenced particle asset from a battle/layout anchor with count, spread radius, duration, particle lifetime, and layer. |
 | Sparkle burst | Done | `sparkleBurst` emits procedural star particles from an anchor for healing, reward, or drain-style accents without requiring a packed sprite asset. |
-| Host animation execution | Local | `SuppaBattle.Arena` consumes pack-authored technique animations during battle playback and falls back to static/procedural visuals when assets are absent. |
+| Host animation execution | Local | `SuppaBattle.Arena` consumes pack-authored technique animations during battle playback and falls back to static/procedural visuals when assets are absent or a `featureGate` is unsupported. |
 | Host event-sync playback | Local | `SuppaBattle.Arena` uses `syncBattleEvent` cues to advance matching HP/log frames and token-driven visual attachment state at visual impact time, including repeated/detail-filtered sync points while the pack animation continues running. |
 | Animation explorer | Local | `SuppaBattle.Arena` can play pack-authored technique animations and built-in primitive probes against selected combatant previews. |
 | Battle theme metadata | Done | Presentation packs can declare `battleThemeAssetId`, validated against pack assets; hosts can resolve that asset and play it during battle. |
-| Trails/shaders | Planned | Required for higher-fidelity GPU-specific technique visuals; current public surface uses declarative fallbacks first. |
+| Trails/shaders | Planned | Required for higher-fidelity GPU-specific technique visuals; current public surface gates unsupported GPU work behind declarative fallbacks first. |
 | Audio categories | Planned | Sound effects, UI sounds, music, and ducking rules. |
 | Asset pack roots | Planned | Needed to reference host-provided asset roots without copying files. |
 
