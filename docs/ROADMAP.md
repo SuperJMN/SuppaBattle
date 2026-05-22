@@ -217,6 +217,9 @@ Implemented:
   fallbacks when assets are absent.
 - `SuppaBattle.Arena` uses `syncBattleEvent` cues to let matching HP/log frames
   advance at the declared impact point while the visual cue continues running.
+- `SuppaBattle.Arena` now plans multiple GUI-side `syncBattleEvent` points per
+  technique, honors event `detailId` filters, and advances token-driven visual
+  attachment state on the matching timeline frame.
 - `SuppaBattle.Arena` includes an animation explorer for pack-authored technique
   animations and built-in primitive probes.
 - `SuppaBattle.Arena` keeps a self-contained local compatibility pack with
@@ -256,9 +259,6 @@ Remaining:
   `lifetime`, and `visual` concepts. New primitives should be reusable across
   packs and techniques; source-specific vocabulary, one-off effect names, and
   arbitrary renderer escape hatches stay out of the public engine surface.
-- `High`: richer GUI-side `syncBattleEvent` coverage for multiple sync points,
-  detail-filtered events, and non-HP visual updates. This remains host work, not
-  battle-kernel logic.
 - `High`: capability flags and explicit fallbacks for GPU, audio, and expensive
   timeline primitives.
 - `Medium`: trails and shader effect primitives, including explicit non-GPU
@@ -297,8 +297,8 @@ Host GUI-parity progress in `SuppaBattle.Arena`:
 10. `Done in SuppaBattle.Arena`: add reference-derived presentation primitives
    for repeat, actor rotation/tint, screen tint, beams, arc projectiles,
    falling sprites, and orbiting sprites before richer shader variants.
-11. `Next`: broaden GUI-side sync coverage for repeated/detail-filtered events
-   and non-HP updates.
+11. `Done in SuppaBattle.Arena`: broaden GUI-side sync coverage for
+   repeated/detail-filtered events and non-HP updates.
 12. `Next`: formalize capability flags and fallback policy for audio, animated
    sprites, particles, camera transforms, and expensive effects.
 
