@@ -95,6 +95,7 @@ public sealed class ContentPackTests
           },
           "presentation": {
             "battleThemeAssetId": "main-battle-theme",
+            "battleBackgroundAssetId": "battle-field",
             "animations": [
               {
                 "id": "spark-bolt",
@@ -109,6 +110,7 @@ public sealed class ContentPackTests
             ],
             "assets": [
               { "id": "main-battle-theme", "path": "audio/battle.mp3", "kind": "music" },
+              { "id": "battle-field", "path": "background/field.png", "kind": "background" },
               { "id": "spark-bolt", "path": "audio/spark-bolt.wav", "kind": "sound" },
               { "id": "spark", "path": "effects/spark.png", "kind": "sprite" }
             ]
@@ -146,6 +148,7 @@ public sealed class ContentPackTests
         Assert.Equal(34, first.Ruleset.CreateCombatant("derived-demo", "left", "demo-critter", "fast-caster").Stats["vitality"]);
         Assert.Equal(20, first.Ruleset.CreateCombatant("derived-demo-2", "left", "demo-critter", "fast-caster").Stats["tempo"]);
         Assert.Equal("main-battle-theme", first.Presentation.BattleThemeAssetId);
+        Assert.Equal("battle-field", first.Presentation.BattleBackgroundAssetId);
         Assert.IsType<SequenceStep>(first.Presentation.GetAnimation("spark-bolt").Root);
     }
 
@@ -192,6 +195,19 @@ public sealed class ContentPackTests
 
         var error = Assert.Throws<ContentValidationException>(() => presentation.Validate());
         Assert.Contains("missing-theme", error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void PresentationDefinition_RejectsMissingBattleBackgroundAssetReferences()
+    {
+        var presentation = new PresentationDefinition(
+            Animations: [],
+            Assets: [],
+            VisualAttachments: [],
+            BattleBackgroundAssetId: "missing-background");
+
+        var error = Assert.Throws<ContentValidationException>(() => presentation.Validate());
+        Assert.Contains("missing-background", error.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

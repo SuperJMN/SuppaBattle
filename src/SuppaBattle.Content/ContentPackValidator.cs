@@ -393,6 +393,17 @@ public static class ContentPackValidator
                 $"Battle theme references missing asset '{presentation.BattleThemeAssetId}'.",
                 issues);
         }
+
+        if (!string.IsNullOrWhiteSpace(presentation.BattleBackgroundAssetId))
+        {
+            RequireKnown(
+                assetIds,
+                presentation.BattleBackgroundAssetId,
+                "missing-asset",
+                "presentation.battleBackgroundAssetId",
+                $"Battle background references missing asset '{presentation.BattleBackgroundAssetId}'.",
+                issues);
+        }
     }
 
     private static void ValidateTechniqueList(

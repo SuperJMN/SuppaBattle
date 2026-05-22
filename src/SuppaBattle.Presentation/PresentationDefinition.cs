@@ -6,7 +6,8 @@ public sealed record PresentationDefinition(
     IReadOnlyList<AnimationDefinition> Animations,
     IReadOnlyList<AssetDefinition> Assets,
     IReadOnlyList<VisualAttachmentDefinition> VisualAttachments,
-    string? BattleThemeAssetId = null)
+    string? BattleThemeAssetId = null,
+    string? BattleBackgroundAssetId = null)
 {
     public AnimationDefinition GetAnimation(string id)
     {
@@ -39,6 +40,11 @@ public sealed record PresentationDefinition(
         if (!string.IsNullOrWhiteSpace(BattleThemeAssetId) && !assetIds.Contains(BattleThemeAssetId))
         {
             throw new ContentValidationException($"Battle theme references missing asset '{BattleThemeAssetId}'.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(BattleBackgroundAssetId) && !assetIds.Contains(BattleBackgroundAssetId))
+        {
+            throw new ContentValidationException($"Battle background references missing asset '{BattleBackgroundAssetId}'.");
         }
     }
 }
