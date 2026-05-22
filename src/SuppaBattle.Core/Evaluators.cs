@@ -239,8 +239,32 @@ internal static class FormulaEvaluator
             FormulaKind.Pow => (decimal)Math.Pow((double)Evaluate(formula.Left!, context), (double)Evaluate(formula.Right!, context)),
             FormulaKind.Max => Math.Max(Evaluate(formula.Left!, context), Evaluate(formula.Right!, context)),
             FormulaKind.DamageDealt => context.DamageDealt,
+            FormulaKind.WeightedRandom => EvaluateWeightedRandom(formula, context),
             _ => 0m,
         };
+    }
+
+    private static decimal EvaluateWeightedRandom(FormulaExpression formula, RuleExecutionContext context)
+    {
+        var choices = formula.Choices.Where(choice => choice.Weight > 0).ToArray();
+        if (choices.Length == 0)
+        {
+            return 0m;
+        }
+
+        var totalWeight = choices.Sum(choice => choice.Weight);
+        var roll = context.Runtime.Random.Next(totalWeight);
+        var threshold = 0;
+        foreach (var choice in choices)
+        {
+            threshold += choice.Weight;
+            if (roll < threshold)
+            {
+                return choice.Value;
+            }
+        }
+
+        return choices[^1].Value;
     }
 
     private static int CountTokenStacks(ActorSelector selector, string? tokenId, RuleExecutionContext context)

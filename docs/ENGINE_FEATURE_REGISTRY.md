@@ -65,7 +65,7 @@ Status values:
 | Calculation traces | Done | Damage traces expose base/final values, modifiers, source, target, and hit number. |
 | Accuracy | Done | Base technique accuracy, per-technique bypass flags, and accuracy/evasion stages are applied during hit checks. |
 | Critical hits | Partial | Critical stage atoms support no-crit default, base chance opt-in, and forced/high stages through the generic stage table. Richer modifiers remain planned. |
-| Multi-hit techniques | Partial | Fixed hit count exists; random hit-count distributions are planned. |
+| Multi-hit techniques | Done | Fixed hit counts and weighted random hit-count distributions are supported through `SetHitCount` formulas. |
 | Two-turn techniques | Partial | Continuation queue plus charging/invulnerability token shapes exist; richer interruption and bypass rules are planned. |
 | Conditional priority | Done | Guard expressions can model priority attacks that fail when the target's plan does not match. |
 | Protection | Partial | Guard token and consecutive failure chance exist; full bypass categories are planned. |
@@ -93,7 +93,7 @@ Status values:
 | Effect phases | Partial | Plan, before action, before accuracy, hit count, modify damage, after hit, after action, switch-in, switch-out, and end-round effects. | Faint, replacement, richer upkeep. |
 | Atoms | Partial | Fail, damage-and-fail, token apply/clear, token-tag clearing, direct damage, healing, damage modifier, action-stat modifier, accuracy modifier, health-floor preservation, technique lock set/clear, continuation, switch, transfer, self-faint, hit count, critical stage, stat stage, trait activation, trait-slot clearing. | Resource spend, redirects. |
 | Guards | Partial | Logical guards, source owner, technique tags/categories/affinities, technique-lock mismatch, planned category, acted state, affinity tags, token ids/tags, actor/active trait tags, health fractions, newly applied action tokens, stat-stage changes, action-hit/damage-dealt, switch action, continuation release. | Chance context, last damage, side/field states, format checks. |
-| Formulas | Partial | Constant, max health, combatant/side/field token stacks, divide, power, max, and action damage dealt. | Arithmetic set, min/clamp, random ranges, level/stat lookups, last damage, percentage helpers. |
+| Formulas | Partial | Constant, max health, combatant/side/field token stacks, divide, power, max, action damage dealt, and weighted random choices. | Arithmetic set, min/clamp, level/stat lookups, last damage, percentage helpers. |
 | Selectors | Partial | User, target, incoming, source owner, token source, opponent active, sides, field. | All opponents, all allies, random target, previous holder, fainted combatant. |
 | Tags | Partial | Technique, token, affinity, trait tags. | Tag namespaces and authoring validation. |
 

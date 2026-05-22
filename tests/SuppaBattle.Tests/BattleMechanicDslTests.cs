@@ -1781,6 +1781,49 @@ public sealed class BattleMechanicDslTests
     }
 
     [Fact]
+    public void MultiHitAtom_CanUseWeightedRandomHitCounts()
+    {
+        var rules = TestRules.BasicBuilder()
+            .AddTechnique(new TechniqueDefinition("scatter-sparks")
+            {
+                DisplayName = "Scatter Sparks",
+                CategoryId = "ranged",
+                Power = 10,
+                Effects =
+                [
+                    EffectAtom.SetHitCount(
+                        EffectPhase.DetermineHitCount,
+                        FormulaExpression.WeightedRandom(
+                            new WeightedFormulaChoice(2, 35),
+                            new WeightedFormulaChoice(3, 35),
+                            new WeightedFormulaChoice(4, 15),
+                            new WeightedFormulaChoice(5, 15))),
+                ],
+            })
+            .Build();
+
+        var state = BattleState.Create(
+            [
+                TestCombatant.Create("alpha", "left", ["neutral"], ["scatter-sparks"], force: 20, guard: 20, speed: 20),
+                TestCombatant.Create("beta", "right", ["neutral"], ["jab"], health: 100, force: 20, guard: 20, speed: 10),
+            ],
+            ["left", "right"]);
+
+        var engine = new BattleEngine(rules, new SequenceRandomSource([0, 35, 70, 85]));
+        var hitCounts = new[]
+            {
+                engine.ExecuteRound(state, TurnChoice.UseTechnique("alpha", "scatter-sparks", "beta")),
+                engine.ExecuteRound(state, TurnChoice.UseTechnique("alpha", "scatter-sparks", "beta")),
+                engine.ExecuteRound(state, TurnChoice.UseTechnique("alpha", "scatter-sparks", "beta")),
+                engine.ExecuteRound(state, TurnChoice.UseTechnique("alpha", "scatter-sparks", "beta")),
+            }
+            .Select(result => result.Calculations.Count(c => c.Kind == CalculationKind.Damage && c.SourceId == "scatter-sparks"))
+            .ToArray();
+
+        Assert.Equal([2, 3, 4, 5], hitCounts);
+    }
+
+    [Fact]
     public void DamageDealtFormula_CanDriveDrainAndRecoilEffects()
     {
         var rules = TestRules.BasicBuilder()

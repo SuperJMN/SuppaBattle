@@ -24,7 +24,8 @@ source-specific vocabulary. For technique-by-technique coverage, see
 | Preset stat derivation | `StatDerivationDefinition` + `StatProfileDefinition` derive stats from base stats, level, individual values, and effort values | `PresetCombatantCreation_DerivesStatsFromBaseStatsBuildValuesAndProfile` |
 | Protection with consecutive degradation | combatant tokens + guarded `ApplyToken` chance formula | `GuardTechnique_BlocksHostileIncomingAction_AndConsecutiveUseCanFail` |
 | Conditional priority attack | priority + `FailAction` guarded by target plan/acted state | `ConditionalPriorityAttack_FailsWhenTargetDidNotChooseDamagingActionOrAlreadyActed` |
-| Multi-hit | `SetHitCount` atom in `DetermineHitCount` | `MultiHitAtom_RepeatsDamageResolutionWithInspectableHitTraces` |
+| Fixed multi-hit | `SetHitCount` atom in `DetermineHitCount` with a constant formula | `MultiHitAtom_RepeatsDamageResolutionWithInspectableHitTraces` |
+| Weighted random multi-hit | `SetHitCount` atom in `DetermineHitCount` with a `weightedRandom` formula | `MultiHitAtom_CanUseWeightedRandomHitCounts`, `JsonPackLoader_LoadsWeightedRandomHitCountFormulas` |
 | Damage-based drain and recoil | `damageDealt` formula plus `max` formula composed with `Heal`/`DealDamage` after action | `DamageDealtFormula_CanDriveDrainAndRecoilEffects` |
 | Self recovery | `Heal` atom using `maxHealth / 2` after a successful self-target action | `MaxHealthFormula_CanDriveSelfRecoveryAfterSuccessfulAction` |
 | Base critical chance | `ModifyCriticalStage` atom moves an eligible technique from no-crit default into the base critical table | `CriticalStageAtom_CanOptIntoBaseCriticalChance` |

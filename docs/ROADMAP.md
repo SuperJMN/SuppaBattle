@@ -159,10 +159,12 @@ Implemented:
   and `dealDamage` atoms.
 - Critical-stage handling now supports a no-crit default, base chance opt-in,
   and higher critical stages through the same generic pipeline.
+- Multi-hit techniques can now use weighted random hit-count formulas as well
+  as fixed hit counts.
 - Added public regression coverage for damage-based healing, recoil,
   max-health self recovery, base critical chance, guard, conditional priority,
-  hazards, charge/release, relay, multi-hit, forced critical, and self-defeat
-  shapes.
+  hazards, charge/release, relay, fixed/random multi-hit, forced critical, and
+  self-defeat shapes.
 - Added ruleset-level resource exhaustion fallback: if the chosen active
   technique is empty and every active technique is empty, the engine can execute
   a configured fallback technique and emit a `ResourceFallbackUsed` event.
@@ -178,9 +180,8 @@ Remaining:
 - `High`: first-class continuation and replacement hooks are still needed for
   charge/release, delayed effects, interruption/cancel policies, faint
   replacement, forced switch, and drag effects.
-- `High`: random hit-count distributions, affinity-scaled hazards, richer
-  critical-stage modifiers, source-specific bypasses, and multi-target spread
-  rules remain gaps.
+- `High`: affinity-scaled hazards, richer critical-stage modifiers,
+  source-specific bypasses, and multi-target spread rules remain gaps.
 - `Medium`: richer ability/item catalogs should be driven by generated/private
   pack data and should add native primitives only when data composition is not
   enough.

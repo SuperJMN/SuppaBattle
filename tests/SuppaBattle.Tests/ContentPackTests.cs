@@ -1679,6 +1679,50 @@ public sealed class ContentPackTests
     }
 
     [Fact]
+    public void JsonPackLoader_LoadsWeightedRandomHitCountFormulas()
+    {
+        const string json = """
+        {
+          "id": "multi-hit-pack",
+          "ruleset": {
+            "id": "multi-hit-rules",
+            "techniques": [
+              {
+                "id": "scatter-sparks",
+                "categoryId": "ranged",
+                "power": 10,
+                "effects": [
+                  {
+                    "phase": "determineHitCount",
+                    "kind": "setHitCount",
+                    "amount": {
+                      "kind": "weightedRandom",
+                      "choices": [
+                        { "value": 2, "weight": 35 },
+                        { "value": 3, "weight": 35 },
+                        { "value": 4, "weight": 15 },
+                        { "value": 5, "weight": 15 }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+        var effect = Assert.Single(pack.Ruleset.GetTechnique("scatter-sparks").Effects);
+
+        Assert.Equal(AtomKind.SetHitCount, effect.Kind);
+        Assert.Equal(FormulaKind.WeightedRandom, effect.Amount!.Kind);
+        Assert.Equal(
+            [new WeightedFormulaChoice(2, 35), new WeightedFormulaChoice(3, 35), new WeightedFormulaChoice(4, 15), new WeightedFormulaChoice(5, 15)],
+            effect.Amount.Choices);
+    }
+
+    [Fact]
     public void ContentPackComposer_MergesRulesTechniqueRosterAndPresentationPacks()
     {
         var rulesPack = ContentPackLoader.LoadJson("""

@@ -140,6 +140,13 @@ public sealed class PluggablePackTests
 
         Assert.Equal(3, multi.Calculations.Count(c => c.SourceId == "triple-spark" && c.Kind == CalculationKind.Damage));
 
+        var randomMulti = new BattleEngine(rules, new SequenceRandomSource([85])).ExecuteRound(
+            state,
+            TurnChoice.UseTechnique("left-a", "scatter-sparks", "right-a"),
+            TurnChoice.UseTechnique("right-a", "thorn-jab", "left-a"));
+
+        Assert.Equal(5, randomMulti.Calculations.Count(c => c.SourceId == "scatter-sparks" && c.Kind == CalculationKind.Damage));
+
         var critical = engine.ExecuteRound(
             state,
             TurnChoice.UseTechnique("left-a", "precision-cut", "right-a"),

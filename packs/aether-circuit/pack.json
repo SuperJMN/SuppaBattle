@@ -239,6 +239,29 @@
         ]
       },
       {
+        "id": "scatter-sparks",
+        "displayName": "Scatter Sparks",
+        "affinityId": "spark",
+        "categoryId": "ranged",
+        "power": 10,
+        "tags": [ "hostile" ],
+        "effects": [
+          {
+            "phase": "determineHitCount",
+            "kind": "setHitCount",
+            "amount": {
+              "kind": "weightedRandom",
+              "choices": [
+                { "value": 2, "weight": 35 },
+                { "value": 3, "weight": 35 },
+                { "value": 4, "weight": 15 },
+                { "value": 5, "weight": 15 }
+              ]
+            }
+          }
+        ]
+      },
+      {
         "id": "precision-cut",
         "displayName": "Precision Cut",
         "categoryId": "melee",
@@ -305,7 +328,7 @@
         "displayName": "Solar Hart",
         "affinityIds": [ "solar" ],
         "stats": { "vitality": 120, "force": 24, "focus": 32, "guard": 18, "ward": 20, "tempo": 24 },
-        "techniqueIds": [ "solar-lance", "triple-spark", "precision-cut", "core-overload", "focus-breath" ],
+        "techniqueIds": [ "solar-lance", "triple-spark", "scatter-sparks", "precision-cut", "core-overload", "focus-breath" ],
         "traitsBySlot": { "innate": "radiant" },
         "portraitAssetId": "solar-hart-front"
       },

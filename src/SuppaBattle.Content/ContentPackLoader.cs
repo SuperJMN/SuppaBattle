@@ -366,8 +366,22 @@ public static class ContentPackLoader
                 LoadFormula(element.GetProperty("left")),
                 LoadFormula(element.GetProperty("right"))),
             "damagedealt" => FormulaExpression.DamageDealt(),
+            "weightedrandom" => FormulaExpression.WeightedRandom(
+                OptionalArray(element, "choices").Select(LoadWeightedFormulaChoice).ToArray()),
             _ => throw new ContentValidationException($"Formula kind '{kind}' is not supported."),
         };
+    }
+
+    private static WeightedFormulaChoice LoadWeightedFormulaChoice(JsonElement element)
+    {
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            throw new ContentValidationException("Weighted formula choice must be an object.");
+        }
+
+        var value = OptionalDecimal(element, "value", 0m);
+        var weight = OptionalIntAtLeast(element, "weight", 1, 1);
+        return new WeightedFormulaChoice(value, weight);
     }
 
     private static PresentationDefinition LoadPresentation(JsonElement element)

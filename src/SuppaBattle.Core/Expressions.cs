@@ -146,6 +146,8 @@ public sealed class FormulaExpression
 
     public FormulaExpression? Right { get; init; }
 
+    public IReadOnlyList<WeightedFormulaChoice> Choices { get; init; } = [];
+
     public static FormulaExpression Constant(decimal value) => new() { Kind = FormulaKind.Constant, Value = value };
 
     public static FormulaExpression MaxHealth(ActorSelector actor) => new() { Kind = FormulaKind.MaxHealth, Actor = actor };
@@ -163,7 +165,25 @@ public sealed class FormulaExpression
         new() { Kind = FormulaKind.Max, Left = left, Right = right };
 
     public static FormulaExpression DamageDealt() => new() { Kind = FormulaKind.DamageDealt };
+
+    public static FormulaExpression WeightedRandom(params WeightedFormulaChoice[] choices)
+    {
+        ArgumentNullException.ThrowIfNull(choices);
+        if (choices.Length == 0)
+        {
+            throw new ArgumentException("At least one weighted formula choice is required.", nameof(choices));
+        }
+
+        if (choices.Any(choice => choice.Weight <= 0))
+        {
+            throw new ArgumentException("Weighted formula choices must have positive weights.", nameof(choices));
+        }
+
+        return new FormulaExpression { Kind = FormulaKind.WeightedRandom, Choices = choices.ToArray() };
+    }
 }
+
+public sealed record WeightedFormulaChoice(decimal Value, int Weight);
 
 public enum FormulaKind
 {
@@ -174,4 +194,5 @@ public enum FormulaKind
     Pow,
     Max,
     DamageDealt,
+    WeightedRandom,
 }
