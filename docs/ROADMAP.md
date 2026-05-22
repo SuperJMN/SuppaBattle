@@ -238,6 +238,9 @@ Implemented:
   `faint`, `switch-out`, and `switch-in` animations using those primitives.
 - `SuppaBattle.Arena` uses pack-authored or generic lifecycle cues for KO,
   switch-out, and switch-in presentation frames.
+- Packs can also author generic `fail` and `ko` choreography, with
+  `playActorSound` resolving actor-specific sound assets from the selected
+  combatant archetype.
 - The reference-app scan has been promoted into agnostic presentation
   primitives for `repeat`, `rotateActor`, `tintActor`, `screenTint`, `beam`,
   `arcProjectile`, `arcProjectileBarrage`, `fallingSprites`, and

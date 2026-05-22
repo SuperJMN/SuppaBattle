@@ -105,7 +105,7 @@ Status values:
 | Sequence/parallel animation steps | Done | Basic timeline structure exists. |
 | Repeat animation step | Done | `repeat` runs a nested animation step a bounded number of times for rapid dash, wobble, or multi-hit authoring without duplicating JSON. |
 | Wait/timing step | Done | `wait` can pause a timeline without adding a visual or audio effect. |
-| Sound step | Done | `playSound` can reference a sound id. |
+| Sound steps | Done | `playSound` can reference a fixed sound id; `playActorSound` can resolve an actor-scoped sound id template such as `{archetype}-cry`; both accept pack-authored `pitch` values. |
 | Actor motion/impact steps | Done | `lunge`, `shiftActor`, `returnActor`, and `shakeActor` cover basic combatant motion and hit feedback with easing where relevant. |
 | Actor transform/color accents | Done | `rotateActor` and `tintActor` cover sustained wobble/spin and non-instant color overlays without source-specific effect names. |
 | Projectile step | Done | `spawnProjectile` references sprite assets and actor/layout anchors. |
@@ -123,7 +123,7 @@ Status values:
 | Timeline token overlays | Done | `showTokenOverlay` binds a temporary visual overlay asset to a token id, target anchor, layer, duration, and loop flag with strict token/asset validation. |
 | Render layer routing | Local | `SuppaBattle.Arena` maps existing `layer` hints and front/back anchors into bounded background, between-actor, front-actor, scene-overlay, and top-overlay canvases. |
 | Persistent visual attachments | Local | Packs can declare token-keyed combatant, side, or field attachments with strict token/asset validation; `SuppaBattle.Arena` projects active attachments from screen state and mounts/unmounts them through renderer-owned layers during playback. |
-| Lifecycle choreography | Done | Actor `fadeActor`, `scaleActor`, `blinkActor`, `resetActorVisual`, and `prepareEntryPose` steps support generic faint, switch-out, and switch-in timelines. |
+| Lifecycle choreography | Done | Actor `fadeActor`, `scaleActor`, `blinkActor`, `resetActorVisual`, `prepareEntryPose`, and actor sound steps support pack-authored fail, KO, faint, switch-out, and switch-in timelines. |
 | Camera/shake/zoom | Done | `shakeCamera` and `zoomCamera` steps can target the scene or a battle/layout anchor with declarative duration and magnitude/scale. |
 | Particle emission | Done | `emitParticles` emits a referenced particle asset from a battle/layout anchor with count, spread radius, duration, particle lifetime, and layer. |
 | Sparkle burst | Done | `sparkleBurst` emits procedural star particles from an anchor for healing, reward, or drain-style accents without requiring a packed sprite asset. |

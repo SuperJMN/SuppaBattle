@@ -412,7 +412,13 @@ public static class ContentPackLoader
                 LoadStep(element.GetProperty("step")),
                 OptionalIntAtLeast(element, "count", 1, 1)),
             "wait" => new WaitStep(OptionalIntAtLeast(element, "durationMs", 0, 0)),
-            "playsound" => new PlaySoundStep(RequiredString(element, "soundId")),
+            "playsound" => new PlaySoundStep(
+                RequiredString(element, "soundId"),
+                OptionalDecimalAtLeast(element, "pitch", 1m, 0m)),
+            "playactorsound" => new PlayActorSoundStep(
+                ParseEnum<ActorAnchor>(OptionalString(element, "actor") ?? "user"),
+                RequiredString(element, "soundId"),
+                OptionalDecimalAtLeast(element, "pitch", 1m, 0m)),
             "lunge" => new LungeActorStep(
                 ParseEnum<ActorAnchor>(RequiredString(element, "actor")),
                 OptionalDecimalAtLeast(element, "distance", 0m, 0m),

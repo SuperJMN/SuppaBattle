@@ -358,6 +358,68 @@ public sealed class ContentPackTests
     }
 
     [Fact]
+    public void JsonPackLoader_LoadsSoundStepPitch()
+    {
+        const string json = """
+        {
+          "id": "sound-pack",
+          "presentation": {
+            "animations": [
+              {
+                "id": "low-hit",
+                "root": {
+                  "kind": "playSound",
+                  "soundId": "hit",
+                  "pitch": 0.8
+                }
+              }
+            ],
+            "assets": [
+              { "id": "hit", "path": "audio/hit.wav", "kind": "sound" }
+            ]
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+        var root = Assert.IsType<PlaySoundStep>(pack.Presentation.GetAnimation("low-hit").Root);
+
+        Assert.Equal("hit", root.SoundId);
+        Assert.Equal(0.8m, root.Pitch);
+    }
+
+    [Fact]
+    public void JsonPackLoader_LoadsActorSoundStep()
+    {
+        const string json = """
+        {
+          "id": "actor-sound-pack",
+          "presentation": {
+            "animations": [
+              {
+                "id": "ko",
+                "root": {
+                  "kind": "playActorSound",
+                  "actor": "user",
+                  "soundId": "{archetype}-cry",
+                  "pitch": 0.65
+                }
+              }
+            ]
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+        var root = pack.Presentation.GetAnimation("ko").Root;
+
+        Assert.Equal("PlayActorSoundStep", root.GetType().Name);
+        Assert.Equal(ActorAnchor.User, (ActorAnchor)root.GetType().GetProperty("Actor")!.GetValue(root)!);
+        Assert.Equal("{archetype}-cry", (string)root.GetType().GetProperty("SoundId")!.GetValue(root)!);
+        Assert.Equal(0.65m, (decimal)root.GetType().GetProperty("Pitch")!.GetValue(root)!);
+    }
+
+    [Fact]
     public void JsonPackLoader_LoadsBattleLayoutAnchorsForPresentationSteps()
     {
         const string json = """

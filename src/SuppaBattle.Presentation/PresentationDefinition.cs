@@ -121,11 +121,26 @@ public sealed record RepeatStep(AnimationStep Step, int Count) : AnimationStep
 
 public sealed record WaitStep(int DurationMs) : AnimationStep;
 
-public sealed record PlaySoundStep(string SoundId) : AnimationStep
+public sealed record PlaySoundStep(string SoundId, decimal Pitch = 1m) : AnimationStep
 {
     public override IEnumerable<string> ReferencedAssetIds()
     {
         yield return SoundId;
+    }
+}
+
+public sealed record PlayActorSoundStep(
+    ActorAnchor Actor,
+    string SoundId,
+    decimal Pitch) : AnimationStep
+{
+    public override IEnumerable<string> ReferencedAssetIds()
+    {
+        if (!SoundId.Contains('{', StringComparison.Ordinal)
+            && !SoundId.Contains('}', StringComparison.Ordinal))
+        {
+            yield return SoundId;
+        }
     }
 }
 
