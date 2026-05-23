@@ -1211,6 +1211,56 @@ public sealed class ContentPackTests
     }
 
     [Fact]
+    public void JsonPackLoader_LoadsShaderEffectSteps()
+    {
+        const string json = """
+        {
+          "id": "shader-pack",
+          "presentation": {
+            "animations": [
+              {
+                "id": "laser",
+                "root": {
+                  "kind": "shaderEffect",
+                  "shaderAssetId": "laser-shader",
+                  "origin": "projectileOrigin",
+                  "destination": "targetCenter",
+                  "durationMs": 720,
+                  "easing": "linear",
+                  "layer": "effect",
+                  "uniforms": {
+                    "intensity": 0.85,
+                    "widthRatio": 0.12,
+                    "color": "#FF6600",
+                    "jitter": [0.1, 0.3]
+                  }
+                }
+              }
+            ],
+            "assets": [
+              { "id": "laser-shader", "path": "shaders/laser.sksl", "kind": "shader" }
+            ]
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+        var step = Assert.IsType<ShaderEffectStep>(pack.Presentation.GetAnimation("laser").Root);
+
+        Assert.Equal("laser-shader", step.ShaderAssetId);
+        Assert.Equal(ActorAnchor.ProjectileOrigin, step.Origin);
+        Assert.Equal(ActorAnchor.TargetCenter, step.Destination);
+        Assert.Equal(720, step.DurationMs);
+        Assert.Equal(AnimationEasing.Linear, step.Easing);
+        Assert.Equal("effect", step.Layer);
+        Assert.Equal(["laser-shader"], step.ReferencedAssetIds());
+        Assert.Equal(0.85m, Assert.IsType<ShaderUniformValue.Number>(step.Uniforms["intensity"]).Value);
+        Assert.Equal("#FF6600", Assert.IsType<ShaderUniformValue.Color>(step.Uniforms["color"]).Value);
+        Assert.Equal([0.1m, 0.3m], Assert.IsType<ShaderUniformValue.Vector>(step.Uniforms["jitter"]).Values);
+        pack.Presentation.Validate();
+    }
+
+    [Fact]
     public void JsonPackLoader_LoadsFlockAndRisingParticlePrimitives()
     {
         const string json = """

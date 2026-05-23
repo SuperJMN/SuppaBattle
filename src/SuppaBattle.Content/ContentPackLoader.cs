@@ -653,6 +653,14 @@ public static class ContentPackLoader
                 OptionalDecimalAtLeast(element, "widthPixels", 12m, 0m),
                 OptionalIntAtLeast(element, "durationMs", 600, 0),
                 OptionalString(element, "layer") ?? "effect"),
+            "shadereffect" => new ShaderEffectStep(
+                RequiredString(element, "shaderAssetId"),
+                ParseEnum<ActorAnchor>(OptionalString(element, "origin") ?? "projectileOrigin"),
+                ParseEnum<ActorAnchor>(OptionalString(element, "destination") ?? "targetCenter"),
+                OptionalIntAtLeast(element, "durationMs", 600, 0),
+                ParseEnum<AnimationEasing>(OptionalString(element, "easing") ?? "linear"),
+                OptionalString(element, "layer") ?? "effect",
+                LoadShaderUniforms(OptionalObject(element, "uniforms"))),
             "screentint" => new ScreenTintStep(
                 ParseEnum<ActorAnchor>(OptionalString(element, "target") ?? "field"),
                 OptionalString(element, "color") ?? "#000000",
@@ -675,6 +683,36 @@ public static class ContentPackLoader
             ParseEnum<CalculationComparison>(RequiredString(element, "comparison")),
             OptionalDecimal(element, "value", 0m),
             LoadStep(element.GetProperty("step")));
+    }
+
+    private static IReadOnlyDictionary<string, ShaderUniformValue> LoadShaderUniforms(JsonElement? element)
+    {
+        if (element is null)
+        {
+            return new Dictionary<string, ShaderUniformValue>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        return element.Value.EnumerateObject()
+            .ToDictionary(
+                property => property.Name,
+                property => LoadShaderUniformValue(property.Name, property.Value),
+                StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static ShaderUniformValue LoadShaderUniformValue(string name, JsonElement value)
+    {
+        return value.ValueKind switch
+        {
+            JsonValueKind.Number => new ShaderUniformValue.Number(value.GetDecimal()),
+            JsonValueKind.String => new ShaderUniformValue.Color(value.GetString() ?? string.Empty),
+            JsonValueKind.Array => new ShaderUniformValue.Vector(
+                value.EnumerateArray()
+                    .Select(item => item.ValueKind == JsonValueKind.Number
+                        ? item.GetDecimal()
+                        : throw new ContentValidationException($"Shader uniform '{name}' vector values must be numbers."))
+                    .ToArray()),
+            _ => throw new ContentValidationException($"Shader uniform '{name}' must be a number, color string, or number array."),
+        };
     }
 
     private static string ComputeHash(string json)

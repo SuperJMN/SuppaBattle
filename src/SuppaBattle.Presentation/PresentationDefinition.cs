@@ -672,6 +672,30 @@ public sealed record BeamStep(
     int DurationMs,
     string Layer) : AnimationStep;
 
+public sealed record ShaderEffectStep(
+    string ShaderAssetId,
+    ActorAnchor Origin,
+    ActorAnchor Destination,
+    int DurationMs,
+    AnimationEasing Easing,
+    string Layer,
+    IReadOnlyDictionary<string, ShaderUniformValue> Uniforms) : AnimationStep
+{
+    public override IEnumerable<string> ReferencedAssetIds()
+    {
+        yield return ShaderAssetId;
+    }
+}
+
+public abstract record ShaderUniformValue
+{
+    public sealed record Number(decimal Value) : ShaderUniformValue;
+
+    public sealed record Color(string Value) : ShaderUniformValue;
+
+    public sealed record Vector(IReadOnlyList<decimal> Values) : ShaderUniformValue;
+}
+
 public sealed record ScreenTintStep(
     ActorAnchor Target,
     string Color,
