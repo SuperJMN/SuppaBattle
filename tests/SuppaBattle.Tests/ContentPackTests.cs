@@ -377,6 +377,8 @@ public sealed class ContentPackTests
                       "kind": "scaleActor",
                       "actor": "target",
                       "scale": 0.6,
+                      "scaleX": 0.35,
+                      "scaleY": 1.8,
                       "durationMs": 220,
                       "easing": "cubicEaseIn"
                     },
@@ -415,6 +417,8 @@ public sealed class ContentPackTests
         var scale = Assert.IsType<ScaleActorStep>(sequence.Steps[2]);
         Assert.Equal(ActorAnchor.Target, scale.Actor);
         Assert.Equal(0.6m, scale.Scale);
+        Assert.Equal(0.35m, scale.ScaleX);
+        Assert.Equal(1.8m, scale.ScaleY);
         Assert.Equal(220, scale.DurationMs);
         Assert.Equal(AnimationEasing.CubicEaseIn, scale.Easing);
 

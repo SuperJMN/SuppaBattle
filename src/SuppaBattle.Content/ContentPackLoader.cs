@@ -462,7 +462,9 @@ public static class ContentPackLoader
                 ParseEnum<ActorAnchor>(RequiredString(element, "actor")),
                 OptionalDecimalAtLeast(element, "scale", 1m, 0m),
                 OptionalIntAtLeast(element, "durationMs", 0, 0),
-                ParseEnum<AnimationEasing>(OptionalString(element, "easing") ?? "linear")),
+                ParseEnum<AnimationEasing>(OptionalString(element, "easing") ?? "linear"),
+                OptionalNullableDecimalAtLeast(element, "scaleX", 0m),
+                OptionalNullableDecimalAtLeast(element, "scaleY", 0m)),
             "rotateactor" => new RotateActorStep(
                 ParseEnum<ActorAnchor>(RequiredString(element, "actor")),
                 OptionalDecimal(element, "degrees", 0m),
@@ -851,6 +853,22 @@ public static class ContentPackLoader
         }
 
         return value;
+    }
+
+    private static decimal? OptionalNullableDecimalAtLeast(JsonElement element, string property, decimal minimum)
+    {
+        if (!element.TryGetProperty(property, out var value) || value.ValueKind != JsonValueKind.Number)
+        {
+            return null;
+        }
+
+        var decimalValue = value.GetDecimal();
+        if (decimalValue < minimum)
+        {
+            throw new ContentValidationException($"Property '{property}' must be at least {minimum}.");
+        }
+
+        return decimalValue;
     }
 
     private static T ParseEnum<T>(string value) where T : struct, Enum

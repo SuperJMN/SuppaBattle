@@ -237,9 +237,10 @@ Implemented:
 - `SuppaBattle.Arena` mounts projected persistent visual attachments into the
   renderer-owned layer stack during playback, updates them as token state
   changes, and keeps actor-bound attachments positioned with actor motion.
-- Lifecycle transform primitives now cover actor fade, scale, blink, visual
-  reset, and prepare-entry pose. The public sample pack includes generic
-  `faint`, `switch-out`, and `switch-in` animations using those primitives.
+- Lifecycle transform primitives now cover actor fade, uniform or axis-specific
+  scale (`scaleX`/`scaleY`), blink, visual reset, and prepare-entry pose. The
+  public sample pack includes generic `faint`, `switch-out`, and `switch-in`
+  animations using those primitives.
 - `SuppaBattle.Arena` uses pack-authored or generic lifecycle cues for KO,
   switch-out, and switch-in presentation frames.
 - Packs can also author generic `fail` and `ko` choreography, with

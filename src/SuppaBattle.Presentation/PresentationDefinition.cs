@@ -243,7 +243,9 @@ public sealed record ScaleActorStep(
     ActorAnchor Actor,
     decimal Scale,
     int DurationMs,
-    AnimationEasing Easing) : AnimationStep;
+    AnimationEasing Easing,
+    decimal? ScaleX = null,
+    decimal? ScaleY = null) : AnimationStep;
 
 public sealed record RotateActorStep(
     ActorAnchor Actor,
