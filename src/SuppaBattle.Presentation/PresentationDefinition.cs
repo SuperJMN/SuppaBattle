@@ -7,8 +7,14 @@ public sealed record PresentationDefinition(
     IReadOnlyList<AssetDefinition> Assets,
     IReadOnlyList<VisualAttachmentDefinition> VisualAttachments,
     string? BattleThemeAssetId = null,
-    string? BattleBackgroundAssetId = null)
+    string? BattleBackgroundAssetId = null,
+    IReadOnlyList<AffinityStyleDefinition>? AffinityStyles = null,
+    TechniqueResourceStyleDefinition? TechniqueResourceStyle = null)
 {
+    public IReadOnlyList<AffinityStyleDefinition> AffinityStyles { get; init; } = AffinityStyles?.ToArray() ?? [];
+
+    public TechniqueResourceStyleDefinition? TechniqueResourceStyle { get; init; } = TechniqueResourceStyle;
+
     public AnimationDefinition GetAnimation(string id)
     {
         return Animations.FirstOrDefault(x => string.Equals(x.Id, id, StringComparison.OrdinalIgnoreCase))
@@ -52,6 +58,63 @@ public sealed record PresentationDefinition(
 public sealed record AnimationDefinition(string Id, AnimationStep Root);
 
 public sealed record AssetDefinition(string Id, string Path, string Kind);
+
+public sealed record AffinityStyleDefinition(
+    string AffinityId,
+    string AccentColor,
+    string? ForegroundColor = null);
+
+public sealed record TechniqueResourceStyleDefinition(
+    IReadOnlyDictionary<string, string>? ShortNames = null,
+    IReadOnlyDictionary<string, string>? DisplayNames = null)
+{
+    public IReadOnlyDictionary<string, string> ShortNames { get; init; } =
+        ToLocalizedMap(ShortNames);
+
+    public IReadOnlyDictionary<string, string> DisplayNames { get; init; } =
+        ToLocalizedMap(DisplayNames);
+
+    public string GetShortName(string? locale)
+    {
+        return Resolve(ShortNames, locale, "Uses");
+    }
+
+    public string GetDisplayName(string? locale)
+    {
+        return Resolve(DisplayNames, locale, GetShortName(locale));
+    }
+
+    private static IReadOnlyDictionary<string, string> ToLocalizedMap(IReadOnlyDictionary<string, string>? values)
+    {
+        return values is null
+            ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, string>(values, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static string Resolve(IReadOnlyDictionary<string, string> values, string? locale, string fallback)
+    {
+        if (!string.IsNullOrWhiteSpace(locale))
+        {
+            if (values.TryGetValue(locale, out var exact) && !string.IsNullOrWhiteSpace(exact))
+            {
+                return exact;
+            }
+
+            var neutral = locale.Split('-', '_')[0];
+            if (values.TryGetValue(neutral, out var neutralValue) && !string.IsNullOrWhiteSpace(neutralValue))
+            {
+                return neutralValue;
+            }
+        }
+
+        if (values.TryGetValue("en", out var english) && !string.IsNullOrWhiteSpace(english))
+        {
+            return english;
+        }
+
+        return values.Values.FirstOrDefault(x => !string.IsNullOrWhiteSpace(x)) ?? fallback;
+    }
+}
 
 public sealed record VisualAttachmentDefinition(
     string Id,

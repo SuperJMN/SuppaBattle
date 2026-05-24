@@ -103,6 +103,13 @@ public sealed class ContentPackTests
           "presentation": {
             "battleThemeAssetId": "main-battle-theme",
             "battleBackgroundAssetId": "battle-field",
+            "techniqueResourceStyle": {
+              "shortNames": { "en": "EP", "es": "PE" },
+              "displayNames": { "en": "Energy Points", "es": "Puntos de energia" }
+            },
+            "affinityStyles": [
+              { "affinityId": "spark", "accentColor": "#F2C94C", "foregroundColor": "#141414" }
+            ],
             "animations": [
               {
                 "id": "spark-bolt",
@@ -158,6 +165,12 @@ public sealed class ContentPackTests
         Assert.Equal(20, first.Ruleset.CreateCombatant("derived-demo-2", "left", "demo-critter", "fast-caster").Stats["tempo"]);
         Assert.Equal("main-battle-theme", first.Presentation.BattleThemeAssetId);
         Assert.Equal("battle-field", first.Presentation.BattleBackgroundAssetId);
+        Assert.Equal("EP", first.Presentation.TechniqueResourceStyle!.GetShortName("en"));
+        Assert.Equal("Puntos de energia", first.Presentation.TechniqueResourceStyle.GetDisplayName("es"));
+        var style = Assert.Single(first.Presentation.AffinityStyles);
+        Assert.Equal("spark", style.AffinityId);
+        Assert.Equal("#F2C94C", style.AccentColor);
+        Assert.Equal("#141414", style.ForegroundColor);
         Assert.IsType<SequenceStep>(first.Presentation.GetAnimation("spark-bolt").Root);
     }
 
@@ -198,6 +211,96 @@ public sealed class ContentPackTests
         var calm = composed.Ruleset.GetTechnique("calm");
         Assert.Equal(["setup"], calm.AiHints.Roles);
         Assert.Equal(30m, calm.AiHints.Weights["base"]);
+    }
+
+    [Fact]
+    public void ContentPackComposer_PreservesLatestAffinityStyleFromPresentationPacks()
+    {
+        var basePack = ContentPackLoader.LoadJson("""
+        {
+          "id": "base",
+          "ruleset": {
+            "affinities": [
+              { "id": "spark" }
+            ]
+          },
+          "presentation": {
+            "affinityStyles": [
+              { "affinityId": "spark", "accentColor": "#111111", "foregroundColor": "#EEEEEE" }
+            ]
+          }
+        }
+        """);
+        var overlayPack = ContentPackLoader.LoadJson("""
+        {
+          "id": "overlay",
+          "presentation": {
+            "affinityStyles": [
+              { "affinityId": "spark", "accentColor": "#F2C94C", "foregroundColor": "#141414" }
+            ]
+          }
+        }
+        """);
+
+        var composed = ContentPackComposer.Compose("composed", basePack, overlayPack);
+
+        var style = Assert.Single(composed.Presentation.AffinityStyles);
+        Assert.Equal("spark", style.AffinityId);
+        Assert.Equal("#F2C94C", style.AccentColor);
+        Assert.Equal("#141414", style.ForegroundColor);
+    }
+
+    [Fact]
+    public void ContentPackComposer_PreservesLatestTechniqueResourceStyleFromPresentationPacks()
+    {
+        var basePack = ContentPackLoader.LoadJson("""
+        {
+          "id": "base",
+          "presentation": {
+            "techniqueResourceStyle": {
+              "shortNames": { "en": "Uses" },
+              "displayNames": { "en": "Technique uses" }
+            }
+          }
+        }
+        """);
+        var overlayPack = ContentPackLoader.LoadJson("""
+        {
+          "id": "overlay",
+          "presentation": {
+            "techniqueResourceStyle": {
+              "shortNames": { "en": "CHG", "es": "CRG" },
+              "displayNames": { "en": "Charges", "es": "Cargas" }
+            }
+          }
+        }
+        """);
+
+        var composed = ContentPackComposer.Compose("composed", basePack, overlayPack);
+
+        Assert.NotNull(composed.Presentation.TechniqueResourceStyle);
+        Assert.Equal("CHG", composed.Presentation.TechniqueResourceStyle!.GetShortName("en"));
+        Assert.Equal("Cargas", composed.Presentation.TechniqueResourceStyle.GetDisplayName("es"));
+    }
+
+    [Fact]
+    public void StrictValidation_RejectsAffinityStylesForMissingAffinities()
+    {
+        var pack = ContentPackLoader.LoadJson("""
+        {
+          "id": "bad-style",
+          "presentation": {
+            "affinityStyles": [
+              { "affinityId": "spark", "accentColor": "#F2C94C" }
+            ]
+          }
+        }
+        """);
+
+        var result = ContentPackValidator.ValidateStrict(pack);
+
+        var issue = Assert.Single(result.Issues, x => x.Code == "missing-affinity");
+        Assert.Equal("presentation.affinityStyles.spark.affinityId", issue.Path);
     }
 
     [Fact]

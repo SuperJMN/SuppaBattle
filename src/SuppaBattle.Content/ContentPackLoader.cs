@@ -409,12 +409,31 @@ public static class ContentPackLoader
                 .ToArray(),
             OptionalArray(element, "visualAttachments").Select(LoadVisualAttachment).ToArray(),
             OptionalString(element, "battleThemeAssetId"),
-            OptionalString(element, "battleBackgroundAssetId"));
+            OptionalString(element, "battleBackgroundAssetId"),
+            OptionalArray(element, "affinityStyles").Select(LoadAffinityStyle).ToArray(),
+            LoadTechniqueResourceStyle(OptionalObject(element, "techniqueResourceStyle")));
     }
 
     private static AnimationDefinition LoadAnimation(JsonElement element)
     {
         return new AnimationDefinition(RequiredString(element, "id"), LoadStep(element.GetProperty("root")));
+    }
+
+    private static TechniqueResourceStyleDefinition? LoadTechniqueResourceStyle(JsonElement? element)
+    {
+        return element is null
+            ? null
+            : new TechniqueResourceStyleDefinition(
+                ReadStringMap(element.Value, "shortNames"),
+                ReadStringMap(element.Value, "displayNames"));
+    }
+
+    private static AffinityStyleDefinition LoadAffinityStyle(JsonElement element)
+    {
+        return new AffinityStyleDefinition(
+            RequiredString(element, "affinityId"),
+            RequiredString(element, "accentColor"),
+            OptionalString(element, "foregroundColor"));
     }
 
     private static VisualAttachmentDefinition LoadVisualAttachment(JsonElement element)

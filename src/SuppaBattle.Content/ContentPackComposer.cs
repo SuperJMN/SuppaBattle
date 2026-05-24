@@ -109,6 +109,8 @@ public static class ContentPackComposer
         var animations = new Dictionary<string, AnimationDefinition>(StringComparer.OrdinalIgnoreCase);
         var assets = new Dictionary<string, AssetDefinition>(StringComparer.OrdinalIgnoreCase);
         var visualAttachments = new Dictionary<string, VisualAttachmentDefinition>(StringComparer.OrdinalIgnoreCase);
+        var affinityStyles = new Dictionary<string, AffinityStyleDefinition>(StringComparer.OrdinalIgnoreCase);
+        TechniqueResourceStyleDefinition? techniqueResourceStyle = null;
         string? battleThemeAssetId = null;
         string? battleBackgroundAssetId = null;
 
@@ -129,6 +131,16 @@ public static class ContentPackComposer
                 visualAttachments[attachment.Id] = attachment;
             }
 
+            foreach (var style in presentation.AffinityStyles)
+            {
+                affinityStyles[style.AffinityId] = style;
+            }
+
+            if (presentation.TechniqueResourceStyle is not null)
+            {
+                techniqueResourceStyle = presentation.TechniqueResourceStyle;
+            }
+
             if (!string.IsNullOrWhiteSpace(presentation.BattleThemeAssetId))
             {
                 battleThemeAssetId = presentation.BattleThemeAssetId;
@@ -145,7 +157,9 @@ public static class ContentPackComposer
             assets.Values.ToArray(),
             visualAttachments.Values.ToArray(),
             battleThemeAssetId,
-            battleBackgroundAssetId);
+            battleBackgroundAssetId,
+            affinityStyles.Values.ToArray(),
+            techniqueResourceStyle);
     }
 
     private static string ComputeHash(string id, IReadOnlyCollection<ContentPackDefinition> packs)

@@ -89,6 +89,8 @@ Implemented:
 - Added per-technique affinity overrides.
 - Added `baseResource` loading and runtime `resourceCost` consumption for active
   techniques, including action failure when tracked resources are empty.
+- Added presentation-authored technique resource labels so hosts can surface
+  remaining uses without baking source-specific terminology into the engine.
 - Added per-technique accuracy bypass flags and no-effect messaging for
   zero-affinity damage.
 - Added bounded stat stages with `modifyStatStage` atoms; stages affect damage
@@ -272,6 +274,9 @@ Implemented:
   effects. Fallback branches are validated like primary branches, and
   `SuppaBattle.Arena` executes the supported branch or degrades with a
   deduplicated warning.
+- Presentation packs can declare affinity-level visual styles with accent and
+  foreground colors, and `SuppaBattle.Arena` uses them to tint technique action
+  buttons without encoding source-specific type names in the host.
 
 Remaining:
 

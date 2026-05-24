@@ -68,7 +68,7 @@ public static class ContentPackValidator
         ValidateTraits(ruleset, traitSlotIds, tokenIds, techniqueIds, issues);
         ValidateTechniques(ruleset, affinityIds, traitSlotIds, tokenIds, techniqueIds, issues);
         ValidateCombatants(ruleset, affinityIds, traitSlotIds, traitIds, traitsById, techniqueIds, statProfileIds, assetIds, issues);
-        ValidatePresentation(pack.Presentation, assetIds, tokenIds, issues);
+        ValidatePresentation(pack.Presentation, assetIds, tokenIds, affinityIds, issues);
 
         return new ContentPackValidationResult(issues);
     }
@@ -495,6 +495,7 @@ public static class ContentPackValidator
         PresentationDefinition presentation,
         ISet<string> assetIds,
         ISet<string> tokenIds,
+        ISet<string> affinityIds,
         ICollection<ContentPackValidationIssue> issues)
     {
         foreach (var animation in presentation.Animations)
@@ -544,6 +545,30 @@ public static class ContentPackValidator
                 issues);
         }
 
+        foreach (var style in presentation.AffinityStyles)
+        {
+            RequireKnown(
+                affinityIds,
+                style.AffinityId,
+                "missing-affinity",
+                $"presentation.affinityStyles.{style.AffinityId}.affinityId",
+                $"Affinity style references missing affinity '{style.AffinityId}'.",
+                issues);
+
+            ValidateColor(
+                style.AccentColor,
+                $"presentation.affinityStyles.{style.AffinityId}.accentColor",
+                issues);
+
+            if (!string.IsNullOrWhiteSpace(style.ForegroundColor))
+            {
+                ValidateColor(
+                    style.ForegroundColor,
+                    $"presentation.affinityStyles.{style.AffinityId}.foregroundColor",
+                    issues);
+            }
+        }
+
         if (!string.IsNullOrWhiteSpace(presentation.BattleThemeAssetId))
         {
             RequireKnown(
@@ -565,6 +590,33 @@ public static class ContentPackValidator
                 $"Battle background references missing asset '{presentation.BattleBackgroundAssetId}'.",
                 issues);
         }
+    }
+
+    private static void ValidateColor(
+        string color,
+        string path,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        if (IsHexColor(color))
+        {
+            return;
+        }
+
+        AddError(
+            "invalid-color",
+            path,
+            $"Color '{color}' must be a hex value in #RRGGBB or #AARRGGBB format.",
+            issues);
+    }
+
+    private static bool IsHexColor(string color)
+    {
+        if (color.Length is not 7 and not 9 || color[0] != '#')
+        {
+            return false;
+        }
+
+        return color.Skip(1).All(Uri.IsHexDigit);
     }
 
     private static void ValidateTechniqueList(
