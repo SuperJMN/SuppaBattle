@@ -9,11 +9,14 @@ public sealed record PresentationDefinition(
     string? BattleThemeAssetId = null,
     string? BattleBackgroundAssetId = null,
     IReadOnlyList<AffinityStyleDefinition>? AffinityStyles = null,
-    TechniqueResourceStyleDefinition? TechniqueResourceStyle = null)
+    TechniqueResourceStyleDefinition? TechniqueResourceStyle = null,
+    BattleTextDefinition? BattleText = null)
 {
     public IReadOnlyList<AffinityStyleDefinition> AffinityStyles { get; init; } = AffinityStyles?.ToArray() ?? [];
 
     public TechniqueResourceStyleDefinition? TechniqueResourceStyle { get; init; } = TechniqueResourceStyle;
+
+    public BattleTextDefinition? BattleText { get; init; } = BattleText;
 
     public AnimationDefinition GetAnimation(string id)
     {
@@ -63,6 +66,70 @@ public sealed record AffinityStyleDefinition(
     string AffinityId,
     string AccentColor,
     string? ForegroundColor = null);
+
+public sealed record BattleTextDefinition(
+    IReadOnlyDictionary<string, BattleTokenTextDefinition>? Tokens = null,
+    IReadOnlyDictionary<string, BattleTraitTextDefinition>? Traits = null,
+    IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? Failures = null)
+{
+    public IReadOnlyDictionary<string, BattleTokenTextDefinition> Tokens { get; init; } =
+        ToMap(Tokens);
+
+    public IReadOnlyDictionary<string, BattleTraitTextDefinition> Traits { get; init; } =
+        ToMap(Traits);
+
+    public IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Failures { get; init; } =
+        ToNestedMap(Failures);
+
+    private static IReadOnlyDictionary<string, T> ToMap<T>(IReadOnlyDictionary<string, T>? values)
+    {
+        return values is null
+            ? new Dictionary<string, T>(StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, T>(values, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> ToNestedMap(
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? values)
+    {
+        return values is null
+            ? new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.OrdinalIgnoreCase)
+            : values.ToDictionary(
+                x => x.Key,
+                x => (IReadOnlyDictionary<string, string>)new Dictionary<string, string>(x.Value, StringComparer.OrdinalIgnoreCase),
+                StringComparer.OrdinalIgnoreCase);
+    }
+}
+
+public sealed record BattleTokenTextDefinition(
+    IReadOnlyDictionary<string, string>? Applied = null,
+    IReadOnlyDictionary<string, string>? Cleared = null,
+    IReadOnlyDictionary<string, string>? Blocked = null)
+{
+    public IReadOnlyDictionary<string, string> Applied { get; init; } = ToLocalizedMap(Applied);
+
+    public IReadOnlyDictionary<string, string> Cleared { get; init; } = ToLocalizedMap(Cleared);
+
+    public IReadOnlyDictionary<string, string> Blocked { get; init; } = ToLocalizedMap(Blocked);
+
+    private static IReadOnlyDictionary<string, string> ToLocalizedMap(IReadOnlyDictionary<string, string>? values)
+    {
+        return values is null
+            ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, string>(values, StringComparer.OrdinalIgnoreCase);
+    }
+}
+
+public sealed record BattleTraitTextDefinition(IReadOnlyDictionary<string, string>? Activated = null)
+{
+    public IReadOnlyDictionary<string, string> Activated { get; init; } = ToLocalizedMap(Activated);
+
+    private static IReadOnlyDictionary<string, string> ToLocalizedMap(IReadOnlyDictionary<string, string>? values)
+    {
+        return values is null
+            ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, string>(values, StringComparer.OrdinalIgnoreCase);
+    }
+}
 
 public sealed record TechniqueResourceStyleDefinition(
     IReadOnlyDictionary<string, string>? ShortNames = null,

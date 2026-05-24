@@ -35,6 +35,16 @@ public static class ContentPackValidator
         "maxStacks",
     };
 
+    private static readonly HashSet<string> KnownBattleTextPlaceholders = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "subject",
+        "target",
+        "technique",
+        "token",
+        "trait",
+        "value",
+    };
+
     public static ContentPackValidationResult ValidateAuthoring(ContentPackDefinition pack)
     {
         var strict = ValidateStrict(pack);
@@ -68,7 +78,7 @@ public static class ContentPackValidator
         ValidateTraits(ruleset, traitSlotIds, tokenIds, techniqueIds, issues);
         ValidateTechniques(ruleset, affinityIds, traitSlotIds, tokenIds, techniqueIds, issues);
         ValidateCombatants(ruleset, affinityIds, traitSlotIds, traitIds, traitsById, techniqueIds, statProfileIds, assetIds, issues);
-        ValidatePresentation(pack.Presentation, assetIds, tokenIds, affinityIds, issues);
+        ValidatePresentation(pack.Presentation, assetIds, tokenIds, traitIds, affinityIds, issues);
 
         return new ContentPackValidationResult(issues);
     }
@@ -495,6 +505,7 @@ public static class ContentPackValidator
         PresentationDefinition presentation,
         ISet<string> assetIds,
         ISet<string> tokenIds,
+        ISet<string> traitIds,
         ISet<string> affinityIds,
         ICollection<ContentPackValidationIssue> issues)
     {
@@ -589,6 +600,94 @@ public static class ContentPackValidator
                 "presentation.battleBackgroundAssetId",
                 $"Battle background references missing asset '{presentation.BattleBackgroundAssetId}'.",
                 issues);
+        }
+
+        ValidateBattleText(presentation.BattleText, tokenIds, traitIds, issues);
+    }
+
+    private static void ValidateBattleText(
+        BattleTextDefinition? battleText,
+        ISet<string> tokenIds,
+        ISet<string> traitIds,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        if (battleText is null)
+        {
+            return;
+        }
+
+        foreach (var (tokenId, text) in battleText.Tokens)
+        {
+            RequireKnown(
+                tokenIds,
+                tokenId,
+                "missing-token",
+                $"presentation.battleText.tokens.{tokenId}",
+                $"Battle text references missing token '{tokenId}'.",
+                issues);
+            ValidateLocalizedBattleText(text.Applied, $"presentation.battleText.tokens.{tokenId}.applied", issues);
+            ValidateLocalizedBattleText(text.Cleared, $"presentation.battleText.tokens.{tokenId}.cleared", issues);
+            ValidateLocalizedBattleText(text.Blocked, $"presentation.battleText.tokens.{tokenId}.blocked", issues);
+        }
+
+        foreach (var (traitId, text) in battleText.Traits)
+        {
+            RequireKnown(
+                traitIds,
+                traitId,
+                "missing-trait",
+                $"presentation.battleText.traits.{traitId}",
+                $"Battle text references missing trait '{traitId}'.",
+                issues);
+            ValidateLocalizedBattleText(text.Activated, $"presentation.battleText.traits.{traitId}.activated", issues);
+        }
+
+        foreach (var (detailId, localizedText) in battleText.Failures)
+        {
+            ValidateLocalizedBattleText(localizedText, $"presentation.battleText.failures.{detailId}", issues);
+        }
+    }
+
+    private static void ValidateLocalizedBattleText(
+        IReadOnlyDictionary<string, string> localizedText,
+        string path,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        foreach (var (locale, text) in localizedText)
+        {
+            foreach (var placeholder in ExtractPlaceholders(text))
+            {
+                if (!KnownBattleTextPlaceholders.Contains(placeholder))
+                {
+                    AddError(
+                        "unknown-placeholder",
+                        $"{path}.{locale}",
+                        $"Battle text placeholder '{placeholder}' is not supported.",
+                        issues);
+                }
+            }
+        }
+    }
+
+    private static IEnumerable<string> ExtractPlaceholders(string text)
+    {
+        var index = 0;
+        while (index < text.Length)
+        {
+            var open = text.IndexOf('{', index);
+            if (open < 0)
+            {
+                yield break;
+            }
+
+            var close = text.IndexOf('}', open + 1);
+            if (close < 0)
+            {
+                yield break;
+            }
+
+            yield return text.Substring(open + 1, close - open - 1);
+            index = close + 1;
         }
     }
 

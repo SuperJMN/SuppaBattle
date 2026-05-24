@@ -411,7 +411,8 @@ public static class ContentPackLoader
             OptionalString(element, "battleThemeAssetId"),
             OptionalString(element, "battleBackgroundAssetId"),
             OptionalArray(element, "affinityStyles").Select(LoadAffinityStyle).ToArray(),
-            LoadTechniqueResourceStyle(OptionalObject(element, "techniqueResourceStyle")));
+            LoadTechniqueResourceStyle(OptionalObject(element, "techniqueResourceStyle")),
+            LoadBattleText(OptionalObject(element, "battleText")));
     }
 
     private static AnimationDefinition LoadAnimation(JsonElement element)
@@ -426,6 +427,61 @@ public static class ContentPackLoader
             : new TechniqueResourceStyleDefinition(
                 ReadStringMap(element.Value, "shortNames"),
                 ReadStringMap(element.Value, "displayNames"));
+    }
+
+    private static BattleTextDefinition? LoadBattleText(JsonElement? element)
+    {
+        return element is null
+            ? null
+            : new BattleTextDefinition(
+                ReadBattleTokenTextMap(OptionalObject(element.Value, "tokens")),
+                ReadBattleTraitTextMap(OptionalObject(element.Value, "traits")),
+                ReadLocalizedTextMap(OptionalObject(element.Value, "failures")));
+    }
+
+    private static IReadOnlyDictionary<string, BattleTokenTextDefinition> ReadBattleTokenTextMap(JsonElement? element)
+    {
+        if (element is null)
+        {
+            return new Dictionary<string, BattleTokenTextDefinition>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        return element.Value.EnumerateObject()
+            .ToDictionary(
+                x => x.Name,
+                x => new BattleTokenTextDefinition(
+                    ReadStringMap(x.Value, "applied"),
+                    ReadStringMap(x.Value, "cleared"),
+                    ReadStringMap(x.Value, "blocked")),
+                StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static IReadOnlyDictionary<string, BattleTraitTextDefinition> ReadBattleTraitTextMap(JsonElement? element)
+    {
+        if (element is null)
+        {
+            return new Dictionary<string, BattleTraitTextDefinition>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        return element.Value.EnumerateObject()
+            .ToDictionary(
+                x => x.Name,
+                x => new BattleTraitTextDefinition(ReadStringMap(x.Value, "activated")),
+                StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> ReadLocalizedTextMap(JsonElement? element)
+    {
+        if (element is null)
+        {
+            return new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        return element.Value.EnumerateObject()
+            .ToDictionary(
+                x => x.Name,
+                x => (IReadOnlyDictionary<string, string>)ReadStringMap(x.Value),
+                StringComparer.OrdinalIgnoreCase);
     }
 
     private static AffinityStyleDefinition LoadAffinityStyle(JsonElement element)

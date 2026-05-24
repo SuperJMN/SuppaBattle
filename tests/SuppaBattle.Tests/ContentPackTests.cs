@@ -175,6 +175,88 @@ public sealed class ContentPackTests
     }
 
     [Fact]
+    public void JsonPackLoader_LoadsBattleTextPresentation()
+    {
+        const string json = """
+        {
+          "id": "battle-text-pack",
+          "ruleset": {
+            "id": "battle-text-pack",
+            "tokens": [
+              { "id": "stunned", "scope": "combatant" }
+            ],
+            "traitSlots": [
+              { "id": "passive" }
+            ],
+            "traits": [
+              { "id": "steady", "slotId": "passive" }
+            ]
+          },
+          "presentation": {
+            "battleText": {
+              "tokens": {
+                "stunned": {
+                  "applied": { "en": "{subject} is stunned.", "es": "{subject} queda aturdido." },
+                  "blocked": { "en": "{subject} cannot move.", "es": "{subject} no puede moverse." }
+                }
+              },
+              "traits": {
+                "steady": {
+                  "activated": { "en": "{trait} steadied {subject}.", "es": "{trait} mantuvo firme a {subject}." }
+                }
+              },
+              "failures": {
+                "guard.block": {
+                  "en": "{target} blocked the action.",
+                  "es": "{target} bloqueó la acción."
+                }
+              }
+            }
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+
+        var battleText = Assert.IsType<BattleTextDefinition>(pack.Presentation.BattleText);
+        Assert.Equal("{subject} is stunned.", battleText.Tokens["stunned"].Applied["en"]);
+        Assert.Equal("{subject} no puede moverse.", battleText.Tokens["stunned"].Blocked["es"]);
+        Assert.Equal("{trait} steadied {subject}.", battleText.Traits["steady"].Activated["en"]);
+        Assert.Equal("{target} bloqueó la acción.", battleText.Failures["guard.block"]["es"]);
+    }
+
+    [Fact]
+    public void StrictValidation_ReportsBattleTextReferenceAndPlaceholderIssues()
+    {
+        const string json = """
+        {
+          "id": "bad-battle-text-pack",
+          "presentation": {
+            "battleText": {
+              "tokens": {
+                "missing-token": {
+                  "applied": { "en": "{subject} has {unknown}." }
+                }
+              },
+              "traits": {
+                "missing-trait": {
+                  "activated": { "en": "{trait} activates." }
+                }
+              }
+            }
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+        var result = ContentPackValidator.ValidateStrict(pack);
+
+        Assert.Contains(result.Issues, HasIssue("missing-token", "presentation.battleText.tokens.missing-token"));
+        Assert.Contains(result.Issues, HasIssue("missing-trait", "presentation.battleText.traits.missing-trait"));
+        Assert.Contains(result.Issues, HasIssue("unknown-placeholder", "presentation.battleText.tokens.missing-token.applied.en"));
+    }
+
+    [Fact]
     public void ContentPackComposer_PreservesTechniqueAiHintsFromLaterPacks()
     {
         var basePack = ContentPackLoader.LoadJson("""

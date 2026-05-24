@@ -113,6 +113,7 @@ public static class ContentPackComposer
         TechniqueResourceStyleDefinition? techniqueResourceStyle = null;
         string? battleThemeAssetId = null;
         string? battleBackgroundAssetId = null;
+        BattleTextDefinition? battleText = null;
 
         foreach (var presentation in presentations)
         {
@@ -150,6 +151,8 @@ public static class ContentPackComposer
             {
                 battleBackgroundAssetId = presentation.BattleBackgroundAssetId;
             }
+
+            battleText = MergeBattleText(battleText, presentation.BattleText);
         }
 
         return new PresentationDefinition(
@@ -159,7 +162,81 @@ public static class ContentPackComposer
             battleThemeAssetId,
             battleBackgroundAssetId,
             affinityStyles.Values.ToArray(),
-            techniqueResourceStyle);
+            techniqueResourceStyle,
+            battleText);
+    }
+
+    private static BattleTextDefinition? MergeBattleText(BattleTextDefinition? current, BattleTextDefinition? overlay)
+    {
+        if (overlay is null)
+        {
+            return current;
+        }
+
+        if (current is null)
+        {
+            return overlay;
+        }
+
+        return new BattleTextDefinition(
+            MergeTextMap(current.Tokens, overlay.Tokens, MergeTokenText),
+            MergeTextMap(current.Traits, overlay.Traits, MergeTraitText),
+            MergeLocalizedMaps(current.Failures, overlay.Failures));
+    }
+
+    private static IReadOnlyDictionary<string, T> MergeTextMap<T>(
+        IReadOnlyDictionary<string, T> current,
+        IReadOnlyDictionary<string, T> overlay,
+        Func<T, T, T> merge)
+    {
+        var result = new Dictionary<string, T>(current, StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in overlay)
+        {
+            result[key] = result.TryGetValue(key, out var existing) ? merge(existing, value) : value;
+        }
+
+        return result;
+    }
+
+    private static BattleTokenTextDefinition MergeTokenText(BattleTokenTextDefinition current, BattleTokenTextDefinition overlay)
+    {
+        return new BattleTokenTextDefinition(
+            MergeLocalizedMap(current.Applied, overlay.Applied),
+            MergeLocalizedMap(current.Cleared, overlay.Cleared),
+            MergeLocalizedMap(current.Blocked, overlay.Blocked));
+    }
+
+    private static BattleTraitTextDefinition MergeTraitText(BattleTraitTextDefinition current, BattleTraitTextDefinition overlay)
+    {
+        return new BattleTraitTextDefinition(MergeLocalizedMap(current.Activated, overlay.Activated));
+    }
+
+    private static IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> MergeLocalizedMaps(
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> current,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> overlay)
+    {
+        var result = new Dictionary<string, IReadOnlyDictionary<string, string>>(current, StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in overlay)
+        {
+            result[key] = result.TryGetValue(key, out var existing)
+                ? MergeLocalizedMap(existing, value)
+                : value;
+        }
+
+        return result;
+    }
+
+    private static IReadOnlyDictionary<string, string> MergeLocalizedMap(
+        IReadOnlyDictionary<string, string> current,
+        IReadOnlyDictionary<string, string> overlay)
+    {
+        var result = new Dictionary<string, string>(current, StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in overlay)
+        {
+            result[key] = value;
+        }
+
+        return result;
     }
 
     private static string ComputeHash(string id, IReadOnlyCollection<ContentPackDefinition> packs)
