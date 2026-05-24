@@ -23,6 +23,8 @@ public sealed class PluggablePackTests
         Assert.Contains(pack.Ruleset.Techniques, t => t.Id == "solar-lance");
         Assert.Contains(pack.Ruleset.Techniques, t => t.Id == "relay-shift");
         Assert.Contains(pack.Presentation.Animations, a => a.Id == "solar-lance");
+        Assert.Contains("hazard", pack.Ruleset.GetTechnique("scatter-caltrops").AiHints.Roles);
+        Assert.Equal(12m, pack.Ruleset.GetTechnique("relay-shift").AiHints.Weights["ownHasReserves"]);
         Assert.Contains(
             pack.Presentation.GetAnimation("solar-lance").Root.BattleEventSyncs(),
             sync => sync.EventKind == BattleEventKind.DamageApplied &&

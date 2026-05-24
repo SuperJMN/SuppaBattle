@@ -168,6 +168,16 @@ Implemented:
 - Added ruleset-level resource exhaustion fallback: if the chosen active
   technique is empty and every active technique is empty, the engine can execute
   a configured fallback technique and emit a `ResourceFallbackUsed` event.
+- Added optional technique-level `aiHints` with generic roles and numeric weights
+  so host-owned AI can value setup, defense, hazards, control, recovery, risk,
+  weather, utility, stack value, and refresh value without loading pack-specific
+  strategy code.
+- Added authoring validation for AI hint coverage, unknown roles/weights,
+  redundant roles, and unannotated strategic candidates.
+- `SuppaBattle.Arena` now consumes those generic hints through a host-owned
+  Utility AI with `Casual`, `FairTense`, and `Expert` profiles, bounded
+  lookahead, battle memory, switch evaluation, and anti-redundancy for already
+  active hazards/setup-style state.
 - Added a public technique matrix at `docs/TECHNIQUE_MATRIX.md`.
 
 Remaining:
@@ -185,6 +195,9 @@ Remaining:
 - `Medium`: richer ability/item catalogs should be driven by generated/private
   pack data and should add native primitives only when data composition is not
   enough.
+- `Medium`: richer strategic annotations may expand beyond technique-level hints
+  only when a host AI needs more generic context; source-specific strategy
+  modules stay out of the public engine.
 - `Blocked`: any exact compatibility rule that requires source-specific data not
   present locally should be documented as a private pack gap, not invented in the
   engine.

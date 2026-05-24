@@ -40,6 +40,8 @@ public sealed class TechniqueDefinition
 
     public IReadOnlyCollection<string> Tags { get; init; } = [];
 
+    public AiHintDefinition AiHints { get; init; } = AiHintDefinition.None;
+
     public IReadOnlyList<EffectAtom> Effects { get; init; } = [];
 
     public bool DealsDamage => Power > 0 && !string.Equals(CategoryId, "utility", StringComparison.OrdinalIgnoreCase);
@@ -68,6 +70,37 @@ public sealed class TechniqueDefinition
         return Descriptions.TryGetValue("en", out var english) && !string.IsNullOrWhiteSpace(english)
             ? english
             : string.Empty;
+    }
+}
+
+public sealed class AiHintDefinition
+{
+    public static AiHintDefinition None { get; } = new();
+
+    public AiHintDefinition(
+        IReadOnlyCollection<string>? roles = null,
+        IReadOnlyDictionary<string, decimal>? weights = null)
+    {
+        Roles = (roles ?? [])
+            .Select(x => x.Trim())
+            .Where(x => x.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        Weights = new Dictionary<string, decimal>(weights ?? new Dictionary<string, decimal>(), StringComparer.OrdinalIgnoreCase);
+    }
+
+    public IReadOnlyCollection<string> Roles { get; }
+
+    public IReadOnlyDictionary<string, decimal> Weights { get; }
+
+    public bool HasRole(string role)
+    {
+        return Roles.Contains(role, StringComparer.OrdinalIgnoreCase);
+    }
+
+    public decimal GetWeight(string key)
+    {
+        return Weights.TryGetValue(key, out var value) ? value : 0m;
     }
 }
 

@@ -105,6 +105,10 @@
         "categoryId": "utility",
         "priority": 4,
         "targeting": "self",
+        "aiHints": {
+          "roles": [ "defense" ],
+          "weights": { "base": 8, "lowHealth": 14 }
+        },
         "effects": [
           {
             "phase": "afterAction",
@@ -142,6 +146,10 @@
         "power": 70,
         "priority": 1,
         "tags": [ "hostile" ],
+        "aiHints": {
+          "roles": [ "finisher" ],
+          "weights": { "opponentLowHealth": 10 }
+        },
         "effects": [
           {
             "phase": "beforeAction",
@@ -168,6 +176,10 @@
         "displayName": "Scatter Caltrops",
         "categoryId": "utility",
         "targeting": "opposingSide",
+        "aiHints": {
+          "roles": [ "hazard", "setup" ],
+          "weights": { "opening": 12, "opponentHasReserves": 18 }
+        },
         "effects": [
           {
             "phase": "afterAction",
@@ -184,6 +196,10 @@
         "categoryId": "ranged",
         "power": 80,
         "tags": [ "hostile" ],
+        "aiHints": {
+          "roles": [ "finisher" ],
+          "weights": { "base": 4 }
+        },
         "effects": [
           {
             "phase": "beforeAction",
@@ -214,6 +230,10 @@
         "displayName": "Relay Shift",
         "categoryId": "utility",
         "targeting": "self",
+        "aiHints": {
+          "roles": [ "pivot", "setup" ],
+          "weights": { "ownHasReserves": 12 }
+        },
         "effects": [
           { "phase": "afterAction", "kind": "switchActive" },
           {

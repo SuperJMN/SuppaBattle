@@ -185,8 +185,21 @@ public static class ContentPackLoader
                 ? ParseEnum<TargetPolicy>(targeting)
                 : TargetPolicy.Opponent,
             Tags = OptionalStringArray(element, "tags"),
+            AiHints = LoadAiHints(OptionalObject(element, "aiHints")),
             Effects = OptionalArray(element, "effects").Select(LoadEffect).ToArray(),
         };
+    }
+
+    private static AiHintDefinition LoadAiHints(JsonElement? element)
+    {
+        if (element is null)
+        {
+            return AiHintDefinition.None;
+        }
+
+        return new AiHintDefinition(
+            OptionalStringArray(element.Value, "roles"),
+            ReadDecimalMap(element.Value, "weights"));
     }
 
     private static CombatantArchetypeDefinition LoadCombatantArchetype(JsonElement element)

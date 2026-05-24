@@ -67,3 +67,36 @@ Consequences:
   preparation, post-battle result handling, and presentation metadata.
 - If a progression feature needs a new kernel primitive, the primitive must be
   described in battle-agnostic terms and justified by battle execution itself.
+
+## 2026-05-24: AI Strategy Hints Are Generic Pack Metadata
+
+Context:
+
+- Host games need competent opponents without requiring every pack to ship an
+  executable AI module.
+- Pure one-turn simulation can undervalue long-horizon moves such as setup,
+  protection, hazards, control, recovery, pivoting, and risk management.
+- Public engine and host vocabulary must stay source-agnostic.
+
+Decision:
+
+- Techniques may expose optional `aiHints` with generic `roles` and numeric
+  `weights`.
+- `aiHints` are plain content data. They do not execute code and do not register
+  pack-specific strategy modules.
+- Authoring validation may report unknown roles/weights, redundant roles,
+  candidate techniques, and coverage summaries as warnings or info; strict
+  runtime validation remains focused on executable rules and references.
+- Hosts may interpret generic roles such as `setup`, `control`, `hazard`,
+  `defense`, `recovery`, `pivot`, `finisher`, `risk`, `weather`, and
+  `utility`, plus small numeric weights for opening, health, reserve,
+  stack, and refresh value.
+
+Consequences:
+
+- Existing packs remain playable without hints because host AI can still rely on
+  simulation.
+- Richer packs can teach host AI strategic intent without leaking private or
+  source-specific vocabulary into Core.
+- If future AI needs combatant-level or token-level hints, add them as optional
+  generic metadata rather than host callbacks or scripts.

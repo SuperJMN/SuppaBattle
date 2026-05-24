@@ -5,14 +5,47 @@ namespace SuppaBattle.Content;
 
 public static class ContentPackValidator
 {
+    private static readonly HashSet<string> KnownAiHintRoles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "setup",
+        "control",
+        "hazard",
+        "defense",
+        "recovery",
+        "pivot",
+        "finisher",
+        "risk",
+        "weather",
+        "utility",
+    };
+
+    private static readonly HashSet<string> KnownAiHintWeights = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "base",
+        "opening",
+        "lowHealth",
+        "highHealth",
+        "opponentLowHealth",
+        "ownHasReserves",
+        "opponentHasReserves",
+        "damage",
+        "utility",
+        "refresh",
+        "stack",
+        "maxStacks",
+    };
+
     public static ContentPackValidationResult ValidateAuthoring(ContentPackDefinition pack)
     {
         var strict = ValidateStrict(pack);
-        return new ContentPackValidationResult(strict.Issues
+        var issues = strict.Issues
             .Select(issue => issue.Code.StartsWith("missing-", StringComparison.Ordinal)
                 ? issue with { Severity = ContentPackValidationSeverity.Warning }
                 : issue)
-            .ToArray());
+            .ToList();
+
+        ValidateAiHints(pack.Ruleset, issues);
+        return new ContentPackValidationResult(issues);
     }
 
     public static ContentPackValidationResult ValidateStrict(ContentPackDefinition pack)
@@ -168,6 +201,134 @@ public static class ContentPackValidator
                 techniqueIds,
                 issues);
         }
+    }
+
+    private static void ValidateAiHints(
+        RulesetDefinition ruleset,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        var techniques = ruleset.Techniques.ToArray();
+        if (techniques.Length == 0)
+        {
+            return;
+        }
+
+        var hinted = 0;
+        var candidates = 0;
+        foreach (var technique in techniques)
+        {
+            var hasHints = technique.AiHints.Roles.Count > 0 || technique.AiHints.Weights.Count > 0;
+            if (hasHints)
+            {
+                hinted++;
+                ValidateKnownAiHints(technique, issues);
+                ValidateRedundantAiHints(technique, issues);
+            }
+            else if (IsStrategicHintCandidate(technique))
+            {
+                candidates++;
+                AddWarning(
+                    "candidate-ai-hint",
+                    $"ruleset.techniques.{technique.Id}.aiHints",
+                    $"Technique '{technique.Id}' has strategic non-damage effects and may benefit from generic aiHints.",
+                    issues);
+            }
+        }
+
+        AddInfo(
+            "ai-hint-coverage",
+            "ruleset.techniques.aiHints",
+            $"AI hint coverage: {hinted}/{techniques.Length} techniques annotated; {candidates} unannotated strategic candidates.",
+            issues);
+    }
+
+    private static void ValidateKnownAiHints(
+        TechniqueDefinition technique,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        var roles = technique.AiHints.Roles.ToArray();
+        for (var index = 0; index < roles.Length; index++)
+        {
+            if (!KnownAiHintRoles.Contains(roles[index]))
+            {
+                AddWarning(
+                    "unknown-ai-hint-role",
+                    $"ruleset.techniques.{technique.Id}.aiHints.roles[{index}]",
+                    $"Technique '{technique.Id}' declares unknown AI hint role '{roles[index]}'.",
+                    issues);
+            }
+        }
+
+        foreach (var weight in technique.AiHints.Weights.Keys)
+        {
+            if (!KnownAiHintWeights.Contains(weight))
+            {
+                AddWarning(
+                    "unknown-ai-hint-weight",
+                    $"ruleset.techniques.{technique.Id}.aiHints.weights.{weight}",
+                    $"Technique '{technique.Id}' declares unknown AI hint weight '{weight}'.",
+                    issues);
+            }
+        }
+    }
+
+    private static void ValidateRedundantAiHints(
+        TechniqueDefinition technique,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        var roles = technique.AiHints.Roles.ToArray();
+        for (var index = 0; index < roles.Length; index++)
+        {
+            var role = roles[index];
+            if (string.Equals(role, "hazard", StringComparison.OrdinalIgnoreCase)
+                && !TechniqueAppliesTokenToSideOrField(technique))
+            {
+                AddWarning(
+                    "redundant-ai-hint-role",
+                    $"ruleset.techniques.{technique.Id}.aiHints.roles[{index}]",
+                    $"Technique '{technique.Id}' declares hazard intent but does not apply a side or field token.",
+                    issues);
+            }
+
+            if (string.Equals(role, "recovery", StringComparison.OrdinalIgnoreCase)
+                && !technique.Effects.Any(effect => effect.Kind is AtomKind.Heal or AtomKind.Drain))
+            {
+                AddWarning(
+                    "redundant-ai-hint-role",
+                    $"ruleset.techniques.{technique.Id}.aiHints.roles[{index}]",
+                    $"Technique '{technique.Id}' declares recovery intent but does not heal or drain.",
+                    issues);
+            }
+        }
+    }
+
+    private static bool IsStrategicHintCandidate(TechniqueDefinition technique)
+    {
+        if (technique.DealsDamage)
+        {
+            return false;
+        }
+
+        return technique.Effects.Any(effect => effect.Kind is
+            AtomKind.ApplyToken or
+            AtomKind.ClearToken or
+            AtomKind.ClearTokensByTag or
+            AtomKind.Heal or
+            AtomKind.Drain or
+            AtomKind.ModifyStatStage or
+            AtomKind.ModifyAccuracy or
+            AtomKind.ModifyActionStat or
+            AtomKind.PreserveHealthFloor or
+            AtomKind.QueueContinuation or
+            AtomKind.SwitchActive or
+            AtomKind.TransferTokens);
+    }
+
+    private static bool TechniqueAppliesTokenToSideOrField(TechniqueDefinition technique)
+    {
+        return technique.Effects.Any(effect =>
+            effect.Kind == AtomKind.ApplyToken &&
+            effect.Target is ActorSelector.TargetSide or ActorSelector.UserSide or ActorSelector.Field);
     }
 
     private static void ValidateCombatants(
@@ -581,11 +742,35 @@ public static class ContentPackValidator
         string message,
         ICollection<ContentPackValidationIssue> issues)
     {
-        issues.Add(new ContentPackValidationIssue(
-            ContentPackValidationSeverity.Error,
-            code,
-            path,
-            message));
+        AddIssue(ContentPackValidationSeverity.Error, code, path, message, issues);
+    }
+
+    private static void AddWarning(
+        string code,
+        string path,
+        string message,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        AddIssue(ContentPackValidationSeverity.Warning, code, path, message, issues);
+    }
+
+    private static void AddInfo(
+        string code,
+        string path,
+        string message,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        AddIssue(ContentPackValidationSeverity.Info, code, path, message, issues);
+    }
+
+    private static void AddIssue(
+        ContentPackValidationSeverity severity,
+        string code,
+        string path,
+        string message,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        issues.Add(new ContentPackValidationIssue(severity, code, path, message));
     }
 }
 

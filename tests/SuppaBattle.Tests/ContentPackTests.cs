@@ -58,6 +58,13 @@ public sealed class ContentPackTests
                 "accuracy": 100,
                 "bypassAccuracyCheck": true,
                 "baseResource": 12,
+                "aiHints": {
+                  "roles": [ "setup", "control" ],
+                  "weights": {
+                    "base": 12.5,
+                    "opening": 8
+                  }
+                },
                 "effects": [
                   { "phase": "afterAction", "kind": "applyToken", "target": "user", "tokenId": "barrier", "duration": 1 },
                   { "phase": "afterAction", "kind": "modifyStatStage", "target": "user", "statId": "force", "amount": 1 }
@@ -127,6 +134,8 @@ public sealed class ContentPackTests
         Assert.Equal("last-resort", first.Ruleset.ResourceExhaustion.FallbackTechniqueId);
         Assert.True(first.Ruleset.GetTechnique("spark-bolt").BypassAccuracyCheck);
         Assert.Equal(12, first.Ruleset.GetTechnique("spark-bolt").BaseResource);
+        Assert.Contains("setup", first.Ruleset.GetTechnique("spark-bolt").AiHints.Roles);
+        Assert.Equal(12.5m, first.Ruleset.GetTechnique("spark-bolt").AiHints.Weights["base"]);
         Assert.Contains(first.Ruleset.GetTechnique("spark-bolt").Effects, effect =>
             effect.Kind == AtomKind.ModifyStatStage &&
             effect.StatId == "force");
@@ -150,6 +159,45 @@ public sealed class ContentPackTests
         Assert.Equal("main-battle-theme", first.Presentation.BattleThemeAssetId);
         Assert.Equal("battle-field", first.Presentation.BattleBackgroundAssetId);
         Assert.IsType<SequenceStep>(first.Presentation.GetAnimation("spark-bolt").Root);
+    }
+
+    [Fact]
+    public void ContentPackComposer_PreservesTechniqueAiHintsFromLaterPacks()
+    {
+        var basePack = ContentPackLoader.LoadJson("""
+        {
+          "id": "base",
+          "ruleset": {
+            "techniques": [
+              { "id": "calm", "categoryId": "utility", "power": 0 }
+            ]
+          }
+        }
+        """);
+        var overlayPack = ContentPackLoader.LoadJson("""
+        {
+          "id": "overlay",
+          "ruleset": {
+            "techniques": [
+              {
+                "id": "calm",
+                "categoryId": "utility",
+                "power": 0,
+                "aiHints": {
+                  "roles": [ "setup" ],
+                  "weights": { "base": 30 }
+                }
+              }
+            ]
+          }
+        }
+        """);
+
+        var composed = ContentPackComposer.Compose("composed", basePack, overlayPack);
+
+        var calm = composed.Ruleset.GetTechnique("calm");
+        Assert.Equal(["setup"], calm.AiHints.Roles);
+        Assert.Equal(30m, calm.AiHints.Weights["base"]);
     }
 
     [Fact]
@@ -1434,6 +1482,97 @@ public sealed class ContentPackTests
     }
 
     [Fact]
+    public void ContentPackValidator_AuthoringModeReportsUnknownAiHintRolesAndWeights()
+    {
+        const string json = """
+        {
+          "id": "bad-ai-hints",
+          "ruleset": {
+            "techniques": [
+              {
+                "id": "calm",
+                "categoryId": "status",
+                "power": 0,
+                "aiHints": {
+                  "roles": [ "setup", "scripted" ],
+                  "weights": { "base": 4, "sourceCombo": 20 }
+                }
+              }
+            ]
+          }
+        }
+        """;
+
+        var result = ContentPackValidator.ValidateAuthoring(ContentPackLoader.LoadJson(json));
+
+        Assert.Contains(result.Issues, HasWarning("unknown-ai-hint-role", "ruleset.techniques.calm.aiHints.roles[1]"));
+        Assert.Contains(result.Issues, HasWarning("unknown-ai-hint-weight", "ruleset.techniques.calm.aiHints.weights.sourceCombo"));
+    }
+
+    [Fact]
+    public void ContentPackValidator_AuthoringModeSuggestsHintsForStrategicTechniqueCandidates()
+    {
+        const string json = """
+        {
+          "id": "candidate-ai-hints",
+          "ruleset": {
+            "tokens": [
+              { "id": "screen", "scope": "side" }
+            ],
+            "techniques": [
+              {
+                "id": "raise-screen",
+                "categoryId": "status",
+                "power": 0,
+                "targeting": "self",
+                "effects": [
+                  { "phase": "afterAction", "kind": "applyToken", "target": "userSide", "tokenId": "screen", "duration": 5 }
+                ]
+              }
+            ]
+          }
+        }
+        """;
+
+        var result = ContentPackValidator.ValidateAuthoring(ContentPackLoader.LoadJson(json));
+
+        Assert.Contains(result.Issues, HasWarning("candidate-ai-hint", "ruleset.techniques.raise-screen.aiHints"));
+    }
+
+    [Fact]
+    public void ContentPackValidator_AuthoringModeReportsAiHintCoverageAndRedundantRoles()
+    {
+        const string json = """
+        {
+          "id": "ai-hint-coverage",
+          "ruleset": {
+            "techniques": [
+              {
+                "id": "plain-hit",
+                "categoryId": "physical",
+                "power": 30
+              },
+              {
+                "id": "fake-hazard",
+                "categoryId": "status",
+                "power": 0,
+                "aiHints": {
+                  "roles": [ "hazard" ],
+                  "weights": { "base": 8 }
+                }
+              }
+            ]
+          }
+        }
+        """;
+
+        var result = ContentPackValidator.ValidateAuthoring(ContentPackLoader.LoadJson(json));
+
+        Assert.Contains(result.Issues, HasInfo("ai-hint-coverage", "ruleset.techniques.aiHints"));
+        Assert.Contains(result.Issues, HasWarning("redundant-ai-hint-role", "ruleset.techniques.fake-hazard.aiHints.roles[0]"));
+    }
+
+    [Fact]
     public void ContentPackValidator_StrictModeReportsMissingResourceFallbackTechnique()
     {
         const string json = """
@@ -1983,6 +2122,20 @@ public sealed class ContentPackTests
     private static Predicate<ContentPackValidationIssue> HasIssue(string code, string path)
     {
         return issue => issue.Severity == ContentPackValidationSeverity.Error
+                        && issue.Code == code
+                        && issue.Path == path;
+    }
+
+    private static Predicate<ContentPackValidationIssue> HasWarning(string code, string path)
+    {
+        return issue => issue.Severity == ContentPackValidationSeverity.Warning
+                        && issue.Code == code
+                        && issue.Path == path;
+    }
+
+    private static Predicate<ContentPackValidationIssue> HasInfo(string code, string path)
+    {
+        return issue => issue.Severity == ContentPackValidationSeverity.Info
                         && issue.Code == code
                         && issue.Path == path;
     }

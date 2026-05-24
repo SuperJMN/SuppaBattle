@@ -29,6 +29,7 @@ Status values:
 | D-008 | Decision | Generated traits with no reusable native behavior remain localized named data without effects. | The engine does not add one-off branches before a primitive and public test exist. |
 | D-009 | Decision | Form/build-category slots should be generated only from explicit source data. | No placeholder slot is invented when a source catalog lacks that field. |
 | D-010 | Decision | Progression systems such as towers, shops, training, and mastery stay outside the battle kernel. | Hosts compile progression into battle inputs and consume battle summaries without adding campaign vocabulary to Core. |
+| D-011 | Decision | AI annotations are optional generic metadata, not executable pack modules. | Hosts may read roles and weights such as setup, control, hazard, defense, recovery, pivot, finisher, risk, weather, utility, stack, and refresh value while remaining pack-agnostic. |
 
 ## Pack Model
 
@@ -47,8 +48,9 @@ Status values:
 | Trait slot definitions | Done | `traitSlots` define content-owned categories such as passive, equipment, and innate; strict validation catches missing slots and slot/trait mismatches. |
 | Localized display names | Done | `displayNames` supports locale keys such as `en` and `es`. |
 | Localized descriptions/flavor | Partial | Techniques expose typed localized `descriptions`; trait/token/UI/log flavor is still planned. |
+| Technique AI hints | Done | Optional `aiHints` expose generic strategy roles and weights for host-owned AI without pack-specific code modules. |
 | Pack dependency metadata | Planned | Needed for warnings such as "requires rules-core >= x". |
-| Authoring validation | Done | `ContentPackValidator.ValidateAuthoring` reports unresolved partial-pack references as warnings without making the result invalid. |
+| Authoring validation | Done | `ContentPackValidator.ValidateAuthoring` reports unresolved partial-pack references and AI-hint authoring guidance as warnings/info without making the result invalid. |
 | Strict validation mode | Done | `ContentPackValidator.ValidateStrict` reports unresolved composed references without breaking partial pack loading. |
 | Asset resolver roots | Planned | Needed to resolve assets outside the pack folder. |
 | Pack manifest schema version | Planned | Needed before publishing pack tooling. |

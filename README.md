@@ -72,6 +72,8 @@ The current implementation supports:
   equipment, and innate traits, with strict slot/assignment validation;
 - localized display names through `displayNames` and technique text through
   `descriptions`;
+- optional technique `aiHints` with generic strategy roles and weights for
+  host-owned AI;
 - partial packs and composed packs;
 - default active techniques plus broader technique pools;
 - technique `baseResource` and `resourceCost` with runtime consumption;
