@@ -862,6 +862,16 @@ public sealed record BeamStep(
     int DurationMs,
     string Layer) : AnimationStep;
 
+public sealed record TrailStep(
+    ActorAnchor Origin,
+    ActorAnchor Destination,
+    string Color,
+    decimal WidthPixels,
+    int DurationMs,
+    decimal TailLength,
+    int SegmentCount,
+    string Layer) : AnimationStep;
+
 public sealed record ShaderEffectStep(
     string ShaderAssetId,
     ActorAnchor Origin,

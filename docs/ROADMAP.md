@@ -61,8 +61,8 @@ Current reference-pack gap snapshot:
   data-only traits documented until a generic atom, guard, formula, phase, or
   selector can express the behavior without a source-specific branch.
 - `P4 / Presentation`: pack-authored presentation covers the main playback
-  primitives used by the host, but high-fidelity trails, richer GPU/shader
-  policy, and richer audio categories/timing remain presentation-parity work.
+  primitives used by the host, including trails and feature-gated shader
+  effects. Richer audio categories/timing remain presentation-parity work.
 - `Out of Core`: adventure/tower maps, shops, recruitment, mastery/training
   loops, economy, and reward screens remain host progression systems. They
   should compile into battle inputs and consume battle summaries rather than
@@ -310,6 +310,10 @@ Implemented:
   effects. Fallback branches are validated like primary branches, and
   `SuppaBattle.Arena` executes the supported branch or degrades with a
   deduplicated warning.
+- Packs can author procedural `trail` steps for non-GPU motion streaks and
+  feature-gated `shaderEffect` steps for pack-provided Skia shaders. Shader
+  effects must keep declarative non-GPU fallback branches; `SuppaBattle.Arena`
+  executes both paths and includes local compatibility examples.
 - Presentation packs can declare affinity-level visual styles with accent and
   foreground colors, and `SuppaBattle.Arena` uses them to tint technique action
   buttons without encoding source-specific type names in the host.
@@ -323,8 +327,6 @@ Remaining:
   `lifetime`, and `visual` concepts. New primitives should be reusable across
   packs and techniques; source-specific vocabulary, one-off effect names, and
   arbitrary renderer escape hatches stay out of the public engine surface.
-- `Medium`: trails and shader effect primitives, including explicit non-GPU
-  fallbacks and feature flags.
 - `Medium`: sound/music asset categories, embedded timing hooks, and richer
   audio events.
 
@@ -364,8 +366,10 @@ Host GUI-parity progress in `SuppaBattle.Arena`:
    effects.
 13. `Done in SuppaBattle.Arena`: add desktop smoke tests for asset resolution,
    non-empty timelines, and nonblank battle/explorer rendering.
-14. `Next`: add trails and shader effect primitives with explicit non-GPU
-   fallbacks and feature flags.
+14. `Done in SuppaBattle.Arena`: add trails and shader effect primitives with
+   explicit non-GPU fallbacks and feature flags.
+15. `Next`: add sound/music asset categories, embedded timing hooks, and richer
+   audio events.
 
 ## Milestone 7: Tooling And Validation
 
@@ -464,7 +468,7 @@ Recommended modeling:
   separate localization pack.
 - Whether unresolved references should be warnings by default and errors only in
   strict composed validation.
-- Which high-fidelity presentation primitive should be native next: trails,
-  shader effects, or richer audio timing.
+- Which richer audio timing and category model belongs in the public
+  presentation contract versus host-specific playback policy.
 - How much of the host progression/battle-summary contract belongs in a shared
   package versus each host application.

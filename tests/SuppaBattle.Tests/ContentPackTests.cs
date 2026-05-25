@@ -1639,6 +1639,48 @@ public sealed class ContentPackTests
     }
 
     [Fact]
+    public void JsonPackLoader_LoadsTrailSteps()
+    {
+        const string json = """
+        {
+          "id": "trail-pack",
+          "presentation": {
+            "animations": [
+              {
+                "id": "quick-slash",
+                "root": {
+                  "kind": "trail",
+                  "origin": "projectileOrigin",
+                  "destination": "targetCenter",
+                  "color": "#88CCFF",
+                  "widthPixels": 18,
+                  "durationMs": 540,
+                  "tailLength": 0.42,
+                  "segmentCount": 7,
+                  "layer": "between-actors"
+                }
+              }
+            ]
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+        var step = Assert.IsType<TrailStep>(pack.Presentation.GetAnimation("quick-slash").Root);
+
+        Assert.Equal(ActorAnchor.ProjectileOrigin, step.Origin);
+        Assert.Equal(ActorAnchor.TargetCenter, step.Destination);
+        Assert.Equal("#88CCFF", step.Color);
+        Assert.Equal(18m, step.WidthPixels);
+        Assert.Equal(540, step.DurationMs);
+        Assert.Equal(0.42m, step.TailLength);
+        Assert.Equal(7, step.SegmentCount);
+        Assert.Equal("between-actors", step.Layer);
+        Assert.Empty(step.ReferencedAssetIds());
+        pack.Presentation.Validate();
+    }
+
+    [Fact]
     public void JsonPackLoader_LoadsFlockAndRisingParticlePrimitives()
     {
         const string json = """

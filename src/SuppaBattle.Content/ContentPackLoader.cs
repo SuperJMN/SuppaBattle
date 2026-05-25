@@ -768,6 +768,15 @@ public static class ContentPackLoader
                 OptionalDecimalAtLeast(element, "widthPixels", 12m, 0m),
                 OptionalIntAtLeast(element, "durationMs", 600, 0),
                 OptionalString(element, "layer") ?? "effect"),
+            "trail" => new TrailStep(
+                ParseEnum<ActorAnchor>(OptionalString(element, "origin") ?? "projectileOrigin"),
+                ParseEnum<ActorAnchor>(OptionalString(element, "destination") ?? "targetCenter"),
+                OptionalString(element, "color") ?? "#FFFFFF",
+                OptionalDecimalAtLeast(element, "widthPixels", 14m, 0m),
+                OptionalIntAtLeast(element, "durationMs", 500, 0),
+                OptionalDecimalAtLeast(element, "tailLength", 0.35m, 0.01m),
+                OptionalIntAtLeast(element, "segmentCount", 5, 1),
+                OptionalString(element, "layer") ?? "effect"),
             "shadereffect" => new ShaderEffectStep(
                 RequiredString(element, "shaderAssetId"),
                 ParseEnum<ActorAnchor>(OptionalString(element, "origin") ?? "projectileOrigin"),

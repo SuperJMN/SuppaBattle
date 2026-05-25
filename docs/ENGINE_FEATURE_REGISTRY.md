@@ -115,6 +115,7 @@ Status values:
 | Projectile barrage | Done | `projectileBarrage` can emit multiple directional particles with optional asset, stagger, spread, color, and easing. |
 | Arc projectiles | Done | `arcProjectile` and `arcProjectileBarrage` support sprite-backed parabolic paths, deterministic spread, optional tangent rotation, launch windows, and layer routing. |
 | Beam primitive | Done | `beam` draws a temporary procedural energy line between anchors with color, width, duration, and layer routing. |
+| Trail primitive | Done | `trail` draws a procedural tapered motion streak between anchors with color, width, duration, tail length, segment count, and layer routing. |
 | Flash step | Done | Basic hit feedback. |
 | Screen tint | Done | `screenTint` applies a timed full-scene color overlay with independent fade-in, hold, and fade-out phases. |
 | Standard battle anchors | Done | `user`, `target`, `scene`, `userFront`, `userBack`, `userBench`, `targetFront`, `targetBack`, `targetCenter`, `targetBench`, `field`, and `projectileOrigin` load from JSON. |
@@ -136,7 +137,7 @@ Status values:
 | Battle theme metadata | Done | Presentation packs can declare `battleThemeAssetId`, validated against pack assets; hosts can resolve that asset and play it during battle. |
 | Affinity visual styles | Done | Presentation packs can declare `affinityStyles` with `accentColor` and optional `foregroundColor`; strict validation checks referenced affinities and hex colors, and hosts can use them for action UI. |
 | Technique resource presentation | Done | Presentation packs can declare `techniqueResourceStyle` localized labels; hosts can show tracked technique resources without source-specific terminology. |
-| Trails/shaders | Planned | Required for higher-fidelity GPU-specific technique visuals; current public surface gates unsupported GPU work behind declarative fallbacks first. |
+| Shader effects | Done | `shaderEffect` references a pack shader asset, origin/destination anchors, duration, easing, layer, and typed uniforms; packs should wrap GPU-dependent usage in `featureGate: GpuEffects` with a non-GPU fallback branch. |
 | Audio categories | Planned | Sound effects, UI sounds, music, and ducking rules. |
 | Asset pack roots | Planned | Needed to reference host-provided asset roots without copying files. |
 
