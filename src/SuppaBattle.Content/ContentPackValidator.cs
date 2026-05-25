@@ -509,6 +509,8 @@ public static class ContentPackValidator
         ISet<string> affinityIds,
         ICollection<ContentPackValidationIssue> issues)
     {
+        var animationIds = presentation.Animations.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
         foreach (var animation in presentation.Animations)
         {
             var index = 0;
@@ -548,6 +550,17 @@ public static class ContentPackValidator
                     "missing-asset",
                     $"presentation.visualAttachments.{attachment.Id}.assetRef",
                     $"Visual attachment '{attachment.Id}' references missing asset '{assetId}'.",
+                    issues);
+            }
+
+            foreach (var animationId in attachment.ReferencedAnimationIds())
+            {
+                RequireKnown(
+                    animationIds,
+                    animationId,
+                    "missing-animation",
+                    $"presentation.visualAttachments.{attachment.Id}.animationRef",
+                    $"Visual attachment '{attachment.Id}' references missing animation '{animationId}'.",
                     issues);
             }
 

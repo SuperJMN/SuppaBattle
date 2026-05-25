@@ -494,24 +494,39 @@ public static class ContentPackLoader
 
     private static VisualAttachmentDefinition LoadVisualAttachment(JsonElement element)
     {
-        var kind = ParseEnum<VisualAttachmentKind>(OptionalString(element, "kind") ?? "asset");
-        var assetId = OptionalString(element, "assetId");
+        return new VisualAttachmentDefinition(
+            RequiredString(element, "id"),
+            RequiredString(element, "tokenId"),
+            ParseEnum<VisualAttachmentScope>(OptionalString(element, "scope") ?? "combatant"),
+            ParseEnum<ActorAnchor>(OptionalString(element, "target") ?? "targetCenter"),
+            OptionalString(element, "layer") ?? "status",
+            OptionalBool(element, "loop", true),
+            LoadVisualAttachmentVisual(element));
+    }
+
+    private static VisualAttachmentVisualDefinition LoadVisualAttachmentVisual(JsonElement element)
+    {
+        var visualElement = RequiredObject(element, "visual");
+        var kind = ParseEnum<VisualAttachmentKind>(RequiredString(visualElement, "kind"));
+        var assetId = OptionalString(visualElement, "assetId");
+        var animationId = OptionalString(visualElement, "animationId");
+
         if (kind == VisualAttachmentKind.Asset && string.IsNullOrWhiteSpace(assetId))
         {
             throw new ContentValidationException("Asset visual attachments require 'assetId'.");
         }
 
-        return new VisualAttachmentDefinition(
-            RequiredString(element, "id"),
-            RequiredString(element, "tokenId"),
-            ParseEnum<VisualAttachmentScope>(OptionalString(element, "scope") ?? "combatant"),
-            assetId,
-            ParseEnum<ActorAnchor>(OptionalString(element, "target") ?? "targetCenter"),
-            OptionalString(element, "layer") ?? "status",
-            OptionalBool(element, "loop", true),
+        if (kind == VisualAttachmentKind.Animation && string.IsNullOrWhiteSpace(animationId))
+        {
+            throw new ContentValidationException("Animation visual attachments require 'animationId'.");
+        }
+
+        return new VisualAttachmentVisualDefinition(
             kind,
-            OptionalString(element, "color") ?? "#FFDD44",
-            OptionalDecimalAtLeast(element, "opacity", 0.58m, 0m));
+            assetId,
+            animationId,
+            OptionalString(visualElement, "color") ?? "#FFDD44",
+            OptionalDecimalAtLeast(visualElement, "opacity", 0.58m, 0m));
     }
 
     private static AnimationStep LoadStep(JsonElement element)
@@ -876,6 +891,12 @@ public static class ContentPackLoader
         return element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.Object
             ? value
             : null;
+    }
+
+    private static JsonElement RequiredObject(JsonElement element, string property)
+    {
+        return OptionalObject(element, property)
+               ?? throw new ContentValidationException($"Required property '{property}' is missing.");
     }
 
     private static IEnumerable<JsonElement> OptionalArray(JsonElement element, string property)

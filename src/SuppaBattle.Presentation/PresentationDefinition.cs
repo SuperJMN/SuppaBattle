@@ -27,6 +27,7 @@ public sealed record PresentationDefinition(
     public void Validate()
     {
         var assetIds = Assets.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var animationIds = Animations.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var animation in Animations)
         {
             foreach (var spriteKey in animation.Root.ReferencedAssetIds())
@@ -45,6 +46,14 @@ public sealed record PresentationDefinition(
                 if (!assetIds.Contains(assetId))
                 {
                     throw new ContentValidationException($"Visual attachment '{attachment.Id}' references missing asset '{assetId}'.");
+                }
+            }
+
+            foreach (var animationId in attachment.ReferencedAnimationIds())
+            {
+                if (!animationIds.Contains(animationId))
+                {
+                    throw new ContentValidationException($"Visual attachment '{attachment.Id}' references missing animation '{animationId}'.");
                 }
             }
         }
@@ -190,11 +199,41 @@ public sealed record VisualAttachmentDefinition(
     string Id,
     string TokenId,
     VisualAttachmentScope Scope,
-    string? AssetId,
     ActorAnchor Target,
     string Layer,
     bool Loop,
-    VisualAttachmentKind Kind = VisualAttachmentKind.Asset,
+    VisualAttachmentVisualDefinition Visual)
+{
+    public string? AssetId => Visual.AssetId;
+
+    public string? AnimationId => Visual.AnimationId;
+
+    public VisualAttachmentKind Kind => Visual.Kind;
+
+    public string Color => Visual.Color;
+
+    public decimal Opacity => Visual.Opacity;
+
+    public IEnumerable<string> ReferencedAssetIds()
+    {
+        return Visual.ReferencedAssetIds();
+    }
+
+    public IEnumerable<string> ReferencedAnimationIds()
+    {
+        return Visual.ReferencedAnimationIds();
+    }
+
+    public IEnumerable<string> ReferencedTokenIds()
+    {
+        yield return TokenId;
+    }
+}
+
+public sealed record VisualAttachmentVisualDefinition(
+    VisualAttachmentKind Kind,
+    string? AssetId = null,
+    string? AnimationId = null,
     string Color = "#FFDD44",
     decimal Opacity = 0.58m)
 {
@@ -206,9 +245,12 @@ public sealed record VisualAttachmentDefinition(
         }
     }
 
-    public IEnumerable<string> ReferencedTokenIds()
+    public IEnumerable<string> ReferencedAnimationIds()
     {
-        yield return TokenId;
+        if (!string.IsNullOrWhiteSpace(AnimationId))
+        {
+            yield return AnimationId;
+        }
     }
 }
 
@@ -223,6 +265,7 @@ public enum VisualAttachmentKind
 {
     Asset,
     Shield,
+    Animation,
 }
 
 public abstract record AnimationStep

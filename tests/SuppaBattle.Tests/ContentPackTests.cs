@@ -1123,10 +1123,13 @@ public sealed class ContentPackTests
                 "id": "burning-aura",
                 "tokenId": "burning",
                 "scope": "combatant",
-                "assetId": "burning-aura",
                 "target": "targetCenter",
                 "layer": "status",
-                "loop": true
+                "loop": true,
+                "visual": {
+                  "kind": "asset",
+                  "assetId": "burning-aura"
+                }
               }
             ],
             "assets": [
@@ -1169,12 +1172,14 @@ public sealed class ContentPackTests
                 "id": "protected-shield",
                 "tokenId": "protected",
                 "scope": "combatant",
-                "kind": "shield",
                 "target": "userFront",
                 "layer": "status",
                 "loop": true,
-                "color": "#FFDD44",
-                "opacity": 0.62
+                "visual": {
+                  "kind": "shield",
+                  "color": "#FFDD44",
+                  "opacity": 0.62
+                }
               }
             ]
           }
@@ -1195,6 +1200,94 @@ public sealed class ContentPackTests
         Assert.Equal("#FFDD44", attachment.Color);
         Assert.Equal(0.62m, attachment.Opacity);
         Assert.Empty(attachment.ReferencedAssetIds());
+        Assert.Equal("protected", attachment.ReferencedTokenIds().Single());
+        Assert.True(ContentPackValidator.ValidateStrict(pack).IsValid);
+    }
+
+    [Fact]
+    public void JsonPackLoader_RejectsFlatVisualAttachmentVisuals()
+    {
+        const string json = """
+        {
+          "id": "flat-attachment-pack",
+          "ruleset": {
+            "tokens": [
+              { "id": "burning", "scope": "combatant" }
+            ]
+          },
+          "presentation": {
+            "visualAttachments": [
+              {
+                "id": "burning-aura",
+                "tokenId": "burning",
+                "scope": "combatant",
+                "assetId": "burning-aura",
+                "target": "targetCenter",
+                "layer": "status",
+                "loop": true
+              }
+            ],
+            "assets": [
+              { "id": "burning-aura", "path": "overlays/burning-aura.gif", "kind": "animatedSprite" }
+            ]
+          }
+        }
+        """;
+
+        var exception = Assert.Throws<ContentValidationException>(() => ContentPackLoader.LoadJson(json));
+
+        Assert.Contains("visual", exception.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void JsonPackLoader_LoadsAnimationVisualAttachments()
+    {
+        const string json = """
+        {
+          "id": "animation-attachment-pack",
+          "ruleset": {
+            "tokens": [
+              { "id": "protected", "scope": "combatant" }
+            ]
+          },
+          "presentation": {
+            "animations": [
+              {
+                "id": "protect-shield-loop",
+                "root": {
+                  "kind": "sequence",
+                  "steps": [
+                    { "kind": "wait", "durationMs": 240 }
+                  ]
+                }
+              }
+            ],
+            "visualAttachments": [
+              {
+                "id": "protected-shield",
+                "tokenId": "protected",
+                "scope": "combatant",
+                "target": "userFront",
+                "layer": "status",
+                "loop": true,
+                "visual": {
+                  "kind": "animation",
+                  "animationId": "protect-shield-loop"
+                }
+              }
+            ]
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+        var attachment = Assert.Single(pack.Presentation.VisualAttachments);
+
+        Assert.Equal(VisualAttachmentKind.Animation, attachment.Kind);
+        Assert.Equal("protect-shield-loop", attachment.AnimationId);
+        Assert.Null(attachment.AssetId);
+        Assert.Empty(attachment.ReferencedAssetIds());
+        Assert.Equal("protect-shield-loop", attachment.ReferencedAnimationIds().Single());
         Assert.Equal("protected", attachment.ReferencedTokenIds().Single());
         Assert.True(ContentPackValidator.ValidateStrict(pack).IsValid);
     }
@@ -1667,7 +1760,19 @@ public sealed class ContentPackTests
                 "id": "missing-aura",
                 "tokenId": "missing-token",
                 "scope": "combatant",
-                "assetId": "missing-asset"
+                "visual": {
+                  "kind": "asset",
+                  "assetId": "missing-asset"
+                }
+              },
+              {
+                "id": "missing-animation-aura",
+                "tokenId": "missing-token",
+                "scope": "combatant",
+                "visual": {
+                  "kind": "animation",
+                  "animationId": "missing-animation"
+                }
               }
             ]
           }
@@ -1677,6 +1782,7 @@ public sealed class ContentPackTests
         var result = ContentPackValidator.ValidateStrict(ContentPackLoader.LoadJson(json));
 
         Assert.Contains(result.Issues, HasIssue("missing-asset", "presentation.visualAttachments.missing-aura.assetRef"));
+        Assert.Contains(result.Issues, HasIssue("missing-animation", "presentation.visualAttachments.missing-animation-aura.animationRef"));
         Assert.Contains(result.Issues, HasIssue("missing-token", "presentation.visualAttachments.missing-aura.tokenRef"));
     }
 
