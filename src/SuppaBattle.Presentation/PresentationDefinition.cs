@@ -40,9 +40,12 @@ public sealed record PresentationDefinition(
 
         foreach (var attachment in VisualAttachments)
         {
-            if (!assetIds.Contains(attachment.AssetId))
+            foreach (var assetId in attachment.ReferencedAssetIds())
             {
-                throw new ContentValidationException($"Visual attachment '{attachment.Id}' references missing asset '{attachment.AssetId}'.");
+                if (!assetIds.Contains(assetId))
+                {
+                    throw new ContentValidationException($"Visual attachment '{attachment.Id}' references missing asset '{assetId}'.");
+                }
             }
         }
 
@@ -187,14 +190,20 @@ public sealed record VisualAttachmentDefinition(
     string Id,
     string TokenId,
     VisualAttachmentScope Scope,
-    string AssetId,
+    string? AssetId,
     ActorAnchor Target,
     string Layer,
-    bool Loop)
+    bool Loop,
+    VisualAttachmentKind Kind = VisualAttachmentKind.Asset,
+    string Color = "#FFDD44",
+    decimal Opacity = 0.58m)
 {
     public IEnumerable<string> ReferencedAssetIds()
     {
-        yield return AssetId;
+        if (!string.IsNullOrWhiteSpace(AssetId))
+        {
+            yield return AssetId;
+        }
     }
 
     public IEnumerable<string> ReferencedTokenIds()
@@ -208,6 +217,12 @@ public enum VisualAttachmentScope
     Combatant,
     Side,
     Field,
+}
+
+public enum VisualAttachmentKind
+{
+    Asset,
+    Shield,
 }
 
 public abstract record AnimationStep

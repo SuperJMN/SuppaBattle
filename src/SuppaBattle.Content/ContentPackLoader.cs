@@ -494,14 +494,24 @@ public static class ContentPackLoader
 
     private static VisualAttachmentDefinition LoadVisualAttachment(JsonElement element)
     {
+        var kind = ParseEnum<VisualAttachmentKind>(OptionalString(element, "kind") ?? "asset");
+        var assetId = OptionalString(element, "assetId");
+        if (kind == VisualAttachmentKind.Asset && string.IsNullOrWhiteSpace(assetId))
+        {
+            throw new ContentValidationException("Asset visual attachments require 'assetId'.");
+        }
+
         return new VisualAttachmentDefinition(
             RequiredString(element, "id"),
             RequiredString(element, "tokenId"),
             ParseEnum<VisualAttachmentScope>(OptionalString(element, "scope") ?? "combatant"),
-            RequiredString(element, "assetId"),
+            assetId,
             ParseEnum<ActorAnchor>(OptionalString(element, "target") ?? "targetCenter"),
             OptionalString(element, "layer") ?? "status",
-            OptionalBool(element, "loop", true));
+            OptionalBool(element, "loop", true),
+            kind,
+            OptionalString(element, "color") ?? "#FFDD44",
+            OptionalDecimalAtLeast(element, "opacity", 0.58m, 0m));
     }
 
     private static AnimationStep LoadStep(JsonElement element)

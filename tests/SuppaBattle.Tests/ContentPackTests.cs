@@ -1143,11 +1143,59 @@ public sealed class ContentPackTests
         Assert.Equal("burning", attachment.TokenId);
         Assert.Equal(VisualAttachmentScope.Combatant, attachment.Scope);
         Assert.Equal("burning-aura", attachment.AssetId);
+        Assert.Equal(VisualAttachmentKind.Asset, attachment.Kind);
         Assert.Equal(ActorAnchor.TargetCenter, attachment.Target);
         Assert.Equal("status", attachment.Layer);
         Assert.True(attachment.Loop);
         Assert.Equal("burning-aura", attachment.ReferencedAssetIds().Single());
         Assert.Equal("burning", attachment.ReferencedTokenIds().Single());
+        Assert.True(ContentPackValidator.ValidateStrict(pack).IsValid);
+    }
+
+    [Fact]
+    public void JsonPackLoader_LoadsShieldVisualAttachments()
+    {
+        const string json = """
+        {
+          "id": "shield-attachment-pack",
+          "ruleset": {
+            "tokens": [
+              { "id": "protected", "scope": "combatant" }
+            ]
+          },
+          "presentation": {
+            "visualAttachments": [
+              {
+                "id": "protected-shield",
+                "tokenId": "protected",
+                "scope": "combatant",
+                "kind": "shield",
+                "target": "userFront",
+                "layer": "status",
+                "loop": true,
+                "color": "#FFDD44",
+                "opacity": 0.62
+              }
+            ]
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+        var attachment = Assert.Single(pack.Presentation.VisualAttachments);
+
+        Assert.Equal("protected-shield", attachment.Id);
+        Assert.Equal("protected", attachment.TokenId);
+        Assert.Equal(VisualAttachmentScope.Combatant, attachment.Scope);
+        Assert.Equal(VisualAttachmentKind.Shield, attachment.Kind);
+        Assert.Null(attachment.AssetId);
+        Assert.Equal(ActorAnchor.UserFront, attachment.Target);
+        Assert.Equal("status", attachment.Layer);
+        Assert.True(attachment.Loop);
+        Assert.Equal("#FFDD44", attachment.Color);
+        Assert.Equal(0.62m, attachment.Opacity);
+        Assert.Empty(attachment.ReferencedAssetIds());
+        Assert.Equal("protected", attachment.ReferencedTokenIds().Single());
         Assert.True(ContentPackValidator.ValidateStrict(pack).IsValid);
     }
 

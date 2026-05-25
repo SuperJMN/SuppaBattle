@@ -540,13 +540,17 @@ public static class ContentPackValidator
 
         foreach (var attachment in presentation.VisualAttachments)
         {
-            RequireKnown(
-                assetIds,
-                attachment.AssetId,
-                "missing-asset",
-                $"presentation.visualAttachments.{attachment.Id}.assetRef",
-                $"Visual attachment '{attachment.Id}' references missing asset '{attachment.AssetId}'.",
-                issues);
+            foreach (var assetId in attachment.ReferencedAssetIds())
+            {
+                RequireKnown(
+                    assetIds,
+                    assetId,
+                    "missing-asset",
+                    $"presentation.visualAttachments.{attachment.Id}.assetRef",
+                    $"Visual attachment '{attachment.Id}' references missing asset '{assetId}'.",
+                    issues);
+            }
+
             RequireKnown(
                 tokenIds,
                 attachment.TokenId,
