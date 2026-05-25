@@ -32,6 +32,42 @@ Priority order:
    dependency metadata, schema snapshots, migration versioning, and concise pack
    author examples.
 
+Current reference-pack gap snapshot:
+
+- `P1 / Private parity`: the current reference generator already exports a
+  broad battle catalog through packs: affinities, stat schema, localized
+  techniques, combatant presets, resources, traits, items, statuses, field/side
+  tokens, presentation assets, and AI hints. The parity harness still needs to
+  keep a concrete unsupported-mechanic report next to the generator so exact
+  source names/assets/snapshots stay private.
+- `P1 -> P3 / Resource fallback`: the engine has a ruleset-level fallback hook,
+  but the generated reference ruleset must still wire its existing fallback
+  technique into `resourceExhaustion.fallbackTechniqueId`. This is the smallest
+  high-priority parity gap because it should be mostly pack/generator work plus
+  a representative transcript.
+- `P3 / Continuation and bypass semantics`: two-turn invulnerability is
+  expressible as charge plus queued continuation, but exact vulnerable-source
+  bypass tables and damage multipliers still require a reusable primitive.
+- `P3 / Targeting and formats`: current targeting is singles-first. Full
+  compatibility still needs selectors and rules for all-opponents, all-allies,
+  random/previous/fainted targets, spread damage, and multi-combatant formats.
+- `P3 / Status and field policy`: common statuses, terrain, weather, screens,
+  hazards, guards, and blockers exist, but exclusivity, immunities,
+  substitute-like blockers, reflection/redirection, side-screen bypass rules,
+  affinity-scaled hazards, richer critical modifiers, forced switch, and drag
+  effects remain the main battle-semantics gaps.
+- `P3 / Traits and equipment`: generated traits/items can already cover several
+  passive and equipment behaviors, but catalog-wide parity should keep
+  data-only traits documented until a generic atom, guard, formula, phase, or
+  selector can express the behavior without a source-specific branch.
+- `P4 / Presentation`: pack-authored presentation covers the main playback
+  primitives used by the host, but high-fidelity trails, richer GPU/shader
+  policy, and richer audio categories/timing remain presentation-parity work.
+- `Out of Core`: adventure/tower maps, shops, recruitment, mastery/training
+  loops, economy, and reward screens remain host progression systems. They
+  should compile into battle inputs and consume battle summaries rather than
+  expanding the battle kernel.
+
 Host progression boundary:
 
 - A tower, training loop, shop, recruitment system, or mastery-like progression
@@ -277,6 +313,9 @@ Implemented:
 - Presentation packs can declare affinity-level visual styles with accent and
   foreground colors, and `SuppaBattle.Arena` uses them to tint technique action
   buttons without encoding source-specific type names in the host.
+- `SuppaBattle.Arena` desktop smoke tests now cover local pack asset resolution,
+  non-empty battle timelines, and nonblank BattleView/AnimationExplorerView
+  rendering through the Avalonia headless renderer.
 
 Remaining:
 
@@ -288,8 +327,6 @@ Remaining:
   fallbacks and feature flags.
 - `Medium`: sound/music asset categories, embedded timing hooks, and richer
   audio events.
-- `Medium`: desktop smoke tests for asset resolution, non-empty timelines, and
-  nonblank battle/explorer rendering.
 
 Host GUI-parity progress in `SuppaBattle.Arena`:
 
@@ -325,8 +362,10 @@ Host GUI-parity progress in `SuppaBattle.Arena`:
 12. `Done in SuppaBattle.Arena`: formalize feature flags and fallback policy
    for audio, animated sprites, particles, camera transforms, and expensive
    effects.
-13. `Next`: add desktop smoke tests for asset resolution, non-empty timelines,
-   and nonblank battle/explorer rendering.
+13. `Done in SuppaBattle.Arena`: add desktop smoke tests for asset resolution,
+   non-empty timelines, and nonblank battle/explorer rendering.
+14. `Next`: add trails and shader effect primitives with explicit non-GPU
+   fallbacks and feature flags.
 
 ## Milestone 7: Tooling And Validation
 
@@ -348,6 +387,8 @@ Implemented:
   declaring child pack.
 - `SuppaBattle.Arena` versions a self-contained local compatibility pack for
   repeatable host-level playback checks.
+- `SuppaBattle.Arena` desktop smoke tests cover local pack asset resolution,
+  non-empty battle timelines, and nonblank battle/explorer rendering.
 
 Remaining:
 

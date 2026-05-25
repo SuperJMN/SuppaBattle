@@ -170,5 +170,5 @@ Status values:
 | Runtime validation | Done | Executing an unknown technique throws from `RulesetDefinition.GetTechnique`. |
 | Public surface hygiene | Done | Tracked public files are checked for private compatibility vocabulary. |
 | Replay drift detection | Done | Public replay fixtures execute manifests from a starting state and compare engine version, ruleset version, content hash, and event-log hash. |
-| Host playback smoke coverage | Partial | Arena tests cover pack asset resolution, visual cue dispatch, animation explorer behavior, and selected presentation samples; desktop nonblank/render smoke remains planned. |
+| Host playback smoke coverage | Done | Arena tests cover pack asset resolution, non-empty battle timelines, visual cue dispatch, animation explorer behavior, selected presentation samples, and desktop nonblank battle/explorer rendering. |
 | Private compatibility suite | Local | Representative private-pack tests can run locally without entering the public solution. |
