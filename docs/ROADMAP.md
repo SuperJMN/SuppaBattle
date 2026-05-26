@@ -44,11 +44,11 @@ Current reference-pack gap snapshot:
   and profile/build modifiers are exported, engine-supported, exposed by the
   host team-selection model, and passed into combatant creation by quick-battle
   and team setup flows so profile-derived stats are exercised in real battles.
-- `P1 -> P3 / Resource fallback`: the engine has a ruleset-level fallback hook,
-  but the generated reference ruleset must still wire its existing fallback
-  technique into `resourceExhaustion.fallbackTechniqueId`. This is the smallest
-  high-priority parity gap because it should be mostly pack/generator work plus
-  a representative transcript.
+- `Done in SuppaBattle.Arena / Resource fallback`: the generated reference
+  ruleset wires its fallback technique into
+  `resourceExhaustion.fallbackTechniqueId`, and the Arena pack transcript
+  coverage verifies that all-active-empty resources execute the configured
+  fallback instead of failing with `resource.empty`.
 - `P3 / Continuation and bypass semantics`: two-turn invulnerability is
   expressible as charge plus queued continuation, but exact vulnerable-source
   bypass tables and damage multipliers still require a reusable primitive.
