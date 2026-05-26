@@ -572,13 +572,21 @@ public sealed record ProjectileBarrageStep(
     int TravelDurationMs,
     AnimationEasing Easing,
     string Color,
-    string Layer) : AnimationStep
+    string Layer,
+    string? ParticleShaderAssetId = null,
+    IReadOnlyDictionary<string, ShaderUniformValue>? ParticleShaderUniforms = null,
+    decimal ParticleHeightRatio = 1m) : AnimationStep
 {
     public override IEnumerable<string> ReferencedAssetIds()
     {
         if (!string.IsNullOrWhiteSpace(ParticleAssetId))
         {
             yield return ParticleAssetId;
+        }
+
+        if (!string.IsNullOrWhiteSpace(ParticleShaderAssetId))
+        {
+            yield return ParticleShaderAssetId;
         }
     }
 }
@@ -615,11 +623,19 @@ public sealed record ArcProjectileBarrageStep(
     decimal RotationOffsetDegrees,
     decimal RotationJitterDegrees,
     decimal Seed,
-    string Layer) : AnimationStep
+    string Layer,
+    string? ParticleShaderAssetId = null,
+    IReadOnlyDictionary<string, ShaderUniformValue>? ParticleShaderUniforms = null,
+    decimal ParticleHeightRatio = 1m) : AnimationStep
 {
     public override IEnumerable<string> ReferencedAssetIds()
     {
         yield return SpriteKey;
+
+        if (!string.IsNullOrWhiteSpace(ParticleShaderAssetId))
+        {
+            yield return ParticleShaderAssetId;
+        }
     }
 }
 

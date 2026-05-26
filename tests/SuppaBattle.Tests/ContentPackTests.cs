@@ -1682,6 +1682,59 @@ public sealed class ContentPackTests
     }
 
     [Fact]
+    public void JsonPackLoader_LoadsParticleShaderOnArcProjectileBarrage()
+    {
+        const string json = """
+        {
+          "id": "shader-barrage-pack",
+          "presentation": {
+            "animations": [
+              {
+                "id": "sludge-demo",
+                "root": {
+                  "kind": "arcProjectileBarrage",
+                  "spriteKey": "sludge-fallback",
+                  "particleShaderAssetId": "sludge-glob-shader",
+                  "origin": "projectileOrigin",
+                  "destination": "targetCenter",
+                  "count": 7,
+                  "sizePixels": 34,
+                  "particleHeightRatio": 1.42,
+                  "arcHeight": 72,
+                  "spread": 16,
+                  "launchWindowMs": 180,
+                  "travelDurationMs": 610,
+                  "easing": "linear",
+                  "particleShaderUniforms": {
+                    "intensity": 1.0,
+                    "seed": 2.0
+                  },
+                  "layer": "effect"
+                }
+              }
+            ],
+            "assets": [
+              { "id": "sludge-fallback", "path": "effects/sludge.png", "kind": "sprite" },
+              { "id": "sludge-glob-shader", "path": "shaders/sludge-glob.sksl", "kind": "shader" }
+            ]
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+        var barrage = Assert.IsType<ArcProjectileBarrageStep>(pack.Presentation.GetAnimation("sludge-demo").Root);
+
+        Assert.Equal("sludge-fallback", barrage.SpriteKey);
+        Assert.Equal("sludge-glob-shader", barrage.ParticleShaderAssetId);
+        Assert.Equal(1.42m, barrage.ParticleHeightRatio);
+        var uniforms = barrage.ParticleShaderUniforms ?? throw new InvalidOperationException("Expected particle shader uniforms.");
+        Assert.Equal(1.0m, Assert.IsType<ShaderUniformValue.Number>(uniforms["intensity"]).Value);
+        Assert.Equal(2.0m, Assert.IsType<ShaderUniformValue.Number>(uniforms["seed"]).Value);
+        Assert.Equal(["sludge-fallback", "sludge-glob-shader"], barrage.ReferencedAssetIds());
+        pack.Presentation.Validate();
+    }
+
+    [Fact]
     public void JsonPackLoader_LoadsReferencePresentationPrimitives()
     {
         const string json = """

@@ -677,7 +677,10 @@ public static class ContentPackLoader
                 OptionalIntAtLeast(element, "travelDurationMs", 600, 0),
                 ParseEnum<AnimationEasing>(OptionalString(element, "easing") ?? "cubicEaseIn"),
                 OptionalString(element, "color") ?? "#44DD44",
-                OptionalString(element, "layer") ?? "effect"),
+                OptionalString(element, "layer") ?? "effect",
+                OptionalString(element, "particleShaderAssetId"),
+                LoadShaderUniforms(OptionalObject(element, "particleShaderUniforms")),
+                OptionalDecimalAtLeast(element, "particleHeightRatio", 1m, 0.01m)),
             "arcprojectile" => new ArcProjectileStep(
                 RequiredString(element, "spriteKey"),
                 ParseEnum<ActorAnchor>(RequiredString(element, "origin")),
@@ -703,7 +706,10 @@ public static class ContentPackLoader
                 OptionalDecimal(element, "rotationOffsetDegrees", 0m),
                 OptionalDecimalAtLeast(element, "rotationJitterDegrees", 0m, 0m),
                 OptionalDecimal(element, "seed", 0m),
-                OptionalString(element, "layer") ?? "effect"),
+                OptionalString(element, "layer") ?? "effect",
+                OptionalString(element, "particleShaderAssetId"),
+                LoadShaderUniforms(OptionalObject(element, "particleShaderUniforms")),
+                OptionalDecimalAtLeast(element, "particleHeightRatio", 1m, 0.01m)),
             "projectileflock" => new ProjectileFlockStep(
                 RequiredString(element, "spriteKey"),
                 ParseEnum<ActorAnchor>(RequiredString(element, "origin")),
