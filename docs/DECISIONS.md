@@ -3,6 +3,38 @@
 Durable design decisions that affect compatibility, public concepts, or future
 roadmap work.
 
+## 2026-05-26: Versioning Surfaces Stay Separate
+
+Context:
+
+- The engine now has pack `version` and `dependencies` metadata.
+- Replay manifests already record `EngineVersion`, `RulesetVersion`, and
+  `ContentHash`.
+- Future pack schema snapshots and migration versioning are still planned.
+- Collapsing these into one field would make compatibility checks, replay drift,
+  and schema evolution ambiguous.
+
+Decision:
+
+- Pack `version` describes one content pack's compatibility metadata.
+- Pack `dependencies` describe required or optional pack-level requirements.
+- `ContentHash` remains deterministic content identity and is never
+  hand-authored.
+- Replay `EngineVersion`, `RulesetVersion`, and `ContentHash` remain replay
+  drift inputs. `RulesetVersion` is caller-owned and is not automatically
+  derived from pack `version`.
+- Pack manifest schema versioning remains unimplemented until schema snapshots
+  and migration rules are deliberately added.
+- The canonical operational reference is `docs/VERSIONING.md`.
+
+Consequences:
+
+- Hosts can validate pack compatibility without weakening replay drift checks.
+- Agents must update versioning docs, roadmap, registry, and tests when changing
+  any of these contracts.
+- Adding a `schemaVersion` field or migration behavior requires an explicit
+  roadmap-backed change, not an incidental loader tweak.
+
 ## 2026-05-19: Contact-Sensitive Effects Use Content Tags
 
 Context:

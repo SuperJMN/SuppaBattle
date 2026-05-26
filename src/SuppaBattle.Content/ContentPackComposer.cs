@@ -21,6 +21,7 @@ public static class ContentPackComposer
 
     public static ContentPackDefinition ComposeStrict(string id, params ContentPackDefinition[] packs)
     {
+        ContentPackValidator.ValidateDependencyMetadata(packs).ThrowIfInvalid();
         var composed = Compose(id, packs);
         ContentPackValidator.ValidateStrict(composed).ThrowIfInvalid();
         return composed;
@@ -108,6 +109,7 @@ public static class ContentPackComposer
     {
         var animations = new Dictionary<string, AnimationDefinition>(StringComparer.OrdinalIgnoreCase);
         var assets = new Dictionary<string, AssetDefinition>(StringComparer.OrdinalIgnoreCase);
+        var assetRoots = new Dictionary<string, AssetRootDefinition>(StringComparer.OrdinalIgnoreCase);
         var visualAttachments = new Dictionary<string, VisualAttachmentDefinition>(StringComparer.OrdinalIgnoreCase);
         var affinityStyles = new Dictionary<string, AffinityStyleDefinition>(StringComparer.OrdinalIgnoreCase);
         var audioCategories = new Dictionary<string, AudioCategoryDefinition>(StringComparer.OrdinalIgnoreCase);
@@ -126,6 +128,11 @@ public static class ContentPackComposer
             foreach (var asset in presentation.Assets)
             {
                 assets[asset.Id] = asset;
+            }
+
+            foreach (var assetRoot in presentation.AssetRoots)
+            {
+                assetRoots[assetRoot.Id] = assetRoot;
             }
 
             foreach (var attachment in presentation.VisualAttachments)
@@ -170,7 +177,8 @@ public static class ContentPackComposer
             affinityStyles.Values.ToArray(),
             techniqueResourceStyle,
             battleText,
-            audioCategories.Values.ToArray());
+            audioCategories.Values.ToArray(),
+            assetRoots.Values.ToArray());
     }
 
     private static BattleTextDefinition? MergeBattleText(BattleTextDefinition? current, BattleTextDefinition? overlay)

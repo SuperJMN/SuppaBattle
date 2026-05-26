@@ -49,10 +49,10 @@ Status values:
 | Localized display names | Done | `displayNames` supports locale keys such as `en` and `es`. |
 | Localized descriptions/flavor | Partial | Techniques expose typed localized `descriptions`; trait/token/UI/log flavor is still planned. |
 | Technique AI hints | Done | Optional `aiHints` expose generic strategy roles and weights for host-owned AI without pack-specific code modules. |
-| Pack dependency metadata | Planned | Needed for warnings such as "requires rules-core >= x". |
+| Pack dependency metadata | Done | Packs can declare `version` and required or optional `dependencies` with `minVersion`; validation reports missing or outdated required packs. |
 | Authoring validation | Done | `ContentPackValidator.ValidateAuthoring` reports unresolved partial-pack references and AI-hint authoring guidance as warnings/info without making the result invalid. |
 | Strict validation mode | Done | `ContentPackValidator.ValidateStrict` reports unresolved composed references without breaking partial pack loading. |
-| Asset resolver roots | Planned | Needed to resolve assets outside the pack folder. |
+| Asset resolver roots | Done | `presentation.assetRoots` declares reusable base paths and assets can opt into them with `assetRootId` so hosts can resolve files outside the pack folder without copying them. |
 | Pack manifest schema version | Planned | Needed before publishing pack tooling. |
 
 ## Battle Runtime
@@ -103,7 +103,7 @@ Status values:
 
 | Feature | Status | Notes |
 |---|---|---|
-| Asset declarations | Done | Assets have id, path, kind, and optional `audioCategoryId` for playable audio assets. |
+| Asset declarations | Done | Assets have id, path, kind, optional `audioCategoryId` for playable audio assets, and optional `assetRootId` for shared or host-provided roots. |
 | Sequence/parallel animation steps | Done | Basic timeline structure exists. |
 | Repeat animation step | Done | `repeat` runs a nested animation step a bounded number of times for rapid dash, wobble, or multi-hit authoring without duplicating JSON. |
 | Feature gates | Done | `featureGate` lets packs require audio, music, animated sprites, particles, camera transforms, expensive effects, or GPU effects for a nested step and provide a validated fallback branch. |
@@ -139,7 +139,7 @@ Status values:
 | Technique resource presentation | Done | Presentation packs can declare `techniqueResourceStyle` localized labels; hosts can show tracked technique resources without source-specific terminology. |
 | Shader effects | Done | `shaderEffect` references a pack shader asset, origin/destination anchors, duration, easing, layer, and typed uniforms; packs should wrap GPU-dependent usage in `featureGate: GpuEffects` with a non-GPU fallback branch. |
 | Audio categories | Done | Presentation packs can declare music, sound-effect, ambient, UI, and voice categories with volume and optional music ducking; `SuppaBattle.Arena` resolves category metadata and applies it during playback. |
-| Asset pack roots | Planned | Needed to reference host-provided asset roots without copying files. |
+| Asset pack roots | Done | Presentation packs can declare asset roots and reference them from asset declarations; `SuppaBattle.Arena` resolves local and URI-style roots during pack loading. |
 
 ## Public/Private Compatibility Boundary
 

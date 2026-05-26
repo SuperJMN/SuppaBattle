@@ -24,6 +24,8 @@ phases, and presentation assets.
 - [Technique Matrix](docs/TECHNIQUE_MATRIX.md): durable public technique matrix
   for the original reference pack.
 - [Decision Log](docs/DECISIONS.md): durable compatibility and design decisions.
+- [Versioning](docs/VERSIONING.md): pack versions, dependencies, content hashes,
+  replay identity, schema-versioning status, and agent checklist.
 
 ## Pluggable Packs
 
@@ -112,8 +114,10 @@ The current implementation supports:
   turn choices, and a deterministic event-log hash;
 - replay runner verification that re-executes manifests and reports metadata or
   event-log drift;
-- presentation JSON with sequence, parallel, sound, projectile, flash,
-  sprite-frame, animated-sprite, battle-event sync, camera-shake, and
+- pack version and dependency metadata with validation for missing or outdated
+  required packs;
+- presentation JSON with asset roots, sequence, parallel, sound, projectile,
+  flash, sprite-frame, animated-sprite, battle-event sync, camera-shake,
   camera-zoom, token-overlay, and particle-emission steps, plus standard
   actor/layout anchors.
 

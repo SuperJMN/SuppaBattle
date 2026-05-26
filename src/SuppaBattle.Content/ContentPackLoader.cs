@@ -34,7 +34,17 @@ public static class ContentPackLoader
             packId,
             ruleset,
             presentation,
-            ComputeHash(json));
+            ComputeHash(json),
+            OptionalString(root, "version") ?? "0.0.0",
+            OptionalArray(root, "dependencies").Select(LoadDependency).ToArray());
+    }
+
+    private static PackDependencyDefinition LoadDependency(JsonElement element)
+    {
+        return new PackDependencyDefinition(
+            RequiredString(element, "id"),
+            OptionalString(element, "minVersion"),
+            OptionalBool(element, "optional", false));
     }
 
     private static RulesetDefinition LoadRuleset(JsonElement element, string fallbackId)
@@ -406,7 +416,8 @@ public static class ContentPackLoader
                     RequiredString(a, "id"),
                     RequiredString(a, "path"),
                     RequiredString(a, "kind"),
-                    OptionalString(a, "audioCategoryId")))
+                    OptionalString(a, "audioCategoryId"),
+                    OptionalString(a, "assetRootId")))
                 .ToArray(),
             OptionalArray(element, "visualAttachments").Select(LoadVisualAttachment).ToArray(),
             OptionalString(element, "battleThemeAssetId"),
@@ -414,7 +425,8 @@ public static class ContentPackLoader
             OptionalArray(element, "affinityStyles").Select(LoadAffinityStyle).ToArray(),
             LoadTechniqueResourceStyle(OptionalObject(element, "techniqueResourceStyle")),
             LoadBattleText(OptionalObject(element, "battleText")),
-            OptionalArray(element, "audioCategories").Select(LoadAudioCategory).ToArray());
+            OptionalArray(element, "audioCategories").Select(LoadAudioCategory).ToArray(),
+            OptionalArray(element, "assetRoots").Select(LoadAssetRoot).ToArray());
     }
 
     private static AnimationDefinition LoadAnimation(JsonElement element)
@@ -430,6 +442,13 @@ public static class ContentPackLoader
             OptionalDecimalAtLeast(element, "volume", 1m, 0m),
             OptionalNullableDecimalAtLeast(element, "duckMusicTo", 0m),
             OptionalIntAtLeast(element, "duckReleaseMs", 0, 0));
+    }
+
+    private static AssetRootDefinition LoadAssetRoot(JsonElement element)
+    {
+        return new AssetRootDefinition(
+            RequiredString(element, "id"),
+            RequiredString(element, "path"));
     }
 
     private static TechniqueResourceStyleDefinition? LoadTechniqueResourceStyle(JsonElement? element)
@@ -1041,4 +1060,14 @@ public sealed record ContentPackDefinition(
     string Id,
     RulesetDefinition Ruleset,
     PresentationDefinition Presentation,
-    string ContentHash);
+    string ContentHash,
+    string Version = "0.0.0",
+    IReadOnlyList<PackDependencyDefinition>? Dependencies = null)
+{
+    public IReadOnlyList<PackDependencyDefinition> Dependencies { get; init; } = Dependencies?.ToArray() ?? [];
+}
+
+public sealed record PackDependencyDefinition(
+    string Id,
+    string? MinVersion = null,
+    bool Optional = false);

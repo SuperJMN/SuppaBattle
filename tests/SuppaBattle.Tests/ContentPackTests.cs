@@ -406,6 +406,26 @@ public sealed class ContentPackTests
     }
 
     [Fact]
+    public void StrictValidation_RejectsAssetsWithMissingAssetRoots()
+    {
+        var pack = ContentPackLoader.LoadJson("""
+        {
+          "id": "bad-asset-root",
+          "presentation": {
+            "assets": [
+              { "id": "hit", "path": "audio/hit.wav", "kind": "sound", "assetRootId": "shared-audio" }
+            ]
+          }
+        }
+        """);
+
+        var result = ContentPackValidator.ValidateStrict(pack);
+
+        var issue = Assert.Single(result.Issues, x => x.Code == "missing-asset-root");
+        Assert.Equal("presentation.assets.hit.assetRootId", issue.Path);
+    }
+
+    [Fact]
     public void PresentationDefinition_RejectsMissingAssetReferences()
     {
         var presentation = new PresentationDefinition(
@@ -759,6 +779,65 @@ public sealed class ContentPackTests
         Assert.Equal(0.8m, root.Pitch);
         Assert.Equal(0.55m, root.Volume);
         Assert.Equal(120, root.DelayMs);
+    }
+
+    [Fact]
+    public void JsonPackLoader_LoadsAssetRootsAndAssetRootReferences()
+    {
+        const string json = """
+        {
+          "id": "shared-assets-pack",
+          "presentation": {
+            "assetRoots": [
+              { "id": "shared-audio", "path": "../shared/audio" }
+            ],
+            "assets": [
+              { "id": "hit", "path": "hit.wav", "kind": "sound", "assetRootId": "shared-audio" }
+            ]
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+
+        var assetRoot = Assert.Single(pack.Presentation.AssetRoots);
+        Assert.Equal("shared-audio", assetRoot.Id);
+        Assert.Equal("../shared/audio", assetRoot.Path);
+        var asset = Assert.Single(pack.Presentation.Assets);
+        Assert.Equal("shared-audio", asset.AssetRootId);
+    }
+
+    [Fact]
+    public void JsonPackLoader_LoadsPackVersionAndDependencies()
+    {
+        const string json = """
+        {
+          "id": "roster-pack",
+          "version": "1.2.0",
+          "dependencies": [
+            { "id": "rules-core", "minVersion": "1.1.0" },
+            { "id": "optional-audio", "minVersion": "2.0.0", "optional": true }
+          ]
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+
+        Assert.Equal("1.2.0", pack.Version);
+        Assert.Collection(
+            pack.Dependencies,
+            dependency =>
+            {
+                Assert.Equal("rules-core", dependency.Id);
+                Assert.Equal("1.1.0", dependency.MinVersion);
+                Assert.False(dependency.Optional);
+            },
+            dependency =>
+            {
+                Assert.Equal("optional-audio", dependency.Id);
+                Assert.Equal("2.0.0", dependency.MinVersion);
+                Assert.True(dependency.Optional);
+            });
     }
 
     [Fact]
@@ -1929,6 +2008,27 @@ public sealed class ContentPackTests
     }
 
     [Fact]
+    public void ContentPackValidator_AuthoringModeReportsMissingPackDependenciesAsWarnings()
+    {
+        const string json = """
+        {
+          "id": "roster-pack",
+          "dependencies": [
+            { "id": "rules-core", "minVersion": "1.1.0" }
+          ]
+        }
+        """;
+
+        var result = ContentPackValidator.ValidateAuthoring(ContentPackLoader.LoadJson(json));
+
+        Assert.True(result.IsValid);
+        var warning = Assert.Single(result.Issues);
+        Assert.Equal(ContentPackValidationSeverity.Warning, warning.Severity);
+        Assert.Equal("missing-dependency", warning.Code);
+        Assert.Equal("dependencies.rules-core", warning.Path);
+    }
+
+    [Fact]
     public void ContentPackValidator_AuthoringModeReportsUnknownAiHintRolesAndWeights()
     {
         const string json = """
@@ -2564,6 +2664,51 @@ public sealed class ContentPackTests
         Assert.Contains(result.Issues, HasIssue("missing-stat-profile", "ruleset.combatants.broken-combatant.presets[0].statProfileId"));
         Assert.Contains(result.Issues, HasIssue("missing-stat", "ruleset.combatants.broken-combatant.presets[0].individualValues.missing-individual-stat"));
         Assert.Contains(result.Issues, HasIssue("missing-token", "ruleset.traits.volatile-trait.effects[0].tokenId"));
+    }
+
+    [Fact]
+    public void ContentPackValidator_StrictCollectionReportsMissingAndOutdatedPackDependencies()
+    {
+        var dependent = ContentPackLoader.LoadJson("""
+        {
+          "id": "roster-pack",
+          "dependencies": [
+            { "id": "rules-core", "minVersion": "2.0.0" },
+            { "id": "missing-pack", "minVersion": "1.0.0" },
+            { "id": "optional-missing-pack", "optional": true }
+          ]
+        }
+        """);
+        var rules = ContentPackLoader.LoadJson("""
+        {
+          "id": "rules-core",
+          "version": "1.5.0"
+        }
+        """);
+
+        var result = ContentPackValidator.ValidateStrict(dependent, rules);
+
+        Assert.Contains(result.Issues, HasIssue("outdated-dependency", "dependencies.rules-core.minVersion"));
+        Assert.Contains(result.Issues, HasIssue("missing-dependency", "dependencies.missing-pack"));
+        Assert.DoesNotContain(result.Issues, issue => issue.Code == "missing-dependency" && issue.Path == "dependencies.optional-missing-pack");
+    }
+
+    [Fact]
+    public void ContentPackComposer_ComposeStrictRejectsUnsatisfiedPackDependencies()
+    {
+        var pack = ContentPackLoader.LoadJson("""
+        {
+          "id": "roster-pack",
+          "dependencies": [
+            { "id": "rules-core", "minVersion": "1.0.0" }
+          ]
+        }
+        """);
+
+        var exception = Assert.Throws<ContentValidationException>(() => ContentPackComposer.ComposeStrict("composed-pack", pack));
+
+        Assert.Contains("missing-dependency", exception.Message);
+        Assert.Contains("rules-core", exception.Message);
     }
 
     private static Predicate<ContentPackValidationIssue> HasIssue(string code, string path)

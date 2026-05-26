@@ -324,6 +324,9 @@ Implemented:
   `volume` and `delayMs`, assets can opt into categories through
   `audioCategoryId`, and `SuppaBattle.Arena` applies category volume plus
   music ducking for high-priority effects.
+- Presentation packs can declare reusable `assetRoots` and assign assets to
+  those roots with `assetRootId`, allowing host-resolved shared or external
+  asset folders without copying files into each pack.
 - Presentation packs can declare affinity-level visual styles with accent and
   foreground colors, and `SuppaBattle.Arena` uses them to tint technique action
   buttons without encoding source-specific type names in the host.
@@ -380,7 +383,9 @@ Host GUI-parity progress in `SuppaBattle.Arena`:
    explicit non-GPU fallbacks and feature flags.
 15. `Done in SuppaBattle.Arena`: add sound/music asset categories, embedded
    sound timing hooks, category volume, and host music ducking.
-16. `Next`: revisit adaptive music transitions or asset-root metadata only when
+16. `Done in SuppaBattle.Arena`: add asset-root metadata so packs can reference
+   shared or host-provided asset folders without copying files.
+17. `Next`: revisit adaptive music transitions only when
    private parity or authoring tooling needs a concrete reusable contract.
 
 ## Milestone 7: Tooling And Validation
@@ -400,7 +405,10 @@ Implemented:
   report engine-version, ruleset-version, content-hash, and event-log drift.
 - `SuppaBattle.Arena` can load container pack roots with ordered child packs,
   compose them into one session, and resolve presentation assets relative to the
-  declaring child pack.
+  declaring child pack or its declared asset roots.
+- Packs can declare `version` plus required or optional dependencies with
+  `minVersion`; strict validation and `SuppaBattle.Arena` loading report missing
+  or outdated required packs before play.
 - `SuppaBattle.Arena` versions a self-contained local compatibility pack for
   repeatable host-level playback checks.
 - `SuppaBattle.Arena` desktop smoke tests cover local pack asset resolution,
@@ -412,7 +420,6 @@ Remaining:
   snapshots in ignored local artifacts or a separate private repo. Arena's local
   compatibility pack is a useful host smoke target, not the full private suite.
 - `Medium`: broken locale coverage.
-- `Medium`: pack dependency metadata.
 - `Medium`: schema snapshots and migration versioning.
 - `Medium`: pack-author docs with examples for a new combatant, a new technique,
   and a new visual primitive.

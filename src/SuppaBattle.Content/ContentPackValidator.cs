@@ -62,7 +62,37 @@ public static class ContentPackValidator
     {
         ArgumentNullException.ThrowIfNull(pack);
 
+        return ValidateStrict([pack]);
+    }
+
+    public static ContentPackValidationResult ValidateStrict(params ContentPackDefinition[] packs)
+    {
+        ArgumentNullException.ThrowIfNull(packs);
+
         var issues = new List<ContentPackValidationIssue>();
+        foreach (var pack in packs)
+        {
+            ValidatePack(pack, issues);
+        }
+
+        ValidateDependencies(packs, issues);
+
+        return new ContentPackValidationResult(issues);
+    }
+
+    public static ContentPackValidationResult ValidateDependencyMetadata(params ContentPackDefinition[] packs)
+    {
+        ArgumentNullException.ThrowIfNull(packs);
+
+        var issues = new List<ContentPackValidationIssue>();
+        ValidateDependencies(packs, issues);
+        return new ContentPackValidationResult(issues);
+    }
+
+    private static void ValidatePack(
+        ContentPackDefinition pack,
+        ICollection<ContentPackValidationIssue> issues)
+    {
         var ruleset = pack.Ruleset;
         var affinityIds = ruleset.Affinities.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var tokenIds = ruleset.Tokens.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -79,8 +109,58 @@ public static class ContentPackValidator
         ValidateTechniques(ruleset, affinityIds, traitSlotIds, tokenIds, techniqueIds, issues);
         ValidateCombatants(ruleset, affinityIds, traitSlotIds, traitIds, traitsById, techniqueIds, statProfileIds, assetIds, issues);
         ValidatePresentation(pack.Presentation, assetIds, tokenIds, traitIds, affinityIds, issues);
+    }
 
-        return new ContentPackValidationResult(issues);
+    private static void ValidateDependencies(
+        IReadOnlyCollection<ContentPackDefinition> packs,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        var byId = new Dictionary<string, ContentPackDefinition>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pack in packs)
+        {
+            byId[pack.Id] = pack;
+        }
+
+        foreach (var pack in packs)
+        {
+            foreach (var dependency in pack.Dependencies)
+            {
+                if (!byId.TryGetValue(dependency.Id, out var resolved))
+                {
+                    if (!dependency.Optional)
+                    {
+                        AddError(
+                            "missing-dependency",
+                            $"dependencies.{dependency.Id}",
+                            $"Pack '{pack.Id}' requires missing pack '{dependency.Id}'.",
+                            issues);
+                    }
+
+                    continue;
+                }
+
+                if (!string.IsNullOrWhiteSpace(dependency.MinVersion)
+                    && !IsVersionAtLeast(resolved.Version, dependency.MinVersion))
+                {
+                    AddError(
+                        "outdated-dependency",
+                        $"dependencies.{dependency.Id}.minVersion",
+                        $"Pack '{pack.Id}' requires pack '{dependency.Id}' >= {dependency.MinVersion}, but version {resolved.Version} was provided.",
+                        issues);
+                }
+            }
+        }
+    }
+
+    private static bool IsVersionAtLeast(string actual, string required)
+    {
+        if (Version.TryParse(actual, out var actualVersion)
+            && Version.TryParse(required, out var requiredVersion))
+        {
+            return actualVersion >= requiredVersion;
+        }
+
+        return string.Compare(actual, required, StringComparison.OrdinalIgnoreCase) >= 0;
     }
 
     private static void ValidateAffinityChart(
@@ -511,21 +591,31 @@ public static class ContentPackValidator
     {
         var animationIds = presentation.Animations.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var audioCategoryIds = presentation.AudioCategories.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var assetRootIds = presentation.AssetRoots.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         foreach (var asset in presentation.Assets)
         {
-            if (string.IsNullOrWhiteSpace(asset.AudioCategoryId))
+            if (!string.IsNullOrWhiteSpace(asset.AudioCategoryId))
             {
-                continue;
+                RequireKnown(
+                    audioCategoryIds,
+                    asset.AudioCategoryId,
+                    "missing-audio-category",
+                    $"presentation.assets.{asset.Id}.audioCategoryId",
+                    $"Asset '{asset.Id}' references missing audio category '{asset.AudioCategoryId}'.",
+                    issues);
             }
 
-            RequireKnown(
-                audioCategoryIds,
-                asset.AudioCategoryId,
-                "missing-audio-category",
-                $"presentation.assets.{asset.Id}.audioCategoryId",
-                $"Asset '{asset.Id}' references missing audio category '{asset.AudioCategoryId}'.",
-                issues);
+            if (!string.IsNullOrWhiteSpace(asset.AssetRootId))
+            {
+                RequireKnown(
+                    assetRootIds,
+                    asset.AssetRootId,
+                    "missing-asset-root",
+                    $"presentation.assets.{asset.Id}.assetRootId",
+                    $"Asset '{asset.Id}' references missing asset root '{asset.AssetRootId}'.",
+                    issues);
+            }
         }
 
         foreach (var animation in presentation.Animations)
