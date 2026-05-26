@@ -495,6 +495,11 @@ public sealed record BlinkActorStep(
 
 public sealed record ResetActorVisualStep(ActorAnchor Actor) : AnimationStep;
 
+public sealed record SetActorVisibilityStep(
+    ActorAnchor Actor,
+    bool IsVisible,
+    decimal? Opacity = null) : AnimationStep;
+
 public sealed record PrepareEntryPoseStep(
     ActorAnchor Actor,
     decimal BackOffset,
@@ -515,6 +520,34 @@ public sealed record TintActorStep(
     int DurationMs,
     int FadeInMs,
     int FadeOutMs) : AnimationStep;
+
+public sealed record BurrowActorStep(
+    ActorAnchor Actor,
+    string SurfaceAssetId,
+    decimal SurfaceSizePixels,
+    int DurationMs,
+    AnimationEasing Easing,
+    string Layer) : AnimationStep
+{
+    public override IEnumerable<string> ReferencedAssetIds()
+    {
+        yield return SurfaceAssetId;
+    }
+}
+
+public sealed record EmergeActorStep(
+    ActorAnchor Actor,
+    string SurfaceAssetId,
+    decimal SurfaceSizePixels,
+    int DurationMs,
+    AnimationEasing Easing,
+    string Layer) : AnimationStep
+{
+    public override IEnumerable<string> ReferencedAssetIds()
+    {
+        yield return SurfaceAssetId;
+    }
+}
 
 public sealed record SpawnProjectileStep(
     string SpriteKey,

@@ -127,6 +127,7 @@ Status values:
 | Timeline token overlays | Done | `showTokenOverlay` binds a temporary visual overlay asset to a token id, target anchor, layer, duration, and loop flag with strict token/asset validation. |
 | Render layer routing | Local | `SuppaBattle.Arena` maps existing `layer` hints and front/back anchors into bounded background, between-actor, front-actor, scene-overlay, and top-overlay canvases. |
 | Persistent visual attachments | Local | Packs can declare token-keyed combatant, side, or field attachments with strict token/asset validation; `SuppaBattle.Arena` projects active attachments from screen state and mounts/unmounts them through renderer-owned layers during playback. |
+| Actor visibility/subsurface steps | Done | `setActorVisibility`, `burrowActor`, and `emergeActor` let packs hide, reveal, and clip combatants through asset-backed surface effects without source-specific move names. |
 | Lifecycle choreography | Done | Actor `fadeActor`, `scaleActor` (including optional `scaleX`/`scaleY`), `blinkActor`, `resetActorVisual`, `prepareEntryPose`, and actor sound steps support pack-authored fail, KO, faint, switch-out, and switch-in timelines. |
 | Camera/shake/zoom | Done | `shakeCamera` and `zoomCamera` steps can target the scene or a battle/layout anchor with declarative duration and magnitude/scale. |
 | Particle emission | Done | `emitParticles` emits a referenced particle asset from a battle/layout anchor with count, spread radius, duration, particle lifetime, and layer. |

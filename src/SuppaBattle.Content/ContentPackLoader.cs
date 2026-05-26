@@ -625,6 +625,10 @@ public static class ContentPackLoader
                 OptionalDecimalAtLeast(element, "minimumOpacity", 0m, 0m)),
             "resetactorvisual" => new ResetActorVisualStep(
                 ParseEnum<ActorAnchor>(RequiredString(element, "actor"))),
+            "setactorvisibility" => new SetActorVisibilityStep(
+                ParseEnum<ActorAnchor>(RequiredString(element, "actor")),
+                OptionalBool(element, "isVisible", true),
+                OptionalNullableDecimalAtLeast(element, "opacity", 0m)),
             "prepareentrypose" => new PrepareEntryPoseStep(
                 ParseEnum<ActorAnchor>(RequiredString(element, "actor")),
                 OptionalDecimalAtLeast(element, "backOffset", 44m, 0m),
@@ -643,6 +647,20 @@ public static class ContentPackLoader
                 OptionalIntAtLeast(element, "durationMs", 0, 0),
                 OptionalIntAtLeast(element, "fadeInMs", 0, 0),
                 OptionalIntAtLeast(element, "fadeOutMs", 0, 0)),
+            "burrowactor" => new BurrowActorStep(
+                ParseEnum<ActorAnchor>(RequiredString(element, "actor")),
+                RequiredString(element, "surfaceAssetId"),
+                OptionalDecimalAtLeast(element, "surfaceSizePixels", 84m, 0m),
+                OptionalIntAtLeast(element, "durationMs", 420, 0),
+                ParseEnum<AnimationEasing>(OptionalString(element, "easing") ?? "cubicEaseIn"),
+                OptionalString(element, "layer") ?? "front-actor"),
+            "emergeactor" => new EmergeActorStep(
+                ParseEnum<ActorAnchor>(RequiredString(element, "actor")),
+                RequiredString(element, "surfaceAssetId"),
+                OptionalDecimalAtLeast(element, "surfaceSizePixels", 84m, 0m),
+                OptionalIntAtLeast(element, "durationMs", 360, 0),
+                ParseEnum<AnimationEasing>(OptionalString(element, "easing") ?? "cubicEaseOut"),
+                OptionalString(element, "layer") ?? "front-actor"),
             "spawnprojectile" => new SpawnProjectileStep(
                 RequiredString(element, "spriteKey"),
                 ParseEnum<ActorAnchor>(RequiredString(element, "origin")),

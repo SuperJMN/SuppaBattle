@@ -1022,6 +1022,93 @@ public sealed class ContentPackTests
     }
 
     [Fact]
+    public void JsonPackLoader_LoadsActorBurrowEmergeAndVisibilitySteps()
+    {
+        const string json = """
+        {
+          "id": "actor-transition-pack",
+          "presentation": {
+            "animations": [
+              {
+                "id": "subsurface-demo",
+                "root": {
+                  "kind": "sequence",
+                  "steps": [
+                    {
+                      "kind": "burrowActor",
+                      "actor": "user",
+                      "surfaceAssetId": "soil",
+                      "surfaceSizePixels": 84,
+                      "durationMs": 420,
+                      "easing": "cubicEaseIn",
+                      "layer": "front-actor"
+                    },
+                    {
+                      "kind": "setActorVisibility",
+                      "actor": "user",
+                      "isVisible": false
+                    },
+                    {
+                      "kind": "setActorVisibility",
+                      "actor": "user",
+                      "isVisible": true,
+                      "opacity": 0
+                    },
+                    {
+                      "kind": "emergeActor",
+                      "actor": "user",
+                      "surfaceAssetId": "soil",
+                      "surfaceSizePixels": 84,
+                      "durationMs": 360,
+                      "easing": "cubicEaseOut",
+                      "layer": "front-actor"
+                    }
+                  ]
+                }
+              }
+            ],
+            "assets": [
+              { "id": "soil", "path": "effects/soil.png", "kind": "sprite" }
+            ]
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+        var sequence = Assert.IsType<SequenceStep>(pack.Presentation.GetAnimation("subsurface-demo").Root);
+
+        var burrow = sequence.Steps[0];
+        Assert.Equal("BurrowActorStep", burrow.GetType().Name);
+        Assert.Equal(ActorAnchor.User, StepProperty<ActorAnchor>(burrow, "Actor"));
+        Assert.Equal("soil", StepProperty<string>(burrow, "SurfaceAssetId"));
+        Assert.Equal(84m, StepProperty<decimal>(burrow, "SurfaceSizePixels"));
+        Assert.Equal(420, StepProperty<int>(burrow, "DurationMs"));
+        Assert.Equal(AnimationEasing.CubicEaseIn, StepProperty<AnimationEasing>(burrow, "Easing"));
+        Assert.Equal("front-actor", StepProperty<string>(burrow, "Layer"));
+
+        var hide = sequence.Steps[1];
+        Assert.Equal("SetActorVisibilityStep", hide.GetType().Name);
+        Assert.Equal(ActorAnchor.User, StepProperty<ActorAnchor>(hide, "Actor"));
+        Assert.False(StepProperty<bool>(hide, "IsVisible"));
+        Assert.Null(StepProperty<decimal?>(hide, "Opacity"));
+
+        var show = sequence.Steps[2];
+        Assert.Equal("SetActorVisibilityStep", show.GetType().Name);
+        Assert.True(StepProperty<bool>(show, "IsVisible"));
+        Assert.Equal(0m, StepProperty<decimal?>(show, "Opacity"));
+
+        var emerge = sequence.Steps[3];
+        Assert.Equal("EmergeActorStep", emerge.GetType().Name);
+        Assert.Equal(ActorAnchor.User, StepProperty<ActorAnchor>(emerge, "Actor"));
+        Assert.Equal("soil", StepProperty<string>(emerge, "SurfaceAssetId"));
+        Assert.Equal(360, StepProperty<int>(emerge, "DurationMs"));
+        Assert.Equal(AnimationEasing.CubicEaseOut, StepProperty<AnimationEasing>(emerge, "Easing"));
+
+        Assert.Equal(["soil", "soil"], sequence.ReferencedAssetIds());
+        pack.Presentation.Validate();
+    }
+
+    [Fact]
     public void JsonPackLoader_LoadsBattleEventSyncStepsForImpactFrames()
     {
         const string json = """
@@ -2716,6 +2803,13 @@ public sealed class ContentPackTests
         return issue => issue.Severity == ContentPackValidationSeverity.Error
                         && issue.Code == code
                         && issue.Path == path;
+    }
+
+    private static T? StepProperty<T>(AnimationStep step, string propertyName)
+    {
+        var property = step.GetType().GetProperty(propertyName)
+                       ?? throw new InvalidOperationException($"Step property '{propertyName}' was not found.");
+        return (T?)property.GetValue(step);
     }
 
     private static Predicate<ContentPackValidationIssue> HasWarning(string code, string path)

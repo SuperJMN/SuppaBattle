@@ -297,6 +297,9 @@ Implemented:
   scale (`scaleX`/`scaleY`), blink, visual reset, and prepare-entry pose. The
   public sample pack includes generic `faint`, `switch-out`, and `switch-in`
   animations using those primitives.
+- Actor visibility and subsurface primitives cover `setActorVisibility`,
+  `burrowActor`, and `emergeActor`, including asset-backed surface effects and
+  host-side clipping for two-phase airborne or underground choreography.
 - `SuppaBattle.Arena` uses pack-authored or generic lifecycle cues for KO,
   switch-out, and switch-in presentation frames.
 - Packs can also author generic `fail` and `ko` choreography, with
@@ -305,8 +308,8 @@ Implemented:
 - The reference-app scan has been promoted into agnostic presentation
   primitives for `repeat`, `rotateActor`, `tintActor`, `screenTint`, `beam`,
   `arcProjectile`, `arcProjectileBarrage`, `fallingSprites`, and
-  `orbitSprites`, with loader coverage, Arena explorer probes, and host
-  playback support.
+  `orbitSprites`, actor visibility, and actor subsurface movement, with loader
+  coverage, Arena explorer probes, and host playback support.
 - A local compatibility presentation pack now uses those primitives for beam,
   hazard, weather, falling-impact, orbiting-status, and repeated-movement
   choreography examples.
@@ -371,7 +374,8 @@ Host GUI-parity progress in `SuppaBattle.Arena`:
    for faint, knockout, switch-out, and switch-in presentation frames.
 10. `Done in SuppaBattle.Arena`: add reference-derived presentation primitives
    for repeat, actor rotation/tint, screen tint, beams, arc projectiles,
-   falling sprites, and orbiting sprites before richer shader variants.
+   falling sprites, orbiting sprites, actor visibility, and actor subsurface
+   movement before richer shader variants.
 11. `Done in SuppaBattle.Arena`: broaden GUI-side sync coverage for
    repeated/detail-filtered events and non-HP updates.
 12. `Done in SuppaBattle.Arena`: formalize feature flags and fallback policy
