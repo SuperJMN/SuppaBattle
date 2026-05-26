@@ -110,6 +110,7 @@ public static class ContentPackComposer
         var assets = new Dictionary<string, AssetDefinition>(StringComparer.OrdinalIgnoreCase);
         var visualAttachments = new Dictionary<string, VisualAttachmentDefinition>(StringComparer.OrdinalIgnoreCase);
         var affinityStyles = new Dictionary<string, AffinityStyleDefinition>(StringComparer.OrdinalIgnoreCase);
+        var audioCategories = new Dictionary<string, AudioCategoryDefinition>(StringComparer.OrdinalIgnoreCase);
         TechniqueResourceStyleDefinition? techniqueResourceStyle = null;
         string? battleThemeAssetId = null;
         string? battleBackgroundAssetId = null;
@@ -135,6 +136,11 @@ public static class ContentPackComposer
             foreach (var style in presentation.AffinityStyles)
             {
                 affinityStyles[style.AffinityId] = style;
+            }
+
+            foreach (var category in presentation.AudioCategories)
+            {
+                audioCategories[category.Id] = category;
             }
 
             if (presentation.TechniqueResourceStyle is not null)
@@ -163,7 +169,8 @@ public static class ContentPackComposer
             battleBackgroundAssetId,
             affinityStyles.Values.ToArray(),
             techniqueResourceStyle,
-            battleText);
+            battleText,
+            audioCategories.Values.ToArray());
     }
 
     private static BattleTextDefinition? MergeBattleText(BattleTextDefinition? current, BattleTextDefinition? overlay)

@@ -10,13 +10,16 @@ public sealed record PresentationDefinition(
     string? BattleBackgroundAssetId = null,
     IReadOnlyList<AffinityStyleDefinition>? AffinityStyles = null,
     TechniqueResourceStyleDefinition? TechniqueResourceStyle = null,
-    BattleTextDefinition? BattleText = null)
+    BattleTextDefinition? BattleText = null,
+    IReadOnlyList<AudioCategoryDefinition>? AudioCategories = null)
 {
     public IReadOnlyList<AffinityStyleDefinition> AffinityStyles { get; init; } = AffinityStyles?.ToArray() ?? [];
 
     public TechniqueResourceStyleDefinition? TechniqueResourceStyle { get; init; } = TechniqueResourceStyle;
 
     public BattleTextDefinition? BattleText { get; init; } = BattleText;
+
+    public IReadOnlyList<AudioCategoryDefinition> AudioCategories { get; init; } = AudioCategories?.ToArray() ?? [];
 
     public AnimationDefinition GetAnimation(string id)
     {
@@ -28,6 +31,7 @@ public sealed record PresentationDefinition(
     {
         var assetIds = Assets.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var animationIds = Animations.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var audioCategoryIds = AudioCategories.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var animation in Animations)
         {
             foreach (var spriteKey in animation.Root.ReferencedAssetIds())
@@ -58,6 +62,14 @@ public sealed record PresentationDefinition(
             }
         }
 
+        foreach (var asset in Assets)
+        {
+            if (!string.IsNullOrWhiteSpace(asset.AudioCategoryId) && !audioCategoryIds.Contains(asset.AudioCategoryId))
+            {
+                throw new ContentValidationException($"Asset '{asset.Id}' references missing audio category '{asset.AudioCategoryId}'.");
+            }
+        }
+
         if (!string.IsNullOrWhiteSpace(BattleThemeAssetId) && !assetIds.Contains(BattleThemeAssetId))
         {
             throw new ContentValidationException($"Battle theme references missing asset '{BattleThemeAssetId}'.");
@@ -72,7 +84,23 @@ public sealed record PresentationDefinition(
 
 public sealed record AnimationDefinition(string Id, AnimationStep Root);
 
-public sealed record AssetDefinition(string Id, string Path, string Kind);
+public sealed record AssetDefinition(string Id, string Path, string Kind, string? AudioCategoryId = null);
+
+public enum AudioCategoryRole
+{
+    SoundEffect,
+    Music,
+    Ambient,
+    Ui,
+    Voice,
+}
+
+public sealed record AudioCategoryDefinition(
+    string Id,
+    AudioCategoryRole Role = AudioCategoryRole.SoundEffect,
+    decimal Volume = 1m,
+    decimal? DuckMusicTo = null,
+    int DuckReleaseMs = 0);
 
 public sealed record AffinityStyleDefinition(
     string AffinityId,
@@ -380,7 +408,7 @@ public enum PresentationFeature
 
 public sealed record WaitStep(int DurationMs) : AnimationStep;
 
-public sealed record PlaySoundStep(string SoundId, decimal Pitch = 1m) : AnimationStep
+public sealed record PlaySoundStep(string SoundId, decimal Pitch = 1m, decimal Volume = 1m, int DelayMs = 0) : AnimationStep
 {
     public override IEnumerable<string> ReferencedAssetIds()
     {
@@ -391,7 +419,9 @@ public sealed record PlaySoundStep(string SoundId, decimal Pitch = 1m) : Animati
 public sealed record PlayActorSoundStep(
     ActorAnchor Actor,
     string SoundId,
-    decimal Pitch) : AnimationStep
+    decimal Pitch,
+    decimal Volume = 1m,
+    int DelayMs = 0) : AnimationStep
 {
     public override IEnumerable<string> ReferencedAssetIds()
     {

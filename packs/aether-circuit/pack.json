@@ -364,6 +364,9 @@
     ]
   },
   "presentation": {
+    "audioCategories": [
+      { "id": "impact", "role": "soundEffect", "volume": 0.88, "duckMusicTo": 0.3, "duckReleaseMs": 180 }
+    ],
     "animations": [
       {
         "id": "phase-guard",
@@ -496,8 +499,8 @@
       }
     ],
     "assets": [
-      { "id": "solar-lance", "path": "sounds/solar-lance.wav", "kind": "sound" },
-      { "id": "triple-spark", "path": "sounds/triple-spark.wav", "kind": "sound" },
+      { "id": "solar-lance", "path": "sounds/solar-lance.wav", "kind": "sound", "audioCategoryId": "impact" },
+      { "id": "triple-spark", "path": "sounds/triple-spark.wav", "kind": "sound", "audioCategoryId": "impact" },
       { "id": "phase-guard-overlay", "path": "overlays/phase-guard.gif", "kind": "animatedSprite" },
       { "id": "solar-lance-bolt", "path": "effects/solar-lance-bolt.png", "kind": "sprite" },
       { "id": "solar-spark-particle", "path": "effects/solar-spark-particle.png", "kind": "particleSprite" },

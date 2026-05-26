@@ -66,7 +66,8 @@ Current reference-pack gap snapshot:
   selector can express the behavior without a source-specific branch.
 - `P4 / Presentation`: pack-authored presentation covers the main playback
   primitives used by the host, including trails and feature-gated shader
-  effects. Richer audio categories/timing remain presentation-parity work.
+  effects, plus declarative audio categories, sound timing offsets, volume, and
+  host music ducking.
 - `Out of Core`: adventure/tower maps, shops, recruitment, mastery/training
   loops, economy, and reward screens remain host progression systems. They
   should compile into battle inputs and consume battle summaries rather than
@@ -318,6 +319,11 @@ Implemented:
   feature-gated `shaderEffect` steps for pack-provided Skia shaders. Shader
   effects must keep declarative non-GPU fallback branches; `SuppaBattle.Arena`
   executes both paths and includes local compatibility examples.
+- Presentation packs can declare audio categories for music, sound effects, UI,
+  ambient, and voice-style playback. Sound steps can carry pack-authored
+  `volume` and `delayMs`, assets can opt into categories through
+  `audioCategoryId`, and `SuppaBattle.Arena` applies category volume plus
+  music ducking for high-priority effects.
 - Presentation packs can declare affinity-level visual styles with accent and
   foreground colors, and `SuppaBattle.Arena` uses them to tint technique action
   buttons without encoding source-specific type names in the host.
@@ -331,8 +337,8 @@ Remaining:
   `lifetime`, and `visual` concepts. New primitives should be reusable across
   packs and techniques; source-specific vocabulary, one-off effect names, and
   arbitrary renderer escape hatches stay out of the public engine surface.
-- `Medium`: sound/music asset categories, embedded timing hooks, and richer
-  audio events.
+- `Medium`: richer adaptive music transitions, crossfades, or stem-style events
+  remain host-policy work until a pack needs them.
 
 Host GUI-parity progress in `SuppaBattle.Arena`:
 
@@ -372,8 +378,10 @@ Host GUI-parity progress in `SuppaBattle.Arena`:
    non-empty timelines, and nonblank battle/explorer rendering.
 14. `Done in SuppaBattle.Arena`: add trails and shader effect primitives with
    explicit non-GPU fallbacks and feature flags.
-15. `Next`: add sound/music asset categories, embedded timing hooks, and richer
-   audio events.
+15. `Done in SuppaBattle.Arena`: add sound/music asset categories, embedded
+   sound timing hooks, category volume, and host music ducking.
+16. `Next`: revisit adaptive music transitions or asset-root metadata only when
+   private parity or authoring tooling needs a concrete reusable contract.
 
 ## Milestone 7: Tooling And Validation
 
@@ -472,7 +480,7 @@ Recommended modeling:
   separate localization pack.
 - Whether unresolved references should be warnings by default and errors only in
   strict composed validation.
-- Which richer audio timing and category model belongs in the public
-  presentation contract versus host-specific playback policy.
+- Which adaptive music transition model belongs in the public presentation
+  contract versus host-specific playback policy.
 - How much of the host progression/battle-summary contract belongs in a shared
   package versus each host application.

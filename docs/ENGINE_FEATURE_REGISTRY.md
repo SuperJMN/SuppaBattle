@@ -103,12 +103,12 @@ Status values:
 
 | Feature | Status | Notes |
 |---|---|---|
-| Asset declarations | Done | Assets have id, path, and kind. |
+| Asset declarations | Done | Assets have id, path, kind, and optional `audioCategoryId` for playable audio assets. |
 | Sequence/parallel animation steps | Done | Basic timeline structure exists. |
 | Repeat animation step | Done | `repeat` runs a nested animation step a bounded number of times for rapid dash, wobble, or multi-hit authoring without duplicating JSON. |
 | Feature gates | Done | `featureGate` lets packs require audio, music, animated sprites, particles, camera transforms, expensive effects, or GPU effects for a nested step and provide a validated fallback branch. |
 | Wait/timing step | Done | `wait` can pause a timeline without adding a visual or audio effect. |
-| Sound steps | Done | `playSound` can reference a fixed sound id; `playActorSound` can resolve an actor-scoped sound id template such as `{archetype}-cry`; both accept pack-authored `pitch` values. |
+| Sound steps | Done | `playSound` can reference a fixed sound id; `playActorSound` can resolve an actor-scoped sound id template such as `{archetype}-cry`; both accept pack-authored `pitch`, `volume`, and `delayMs` values. |
 | Actor motion/impact steps | Done | `lunge`, `shiftActor`, `returnActor`, and `shakeActor` cover basic combatant motion and hit feedback with easing where relevant. |
 | Actor transform/color accents | Done | `rotateActor` and `tintActor` cover sustained wobble/spin and non-instant color overlays without source-specific effect names. |
 | Projectile step | Done | `spawnProjectile` references sprite assets and actor/layout anchors. |
@@ -138,7 +138,7 @@ Status values:
 | Affinity visual styles | Done | Presentation packs can declare `affinityStyles` with `accentColor` and optional `foregroundColor`; strict validation checks referenced affinities and hex colors, and hosts can use them for action UI. |
 | Technique resource presentation | Done | Presentation packs can declare `techniqueResourceStyle` localized labels; hosts can show tracked technique resources without source-specific terminology. |
 | Shader effects | Done | `shaderEffect` references a pack shader asset, origin/destination anchors, duration, easing, layer, and typed uniforms; packs should wrap GPU-dependent usage in `featureGate: GpuEffects` with a non-GPU fallback branch. |
-| Audio categories | Planned | Sound effects, UI sounds, music, and ducking rules. |
+| Audio categories | Done | Presentation packs can declare music, sound-effect, ambient, UI, and voice categories with volume and optional music ducking; `SuppaBattle.Arena` resolves category metadata and applies it during playback. |
 | Asset pack roots | Planned | Needed to reference host-provided asset roots without copying files. |
 
 ## Public/Private Compatibility Boundary

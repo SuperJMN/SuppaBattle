@@ -386,6 +386,26 @@ public sealed class ContentPackTests
     }
 
     [Fact]
+    public void StrictValidation_RejectsAudioAssetsWithMissingCategories()
+    {
+        var pack = ContentPackLoader.LoadJson("""
+        {
+          "id": "bad-audio-category",
+          "presentation": {
+            "assets": [
+              { "id": "hit", "path": "audio/hit.wav", "kind": "sound", "audioCategoryId": "impact" }
+            ]
+          }
+        }
+        """);
+
+        var result = ContentPackValidator.ValidateStrict(pack);
+
+        var issue = Assert.Single(result.Issues, x => x.Code == "missing-audio-category");
+        Assert.Equal("presentation.assets.hit.audioCategoryId", issue.Path);
+    }
+
+    [Fact]
     public void PresentationDefinition_RejectsMissingAssetReferences()
     {
         var presentation = new PresentationDefinition(
@@ -693,6 +713,52 @@ public sealed class ContentPackTests
 
         Assert.Equal("hit", root.SoundId);
         Assert.Equal(0.8m, root.Pitch);
+    }
+
+    [Fact]
+    public void JsonPackLoader_LoadsAudioCategoriesAndSoundStepTiming()
+    {
+        const string json = """
+        {
+          "id": "sound-pack",
+          "presentation": {
+            "audioCategories": [
+              { "id": "impact", "role": "soundEffect", "volume": 0.9, "duckMusicTo": 0.25, "duckReleaseMs": 220 }
+            ],
+            "animations": [
+              {
+                "id": "heavy-hit",
+                "root": {
+                  "kind": "playSound",
+                  "soundId": "hit",
+                  "pitch": 0.8,
+                  "volume": 0.55,
+                  "delayMs": 120
+                }
+              }
+            ],
+            "assets": [
+              { "id": "hit", "path": "audio/hit.wav", "kind": "sound", "audioCategoryId": "impact" }
+            ]
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+
+        var category = Assert.Single(pack.Presentation.AudioCategories);
+        Assert.Equal("impact", category.Id);
+        Assert.Equal(AudioCategoryRole.SoundEffect, category.Role);
+        Assert.Equal(0.9m, category.Volume);
+        Assert.Equal(0.25m, category.DuckMusicTo);
+        Assert.Equal(220, category.DuckReleaseMs);
+        var asset = Assert.Single(pack.Presentation.Assets);
+        Assert.Equal("impact", asset.AudioCategoryId);
+        var root = Assert.IsType<PlaySoundStep>(pack.Presentation.GetAnimation("heavy-hit").Root);
+        Assert.Equal("hit", root.SoundId);
+        Assert.Equal(0.8m, root.Pitch);
+        Assert.Equal(0.55m, root.Volume);
+        Assert.Equal(120, root.DelayMs);
     }
 
     [Fact]

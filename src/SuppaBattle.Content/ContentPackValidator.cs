@@ -510,6 +510,23 @@ public static class ContentPackValidator
         ICollection<ContentPackValidationIssue> issues)
     {
         var animationIds = presentation.Animations.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var audioCategoryIds = presentation.AudioCategories.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var asset in presentation.Assets)
+        {
+            if (string.IsNullOrWhiteSpace(asset.AudioCategoryId))
+            {
+                continue;
+            }
+
+            RequireKnown(
+                audioCategoryIds,
+                asset.AudioCategoryId,
+                "missing-audio-category",
+                $"presentation.assets.{asset.Id}.audioCategoryId",
+                $"Asset '{asset.Id}' references missing audio category '{asset.AudioCategoryId}'.",
+                issues);
+        }
 
         foreach (var animation in presentation.Animations)
         {

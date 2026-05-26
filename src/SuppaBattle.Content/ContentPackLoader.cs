@@ -405,19 +405,31 @@ public static class ContentPackLoader
                 .Select(a => new AssetDefinition(
                     RequiredString(a, "id"),
                     RequiredString(a, "path"),
-                    RequiredString(a, "kind")))
+                    RequiredString(a, "kind"),
+                    OptionalString(a, "audioCategoryId")))
                 .ToArray(),
             OptionalArray(element, "visualAttachments").Select(LoadVisualAttachment).ToArray(),
             OptionalString(element, "battleThemeAssetId"),
             OptionalString(element, "battleBackgroundAssetId"),
             OptionalArray(element, "affinityStyles").Select(LoadAffinityStyle).ToArray(),
             LoadTechniqueResourceStyle(OptionalObject(element, "techniqueResourceStyle")),
-            LoadBattleText(OptionalObject(element, "battleText")));
+            LoadBattleText(OptionalObject(element, "battleText")),
+            OptionalArray(element, "audioCategories").Select(LoadAudioCategory).ToArray());
     }
 
     private static AnimationDefinition LoadAnimation(JsonElement element)
     {
         return new AnimationDefinition(RequiredString(element, "id"), LoadStep(element.GetProperty("root")));
+    }
+
+    private static AudioCategoryDefinition LoadAudioCategory(JsonElement element)
+    {
+        return new AudioCategoryDefinition(
+            RequiredString(element, "id"),
+            ParseEnum<AudioCategoryRole>(OptionalString(element, "role") ?? "soundEffect"),
+            OptionalDecimalAtLeast(element, "volume", 1m, 0m),
+            OptionalNullableDecimalAtLeast(element, "duckMusicTo", 0m),
+            OptionalIntAtLeast(element, "duckReleaseMs", 0, 0));
     }
 
     private static TechniqueResourceStyleDefinition? LoadTechniqueResourceStyle(JsonElement? element)
@@ -546,11 +558,15 @@ public static class ContentPackLoader
             "wait" => new WaitStep(OptionalIntAtLeast(element, "durationMs", 0, 0)),
             "playsound" => new PlaySoundStep(
                 RequiredString(element, "soundId"),
-                OptionalDecimalAtLeast(element, "pitch", 1m, 0m)),
+                OptionalDecimalAtLeast(element, "pitch", 1m, 0m),
+                OptionalDecimalAtLeast(element, "volume", 1m, 0m),
+                OptionalIntAtLeast(element, "delayMs", 0, 0)),
             "playactorsound" => new PlayActorSoundStep(
                 ParseEnum<ActorAnchor>(OptionalString(element, "actor") ?? "user"),
                 RequiredString(element, "soundId"),
-                OptionalDecimalAtLeast(element, "pitch", 1m, 0m)),
+                OptionalDecimalAtLeast(element, "pitch", 1m, 0m),
+                OptionalDecimalAtLeast(element, "volume", 1m, 0m),
+                OptionalIntAtLeast(element, "delayMs", 0, 0)),
             "lunge" => new LungeActorStep(
                 ParseEnum<ActorAnchor>(RequiredString(element, "actor")),
                 OptionalDecimalAtLeast(element, "distance", 0m, 0m),
