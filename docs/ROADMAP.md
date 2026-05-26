@@ -40,6 +40,10 @@ Current reference-pack gap snapshot:
   tokens, presentation assets, and AI hints. The parity harness still needs to
   keep a concrete unsupported-mechanic report next to the generator so exact
   source names/assets/snapshots stay private.
+- `Done in SuppaBattle.Arena / Host preset wiring`: generated combatant presets
+  and profile/build modifiers are exported, engine-supported, exposed by the
+  host team-selection model, and passed into combatant creation by quick-battle
+  and team setup flows so profile-derived stats are exercised in real battles.
 - `P1 -> P3 / Resource fallback`: the engine has a ruleset-level fallback hook,
   but the generated reference ruleset must still wire its existing fallback
   technique into `resourceExhaustion.fallbackTechniqueId`. This is the smallest
@@ -73,8 +77,8 @@ Host progression boundary:
 - A tower, training loop, shop, recruitment system, or mastery-like progression
   layer belongs outside Core.
 - Such a host layer may derive stats, unlock techniques, choose loadouts,
-  assign traits/items, set resources, select encounters, choose seeds, and attach
-  presentation metadata before battle creation.
+  choose presets/builds, assign traits/items, set resources, select encounters,
+  choose seeds, and attach presentation metadata before battle creation.
 - After battle completion, the host layer may read a battle summary to update
   rewards, retries, economy, persistence, training checkpoints, or mastery-like
   progress.
