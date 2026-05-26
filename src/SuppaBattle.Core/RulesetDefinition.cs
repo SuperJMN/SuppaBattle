@@ -134,18 +134,31 @@ public sealed class RulesetDefinition
 
     public CombatantState CreateCombatant(string id, string sideId, string archetypeId, string presetId)
     {
+        return CreateCombatant(id, sideId, archetypeId, presetId, levelOverride: null);
+    }
+
+    public CombatantState CreateCombatant(string id, string sideId, string archetypeId, string presetId, int? levelOverride)
+    {
         var archetype = GetCombatantArchetype(archetypeId);
         var preset = archetype.Presets.FirstOrDefault(x => string.Equals(x.Id, presetId, StringComparison.OrdinalIgnoreCase))
                      ?? throw new InvalidOperationException($"Combatant archetype '{archetypeId}' does not define preset '{presetId}'.");
+        if (levelOverride is < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(levelOverride), "Level override must be at least 1.");
+        }
+
+        var effectivePreset = levelOverride is { } level
+            ? preset with { Level = level }
+            : preset;
         var stats = StatDerivation is null
             ? archetype.Stats
             : StatDerivation.DeriveStats(
                 StatSchema,
                 archetype,
-                preset,
-                preset.StatProfileId is null ? null : FindStatProfile(preset.StatProfileId));
+                effectivePreset,
+                effectivePreset.StatProfileId is null ? null : FindStatProfile(effectivePreset.StatProfileId));
 
-        return CreateCombatant(id, sideId, archetype, stats, preset.TechniqueIds);
+        return CreateCombatant(id, sideId, archetype, stats, effectivePreset.TechniqueIds);
     }
 
     private CombatantState CreateCombatant(
