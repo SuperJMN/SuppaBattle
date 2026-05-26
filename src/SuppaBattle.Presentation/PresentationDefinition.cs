@@ -553,7 +553,8 @@ public sealed record SpawnProjectileStep(
     string SpriteKey,
     ActorAnchor Origin,
     ActorAnchor Destination,
-    int DurationMs) : AnimationStep
+    int DurationMs,
+    decimal SizePixels = 42m) : AnimationStep
 {
     public override IEnumerable<string> ReferencedAssetIds()
     {

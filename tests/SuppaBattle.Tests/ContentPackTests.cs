@@ -889,7 +889,8 @@ public sealed class ContentPackTests
                       "spriteKey": "bolt",
                       "origin": "userBack",
                       "destination": "targetCenter",
-                      "durationMs": 180
+                      "durationMs": 180,
+                      "sizePixels": 126
                     },
                     {
                       "kind": "flash",
@@ -914,6 +915,7 @@ public sealed class ContentPackTests
         var projectile = Assert.IsType<SpawnProjectileStep>(sequence.Steps[0]);
         Assert.Equal("UserBack", projectile.Origin.ToString());
         Assert.Equal("TargetCenter", projectile.Destination.ToString());
+        Assert.Equal(126m, projectile.SizePixels);
 
         var flash = Assert.IsType<FlashStep>(sequence.Steps[1]);
         Assert.Equal("Field", flash.Target.ToString());

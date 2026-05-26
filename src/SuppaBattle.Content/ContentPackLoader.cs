@@ -665,7 +665,8 @@ public static class ContentPackLoader
                 RequiredString(element, "spriteKey"),
                 ParseEnum<ActorAnchor>(RequiredString(element, "origin")),
                 ParseEnum<ActorAnchor>(RequiredString(element, "destination")),
-                OptionalInt(element, "durationMs", 0)),
+                OptionalInt(element, "durationMs", 0),
+                OptionalDecimalAtLeast(element, "sizePixels", 42m, 0m)),
             "projectilebarrage" => new ProjectileBarrageStep(
                 OptionalString(element, "particleAssetId"),
                 ParseEnum<ActorAnchor>(RequiredString(element, "origin")),

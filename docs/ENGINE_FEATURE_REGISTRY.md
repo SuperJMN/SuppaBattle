@@ -111,7 +111,7 @@ Status values:
 | Sound steps | Done | `playSound` can reference a fixed sound id; `playActorSound` can resolve an actor-scoped sound id template such as `{archetype}-cry`; both accept pack-authored `pitch`, `volume`, and `delayMs` values. |
 | Actor motion/impact steps | Done | `lunge`, `shiftActor`, `returnActor`, and `shakeActor` cover basic combatant motion and hit feedback with easing where relevant. |
 | Actor transform/color accents | Done | `rotateActor` and `tintActor` cover sustained wobble/spin and non-instant color overlays without source-specific effect names. |
-| Projectile step | Done | `spawnProjectile` references sprite assets and actor/layout anchors. |
+| Projectile step | Done | `spawnProjectile` references sprite assets, actor/layout anchors, and optional rendered size. |
 | Projectile barrage | Done | `projectileBarrage` can emit multiple directional particles with optional asset, stagger, spread, color, and easing. |
 | Arc projectiles | Done | `arcProjectile` and `arcProjectileBarrage` support sprite-backed parabolic paths, deterministic spread, optional tangent rotation, launch windows, and layer routing. |
 | Beam primitive | Done | `beam` draws a temporary procedural energy line between anchors with color, width, duration, and layer routing. |
