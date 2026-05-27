@@ -740,7 +740,8 @@ public static class ContentPackLoader
                 OptionalInt(element, "startFrame", 0),
                 OptionalInt(element, "frameCount", 0),
                 OptionalInt(element, "frameDurationMs", 0),
-                OptionalBool(element, "loop", false)),
+                OptionalBool(element, "loop", false),
+                OptionalString(element, "layer") ?? "effect"),
             "convergespritepair" => new ConvergeSpritePairStep(
                 RequiredString(element, "firstSpriteKey"),
                 RequiredString(element, "secondSpriteKey"),

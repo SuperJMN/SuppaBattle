@@ -684,7 +684,8 @@ public sealed record PlaySpriteAnimationStep(
     int StartFrame,
     int FrameCount,
     int FrameDurationMs,
-    bool Loop) : AnimationStep
+    bool Loop,
+    string Layer = "effect") : AnimationStep
 {
     public override IEnumerable<string> ReferencedAssetIds()
     {

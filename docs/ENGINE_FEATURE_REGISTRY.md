@@ -120,7 +120,7 @@ Status values:
 | Screen tint | Done | `screenTint` applies a timed full-scene color overlay with independent fade-in, hold, and fade-out phases. |
 | Standard battle anchors | Done | `user`, `target`, `scene`, `userFront`, `userBack`, `userBench`, `targetFront`, `targetBack`, `targetCenter`, `targetBench`, `field`, and `projectileOrigin` load from JSON. |
 | Sprite frame playback | Done | `showSpriteFrame` can display a single indexed frame from a sprite asset at an actor/layout anchor. |
-| Animated sprite playback | Done | `playSpriteAnimation` can target an animated sprite asset or sprite sheet range with frame timing and optional looping. |
+| Animated sprite playback | Done | `playSpriteAnimation` can target an animated sprite asset or sprite sheet range with frame timing, optional looping, and layer routing. |
 | Actor sprite playback control | Done | `setActorAnimationPaused` lets packs pause or resume an actor's mounted sprite playback without naming any source-specific status. |
 | Sprite motion emitters | Done | `fallingSprites` and `orbitSprites` cover rain/hail/rockfall and orbiting weapon/status accents with reusable sprite assets. |
 | Hit synchronization | Done | `syncBattleEvent` timeline cues map impact frames to runtime `BattleEventKind` values, optional source/detail filters, occurrence index, and declarative hit pause. |

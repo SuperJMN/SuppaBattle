@@ -991,7 +991,8 @@ public sealed class ContentPackTests
                       "startFrame": 1,
                       "frameCount": 4,
                       "frameDurationMs": 75,
-                      "loop": true
+                      "loop": true,
+                      "layer": "topOverlay"
                     }
                   ]
                 }
@@ -1021,6 +1022,7 @@ public sealed class ContentPackTests
         Assert.Equal(4, animation.FrameCount);
         Assert.Equal(75, animation.FrameDurationMs);
         Assert.True(animation.Loop);
+        Assert.Equal("topOverlay", animation.Layer);
 
         Assert.Equal(["caster-sheet", "caster-run"], sequence.ReferencedAssetIds());
         pack.Presentation.Validate();
