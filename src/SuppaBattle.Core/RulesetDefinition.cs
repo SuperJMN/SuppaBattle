@@ -132,12 +132,38 @@ public sealed class RulesetDefinition
         return CreateCombatant(id, sideId, archetype, archetype.Stats, archetype.TechniqueIds);
     }
 
+    public CombatantState CreateCombatant(
+        string id,
+        string sideId,
+        string archetypeId,
+        IReadOnlyList<string> selectedTechniqueIds)
+    {
+        var archetype = GetCombatantArchetype(archetypeId);
+        return CreateCombatant(
+            id,
+            sideId,
+            archetype,
+            archetype.Stats,
+            ResolveSelectedTechniqueIds(archetype, archetype.TechniqueIds, selectedTechniqueIds));
+    }
+
     public CombatantState CreateCombatant(string id, string sideId, string archetypeId, string presetId)
     {
         return CreateCombatant(id, sideId, archetypeId, presetId, levelOverride: null);
     }
 
     public CombatantState CreateCombatant(string id, string sideId, string archetypeId, string presetId, int? levelOverride)
+    {
+        return CreateCombatant(id, sideId, archetypeId, presetId, levelOverride, selectedTechniqueIds: null);
+    }
+
+    public CombatantState CreateCombatant(
+        string id,
+        string sideId,
+        string archetypeId,
+        string presetId,
+        int? levelOverride,
+        IReadOnlyList<string>? selectedTechniqueIds)
     {
         var archetype = GetCombatantArchetype(archetypeId);
         var preset = archetype.Presets.FirstOrDefault(x => string.Equals(x.Id, presetId, StringComparison.OrdinalIgnoreCase))
@@ -158,7 +184,51 @@ public sealed class RulesetDefinition
                 effectivePreset,
                 effectivePreset.StatProfileId is null ? null : FindStatProfile(effectivePreset.StatProfileId));
 
-        return CreateCombatant(id, sideId, archetype, stats, effectivePreset.TechniqueIds);
+        return CreateCombatant(
+            id,
+            sideId,
+            archetype,
+            stats,
+            ResolveSelectedTechniqueIds(archetype, effectivePreset.TechniqueIds, selectedTechniqueIds));
+    }
+
+    private IReadOnlyList<string> ResolveSelectedTechniqueIds(
+        CombatantArchetypeDefinition archetype,
+        IReadOnlyList<string> defaultTechniqueIds,
+        IReadOnlyList<string>? selectedTechniqueIds)
+    {
+        if (selectedTechniqueIds is null)
+        {
+            return defaultTechniqueIds;
+        }
+
+        var selected = selectedTechniqueIds
+            .Select(x => RequireId(x, nameof(selectedTechniqueIds)))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        if (selected.Length == 0)
+        {
+            throw new InvalidOperationException($"Combatant archetype '{archetype.Id}' needs at least one selected technique.");
+        }
+
+        var pool = archetype.TechniquePoolIds.Count > 0
+            ? archetype.TechniquePoolIds
+            : defaultTechniqueIds;
+        var poolIds = pool.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var techniqueId in selected)
+        {
+            if (!poolIds.Contains(techniqueId))
+            {
+                throw new InvalidOperationException($"Technique '{techniqueId}' is not in combatant archetype '{archetype.Id}' technique pool.");
+            }
+
+            if (!techniques.ContainsKey(techniqueId))
+            {
+                throw new InvalidOperationException($"Technique '{techniqueId}' is not registered.");
+            }
+        }
+
+        return selected;
     }
 
     private CombatantState CreateCombatant(
