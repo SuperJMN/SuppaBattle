@@ -66,8 +66,7 @@ Current reference-pack gap snapshot:
   selector can express the behavior without a source-specific branch.
 - `P4 / Presentation`: pack-authored presentation covers the main playback
   primitives used by the host, including trails and feature-gated shader
-  effects, plus declarative audio categories, sound timing offsets, volume, and
-  host music ducking.
+  effects, plus declarative audio categories, sound timing offsets, and volume.
 - `Out of Core`: adventure/tower maps, shops, recruitment, mastery/training
   loops, economy, and reward screens remain host progression systems. They
   should compile into battle inputs and consume battle summaries rather than
@@ -325,8 +324,8 @@ Implemented:
 - Presentation packs can declare audio categories for music, sound effects, UI,
   ambient, and voice-style playback. Sound steps can carry pack-authored
   `volume` and `delayMs`, assets can opt into categories through
-  `audioCategoryId`, and `SuppaBattle.Arena` applies category volume plus
-  music ducking for high-priority effects.
+  `audioCategoryId`, and `SuppaBattle.Arena` applies category volume while
+  keeping battle music at its configured level during sound effects.
 - Presentation packs can declare reusable `assetRoots` and assign assets to
   those roots with `assetRootId`, allowing host-resolved shared or external
   asset folders without copying files into each pack.
@@ -386,7 +385,8 @@ Host GUI-parity progress in `SuppaBattle.Arena`:
 14. `Done in SuppaBattle.Arena`: add trails and shader effect primitives with
    explicit non-GPU fallbacks and feature flags.
 15. `Done in SuppaBattle.Arena`: add sound/music asset categories, embedded
-   sound timing hooks, category volume, and host music ducking.
+   sound timing hooks, and category volume while keeping host music steady
+   during effects.
 16. `Done in SuppaBattle.Arena`: add asset-root metadata so packs can reference
    shared or host-provided asset folders without copying files.
 17. `Next`: revisit adaptive music transitions only when

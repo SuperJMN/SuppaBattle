@@ -139,7 +139,7 @@ Status values:
 | Affinity visual styles | Done | Presentation packs can declare `affinityStyles` with `accentColor` and optional `foregroundColor`; strict validation checks referenced affinities and hex colors, and hosts can use them for action UI. |
 | Technique resource presentation | Done | Presentation packs can declare `techniqueResourceStyle` localized labels; hosts can show tracked technique resources without source-specific terminology. |
 | Shader effects | Done | `shaderEffect` references a pack shader asset, origin/destination anchors, duration, easing, layer, and typed uniforms; packs should wrap GPU-dependent usage in `featureGate: GpuEffects` with a non-GPU fallback branch. |
-| Audio categories | Done | Presentation packs can declare music, sound-effect, ambient, UI, and voice categories with volume and optional music ducking; `SuppaBattle.Arena` resolves category metadata and applies it during playback. |
+| Audio categories | Done | Presentation packs can declare music, sound-effect, ambient, UI, and voice categories with volume and optional music-ducking metadata; `SuppaBattle.Arena` resolves category metadata and applies category volume while keeping battle music steady during effects. |
 | Asset pack roots | Done | Presentation packs can declare asset roots and reference them from asset declarations; `SuppaBattle.Arena` resolves local and URI-style roots during pack loading. |
 
 ## Public/Private Compatibility Boundary
