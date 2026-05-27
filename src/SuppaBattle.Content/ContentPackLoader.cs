@@ -629,6 +629,9 @@ public static class ContentPackLoader
                 ParseEnum<ActorAnchor>(RequiredString(element, "actor")),
                 OptionalBool(element, "isVisible", true),
                 OptionalNullableDecimalAtLeast(element, "opacity", 0m)),
+            "setactoranimationpaused" => new SetActorAnimationPausedStep(
+                ParseEnum<ActorAnchor>(RequiredString(element, "actor")),
+                OptionalBool(element, "isPaused", true)),
             "prepareentrypose" => new PrepareEntryPoseStep(
                 ParseEnum<ActorAnchor>(RequiredString(element, "actor")),
                 OptionalDecimalAtLeast(element, "backOffset", 44m, 0m),

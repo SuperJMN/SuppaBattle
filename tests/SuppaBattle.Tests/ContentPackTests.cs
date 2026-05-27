@@ -705,6 +705,49 @@ public sealed class ContentPackTests
     }
 
     [Fact]
+    public void JsonPackLoader_LoadsActorAnimationPauseSteps()
+    {
+        const string json = """
+        {
+          "id": "animation-pause-pack",
+          "presentation": {
+            "animations": [
+              {
+                "id": "status-pause",
+                "root": {
+                  "kind": "sequence",
+                  "steps": [
+                    {
+                      "kind": "setActorAnimationPaused",
+                      "actor": "target",
+                      "isPaused": true
+                    },
+                    {
+                      "kind": "setActorAnimationPaused",
+                      "actor": "user",
+                      "isPaused": false
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+        var sequence = Assert.IsType<SequenceStep>(pack.Presentation.GetAnimation("status-pause").Root);
+
+        var pause = Assert.IsType<SetActorAnimationPausedStep>(sequence.Steps[0]);
+        Assert.Equal(ActorAnchor.Target, pause.Actor);
+        Assert.True(pause.IsPaused);
+
+        var resume = Assert.IsType<SetActorAnimationPausedStep>(sequence.Steps[1]);
+        Assert.Equal(ActorAnchor.User, resume.Actor);
+        Assert.False(resume.IsPaused);
+    }
+
+    [Fact]
     public void JsonPackLoader_LoadsSoundStepPitch()
     {
         const string json = """

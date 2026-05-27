@@ -299,6 +299,9 @@ Implemented:
 - Actor visibility and subsurface primitives cover `setActorVisibility`,
   `burrowActor`, and `emergeActor`, including asset-backed surface effects and
   host-side clipping for two-phase airborne or underground choreography.
+- Actor sprite playback control now covers `setActorAnimationPaused`, allowing
+  pack-authored token feedback to pause or resume a combatant sprite without
+  source-specific engine branches.
 - `SuppaBattle.Arena` uses pack-authored or generic lifecycle cues for KO,
   switch-out, and switch-in presentation frames.
 - Packs can also author generic `fail` and `ko` choreography, with
@@ -307,8 +310,9 @@ Implemented:
 - The reference-app scan has been promoted into agnostic presentation
   primitives for `repeat`, `rotateActor`, `tintActor`, `screenTint`, `beam`,
   `arcProjectile`, `arcProjectileBarrage`, `fallingSprites`, and
-  `orbitSprites`, actor visibility, and actor subsurface movement, with loader
-  coverage, Arena explorer probes, and host playback support.
+  `orbitSprites`, actor visibility, actor sprite playback control, and actor
+  subsurface movement, with loader coverage, Arena explorer probes, and host
+  playback support.
 - A local compatibility presentation pack now uses those primitives for beam,
   hazard, weather, falling-impact, orbiting-status, and repeated-movement
   choreography examples.

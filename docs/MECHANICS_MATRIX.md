@@ -51,6 +51,7 @@ source-specific vocabulary. For technique-by-technique coverage, see
 | Presentation camera controls | `shakeCamera` and `zoomCamera` steps add scene or anchor-focused camera emphasis without asset references | `JsonPackLoader_LoadsCameraShakeAndZoomSteps` |
 | Token-driven presentation overlays | `showTokenOverlay` links token ids to overlay assets, target anchors, layers, duration, and looping | `JsonPackLoader_LoadsTokenOverlaySteps` |
 | Persistent visual attachment definitions | `visualAttachments` links combatant, side, or field tokens to pack-authored assets, anchors, layers, and looping | `JsonPackLoader_LoadsPersistentVisualAttachments`, `Battle_action_mounts_projected_persistent_visual_attachments_during_playback` |
+| Actor sprite playback control | `setActorAnimationPaused` pauses or resumes actor sprite playback as a generic presentation primitive | `JsonPackLoader_LoadsActorAnimationPauseSteps` |
 | Particle presentation bursts | `emitParticles` links a particle asset to an origin anchor, count, spread radius, duration, lifetime, and layer | `JsonPackLoader_LoadsParticleEmissionSteps` |
 
 Before adding a one-off native mechanic, add a failing test here first. If it can

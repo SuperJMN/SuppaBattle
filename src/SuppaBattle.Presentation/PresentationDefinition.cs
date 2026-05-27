@@ -500,6 +500,10 @@ public sealed record SetActorVisibilityStep(
     bool IsVisible,
     decimal? Opacity = null) : AnimationStep;
 
+public sealed record SetActorAnimationPausedStep(
+    ActorAnchor Actor,
+    bool IsPaused) : AnimationStep;
+
 public sealed record PrepareEntryPoseStep(
     ActorAnchor Actor,
     decimal BackOffset,
