@@ -271,12 +271,20 @@ public sealed class RulesetDefinition
         IReadOnlyCollection<string> defenderAffinityIds,
         IReadOnlyDictionary<string, decimal>? overrides = null)
     {
+        return GetAffinityMultiplierBreakdown(attackAffinityId, defenderAffinityIds, overrides).Multiplier;
+    }
+
+    internal AffinityMultiplierBreakdown GetAffinityMultiplierBreakdown(
+        string? attackAffinityId,
+        IReadOnlyCollection<string> defenderAffinityIds,
+        IReadOnlyDictionary<string, decimal>? overrides = null)
+    {
         if (string.IsNullOrWhiteSpace(attackAffinityId))
         {
-            return 1m;
+            return AffinityMultiplierBreakdown.Neutral;
         }
 
-        return AffinityChart.GetMultiplier(attackAffinityId, defenderAffinityIds, overrides);
+        return AffinityChart.GetMultiplierBreakdown(attackAffinityId, defenderAffinityIds, overrides);
     }
 
     internal static string RequireId(string id, string paramName)
@@ -302,6 +310,17 @@ public sealed record AffinityDefinition(string Id, IReadOnlyCollection<string>? 
         return LocalizedDisplayName.Resolve(DisplayNames, locale, string.Empty, Id);
     }
 }
+
+public sealed record AffinityMultiplierBreakdown(
+    decimal Multiplier,
+    IReadOnlyList<AffinityMultiplierFactor> Factors)
+{
+    public static AffinityMultiplierBreakdown Neutral { get; } = new(1m, []);
+}
+
+public sealed record AffinityMultiplierFactor(
+    string DefenderAffinityId,
+    decimal Multiplier);
 
 public sealed class AffinityChart
 {
@@ -345,21 +364,40 @@ public sealed class AffinityChart
         IReadOnlyCollection<string> defenseAffinityIds,
         IReadOnlyDictionary<string, decimal>? overrides)
     {
+        return GetMultiplierBreakdown(attackAffinityId, defenseAffinityIds, overrides).Multiplier;
+    }
+
+    public AffinityMultiplierBreakdown GetMultiplierBreakdown(
+        string attackAffinityId,
+        IReadOnlyCollection<string> defenseAffinityIds,
+        IReadOnlyDictionary<string, decimal>? overrides = null)
+    {
         var product = 1m;
+        var factors = new List<AffinityMultiplierFactor>();
         var attack = Normalize(attackAffinityId);
         foreach (var defenseAffinityId in defenseAffinityIds)
         {
             if (TryGetOverride(overrides, defenseAffinityId, out var overrideMultiplier))
             {
                 product *= overrideMultiplier;
+                AddFactor(factors, defenseAffinityId, overrideMultiplier);
             }
             else if (multipliers.TryGetValue((attack, Normalize(defenseAffinityId)), out var multiplier))
             {
                 product *= multiplier;
+                AddFactor(factors, defenseAffinityId, multiplier);
             }
         }
 
-        return product;
+        return new AffinityMultiplierBreakdown(product, factors);
+    }
+
+    private static void AddFactor(List<AffinityMultiplierFactor> factors, string defenseAffinityId, decimal multiplier)
+    {
+        if (multiplier != 1m)
+        {
+            factors.Add(new AffinityMultiplierFactor(defenseAffinityId, multiplier));
+        }
     }
 
     private static bool TryGetOverride(

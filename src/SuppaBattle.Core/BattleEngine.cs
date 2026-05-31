@@ -296,7 +296,7 @@ public sealed class BattleEngine
             var offense = user.GetEffectiveStat(ruleset.StatSchema.GetOffenseStat(technique.CategoryId));
             var defense = target.GetEffectiveStat(ruleset.StatSchema.GetDefenseStat(technique.CategoryId));
             var baseDamage = CalculateBaseDamage(technique, user, offense, defense);
-            var affinity = ruleset.GetAffinityMultiplier(
+            var affinity = ruleset.GetAffinityMultiplierBreakdown(
                 technique.AffinityId,
                 target.AffinityIds,
                 technique.AffinityMultiplierOverrides);
@@ -348,28 +348,28 @@ public sealed class BattleEngine
         TechniqueDefinition technique,
         CombatantState user,
         decimal baseDamage,
-        decimal affinity,
+        AffinityMultiplierBreakdown affinity,
         List<CalculationModifier> modifiers)
     {
         if (!string.Equals(ruleset.DamageModel.Kind, "levelScaled", StringComparison.OrdinalIgnoreCase))
         {
             var finalDamage = (int)baseDamage;
-            if (affinity != 1m)
+            if (affinity.Multiplier != 1m)
             {
                 var before = finalDamage;
-                finalDamage = Math.Max(0, (int)Math.Floor(finalDamage * affinity));
-                modifiers.Add(new CalculationModifier("affinity.multiplier", before, finalDamage, affinity));
+                finalDamage = Math.Max(0, (int)Math.Floor(finalDamage * affinity.Multiplier));
+                modifiers.Add(CreateAffinityModifier(before, finalDamage, affinity));
             }
 
             return finalDamage;
         }
 
         var scaled = baseDamage;
-        if (affinity != 1m)
+        if (affinity.Multiplier != 1m)
         {
             var before = scaled;
-            scaled *= affinity;
-            modifiers.Add(new CalculationModifier("affinity.multiplier", before, scaled, affinity));
+            scaled *= affinity.Multiplier;
+            modifiers.Add(CreateAffinityModifier(before, scaled, affinity));
         }
 
         if (HasSameAffinity(technique, user) && ruleset.DamageModel.SameAffinityMultiplier != 1m)
@@ -384,6 +384,19 @@ public sealed class BattleEngine
         }
 
         return scaled <= 0m ? 0 : Math.Max(1, (int)Math.Floor(scaled));
+    }
+
+    private static CalculationModifier CreateAffinityModifier(
+        decimal previousValue,
+        decimal resultValue,
+        AffinityMultiplierBreakdown affinity)
+    {
+        return new CalculationModifier("affinity.multiplier", previousValue, resultValue, affinity.Multiplier)
+        {
+            Factors = affinity.Factors
+                .Select(factor => new CalculationModifierFactor(factor.DefenderAffinityId, factor.Multiplier))
+                .ToArray(),
+        };
     }
 
     private int GetDamageLevel(CombatantState user)

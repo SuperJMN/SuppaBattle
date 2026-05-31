@@ -160,6 +160,45 @@ public sealed class BattleMechanicDslTests
     }
 
     [Fact]
+    public void Affinity_damage_trace_records_only_defender_affinities_that_changed_the_multiplier()
+    {
+        var rules = TestRules.BasicBuilder()
+            .AddAffinity("spark")
+            .AddAffinity("leaf")
+            .AddAffinity("stone")
+            .SetAffinity("spark", "stone", 2m)
+            .AddTechnique(new TechniqueDefinition("spark-burst")
+            {
+                DisplayName = "Spark Burst",
+                AffinityId = "spark",
+                CategoryId = "ranged",
+                Power = 40,
+                Accuracy = 100,
+            })
+            .Build();
+
+        var state = BattleState.Create(
+            [
+                TestCombatant.Create("alpha", "left", ["spark"], ["spark-burst"], health: 200, force: 30, guard: 10, speed: 20),
+                TestCombatant.Create("beta", "right", ["leaf", "stone"], ["jab"], health: 200, force: 30, guard: 10, speed: 10),
+            ],
+            ["left", "right"]);
+
+        var result = new BattleEngine(rules, new SequenceRandomSource([0])).ExecuteRound(
+            state,
+            TurnChoice.UseTechnique("alpha", "spark-burst", "beta"),
+            TurnChoice.UseTechnique("beta", "jab", "alpha"));
+
+        var calculation = Assert.Single(result.Calculations, c =>
+            c.Kind == CalculationKind.Damage &&
+            c.SourceId == "spark-burst");
+        var modifier = Assert.Single(calculation.Modifiers, x => x.Label == "affinity.multiplier");
+
+        Assert.Equal(["stone"], modifier.Factors.Select(x => x.Id));
+        Assert.Equal([2m], modifier.Factors.Select(x => x.Operand));
+    }
+
+    [Fact]
     public void TechniqueResources_DecrementOnUseAndBlockWhenEmpty()
     {
         var rules = TestRules.BasicBuilder()

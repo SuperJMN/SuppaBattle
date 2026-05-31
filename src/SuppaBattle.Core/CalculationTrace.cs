@@ -14,7 +14,14 @@ public sealed record CalculationModifier(
     string Label,
     decimal PreviousValue,
     decimal ResultValue,
-    decimal? Operand = null);
+    decimal? Operand = null)
+{
+    public IReadOnlyList<CalculationModifierFactor> Factors { get; init; } = [];
+}
+
+public sealed record CalculationModifierFactor(
+    string Id,
+    decimal Operand);
 
 public enum CalculationKind
 {
