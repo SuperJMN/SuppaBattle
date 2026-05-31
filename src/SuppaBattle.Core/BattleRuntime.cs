@@ -116,4 +116,5 @@ public enum BattleEventKind
     TokenApplied,
     TokenCleared,
     TraitActivated,
+    StatStageChanged,
 }

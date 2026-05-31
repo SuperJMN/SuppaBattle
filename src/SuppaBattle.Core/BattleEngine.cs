@@ -741,6 +741,7 @@ public sealed class BattleEngine
         if (delta != 0)
         {
             context.StatStageChanges.Add(new StatStageChange(target.Id, atom.StatId, delta));
+            context.Runtime.AddMessage(BattleEventKind.StatStageChanged, target.Id, sourceId: SourceId(context), detailId: atom.StatId, value: delta);
         }
     }
 
