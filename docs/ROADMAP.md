@@ -253,7 +253,7 @@ Implemented:
 - Asset declarations with id, path, and kind.
 - Sequence and parallel animation steps.
 - Wait/timing steps.
-- Sound, projectile, and flash steps.
+- Sound, projectile, and flash steps, including optional pack-authored flash opacity.
 - Actor motion and impact steps: lunge, shift, return, and shake.
 - Directional projectile barrage steps for multi-particle travel effects.
 - Standard battle/layout anchors: `user`, `target`, `scene`, `userFront`,

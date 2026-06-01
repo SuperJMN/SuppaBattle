@@ -1006,7 +1006,7 @@ public sealed record ScreenTintStep(
     int FadeOutMs,
     string Layer) : AnimationStep;
 
-public sealed record FlashStep(ActorAnchor Target, string Color, int DurationMs) : AnimationStep;
+public sealed record FlashStep(ActorAnchor Target, string Color, int DurationMs, decimal Opacity = 0.7m) : AnimationStep;
 
 public enum ActorAnchor
 {

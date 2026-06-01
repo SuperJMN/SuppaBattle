@@ -939,6 +939,7 @@ public sealed class ContentPackTests
                       "kind": "flash",
                       "target": "field",
                       "color": "#ffffff",
+                      "opacity": 0.2,
                       "durationMs": 80
                     }
                   ]
@@ -962,6 +963,7 @@ public sealed class ContentPackTests
 
         var flash = Assert.IsType<FlashStep>(sequence.Steps[1]);
         Assert.Equal("Field", flash.Target.ToString());
+        Assert.Equal(0.2m, flash.Opacity);
     }
 
     [Fact]

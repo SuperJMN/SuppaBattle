@@ -860,7 +860,8 @@ public static class ContentPackLoader
             "flash" => new FlashStep(
                 ParseEnum<ActorAnchor>(RequiredString(element, "target")),
                 RequiredString(element, "color"),
-                OptionalInt(element, "durationMs", 0)),
+                OptionalInt(element, "durationMs", 0),
+                OptionalDecimalAtLeast(element, "opacity", 0.7m, 0m)),
             _ => throw new ContentValidationException($"Animation step kind '{kind}' is not supported."),
         };
     }

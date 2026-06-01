@@ -116,7 +116,7 @@ Status values:
 | Arc projectiles | Done | `arcProjectile` and `arcProjectileBarrage` support sprite-backed parabolic paths, deterministic spread, optional tangent rotation, launch windows, and layer routing. |
 | Beam primitive | Done | `beam` draws a temporary procedural energy line between anchors with color, width, duration, and layer routing. |
 | Trail primitive | Done | `trail` draws a procedural tapered motion streak between anchors with color, width, duration, tail length, segment count, and layer routing. |
-| Flash step | Done | Basic hit feedback. |
+| Flash step | Done | `flash` applies actor or field hit feedback with color, duration, anchor routing, and optional opacity. |
 | Screen tint | Done | `screenTint` applies a timed full-scene color overlay with independent fade-in, hold, and fade-out phases. |
 | Standard battle anchors | Done | `user`, `target`, `scene`, `userFront`, `userBack`, `userBench`, `targetFront`, `targetBack`, `targetCenter`, `targetBench`, `field`, and `projectileOrigin` load from JSON. |
 | Sprite frame playback | Done | `showSpriteFrame` can display a single indexed frame from a sprite asset at an actor/layout anchor. |

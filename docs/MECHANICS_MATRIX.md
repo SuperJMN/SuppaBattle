@@ -46,7 +46,7 @@ source-specific vocabulary. For technique-by-technique coverage, see
 | Partial-pack authoring warnings | `ContentPackValidator.ValidateAuthoring` reports unresolved `missing-*` references as warnings | `ContentPackValidator_AuthoringModeReportsUnresolvedPartialReferencesAsWarnings` |
 | Composed-pack graph validation | `ContentPackValidator.ValidateStrict` over composed rules and presentation | `ContentPackValidator_StrictModeReportsUnresolvedComposedReferences` |
 | JSON-authored status primitives | pack JSON can load selectors, damage/action-stat modifiers, token clearing, healing, damage-and-fail atoms, token-tag guards, switch-action guards, and action-hit/damage-dealt guards | `JsonPackLoader_LoadsStatusEffectPrimitives` |
-| Presentation anchors | projectile and flash steps parse standard battle/layout anchors | `JsonPackLoader_LoadsBattleLayoutAnchorsForPresentationSteps` |
+| Presentation anchors | projectile and flash steps parse standard battle/layout anchors; flash also loads optional opacity | `JsonPackLoader_LoadsBattleLayoutAnchorsForPresentationSteps` |
 | Presentation event sync | `syncBattleEvent` steps align impact frames with runtime battle events and declare hit-pause timing | `JsonPackLoader_LoadsBattleEventSyncStepsForImpactFrames` |
 | Presentation camera controls | `shakeCamera` and `zoomCamera` steps add scene or anchor-focused camera emphasis without asset references | `JsonPackLoader_LoadsCameraShakeAndZoomSteps` |
 | Token-driven presentation overlays | `showTokenOverlay` links token ids to overlay assets, target anchors, layers, duration, and looping | `JsonPackLoader_LoadsTokenOverlaySteps` |
