@@ -85,7 +85,7 @@ Status values:
 | Abilities/passives | Partial | Passive-style traits can run switch-in, switch-out, modify-damage, after-hit, upkeep, low-health, newly-applied-token, stat-stage-change, weather, survival, and immunity effects. |
 | Build/profile modifiers | Done | Presets can carry level, individual values, effort values, and agnostic `statProfileId`; `CreateCombatant(..., presetId)` derives stats from them. |
 | Level/stat derivation formulas | Done | Scaled stat derivation is generic and data-defined. |
-| Forced switch and drag effects | Partial | `ForceSwitch` can eject an active target into the first living reserve on that side, run switch-out/switch-in hooks, clear pending continuations, and cancel the outgoing actor's planned action if it would otherwise resolve from the bench. Richer reserve selection, blockers, bypass policy, and multi-combatant drag rules remain planned. |
+| Forced switch and drag effects | Partial | `ForceSwitch` can eject an active target into the first living reserve or a deterministic random living reserve on that side, run switch-out/switch-in hooks, clear pending continuations, and cancel the outgoing actor's planned action if it would otherwise resolve from the bench. Blockers, bypass policy, and multi-combatant drag rules remain planned. |
 | Multi-combatant formats | Planned | Singles first; multi-target formats require target selection and spread damage rules. |
 
 ## DSL Primitives

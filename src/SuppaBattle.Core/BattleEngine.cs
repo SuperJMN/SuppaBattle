@@ -1017,7 +1017,11 @@ public sealed class BattleEngine
             return;
         }
 
-        var incoming = FindFirstLivingReserve(context.Runtime.State, outgoing);
+        var incoming = SelectForceSwitchReserve(
+            context.Runtime.State,
+            outgoing,
+            atom.ReplacementPolicy,
+            context.Runtime.Random);
         if (incoming is null)
         {
             return;
@@ -1040,13 +1044,26 @@ public sealed class BattleEngine
             fireSwitchInEffects: true);
     }
 
-    private static CombatantState? FindFirstLivingReserve(BattleState state, CombatantState outgoing)
+    private static CombatantState? SelectForceSwitchReserve(
+        BattleState state,
+        CombatantState outgoing,
+        ForceSwitchReplacementPolicy replacementPolicy,
+        IRandomSource random)
     {
-        return state.Combatants.FirstOrDefault(combatant =>
-            string.Equals(combatant.SideId, outgoing.SideId, StringComparison.OrdinalIgnoreCase) &&
-            !string.Equals(combatant.Id, outgoing.Id, StringComparison.OrdinalIgnoreCase) &&
-            !combatant.IsDefeated &&
-            !state.IsActiveCombatant(combatant.Id));
+        var reserves = state.Combatants
+            .Where(combatant =>
+                string.Equals(combatant.SideId, outgoing.SideId, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(combatant.Id, outgoing.Id, StringComparison.OrdinalIgnoreCase) &&
+                !combatant.IsDefeated &&
+                !state.IsActiveCombatant(combatant.Id))
+            .ToArray();
+
+        return replacementPolicy switch
+        {
+            ForceSwitchReplacementPolicy.FirstLiving => reserves.FirstOrDefault(),
+            ForceSwitchReplacementPolicy.RandomLiving => reserves.Length == 0 ? null : reserves[random.Next(reserves.Length)],
+            _ => reserves.FirstOrDefault(),
+        };
     }
 
     private static TokenScope InferScope(ActorSelector target)

@@ -2735,6 +2735,40 @@ public sealed class ContentPackTests
 
         Assert.Equal(AtomKind.ForceSwitch, effect.Kind);
         Assert.Equal(ActorSelector.Target, effect.Target);
+        Assert.Equal(ForceSwitchReplacementPolicy.FirstLiving, effect.ReplacementPolicy);
+        Assert.True(ContentPackValidator.ValidateStrict(pack).IsValid);
+    }
+
+    [Fact]
+    public void JsonPackLoader_LoadsForceSwitchReplacementPolicy()
+    {
+        const string json = """
+        {
+          "id": "force-switch-pack",
+          "ruleset": {
+            "id": "force-switch-rules",
+            "techniques": [
+              {
+                "id": "drag-away",
+                "categoryId": "utility",
+                "effects": [
+                  {
+                    "phase": "afterAction",
+                    "kind": "forceSwitch",
+                    "target": "target",
+                    "replacementPolicy": "randomLiving"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+        var effect = Assert.Single(pack.Ruleset.GetTechnique("drag-away").Effects);
+
+        Assert.Equal(ForceSwitchReplacementPolicy.RandomLiving, effect.ReplacementPolicy);
         Assert.True(ContentPackValidator.ValidateStrict(pack).IsValid);
     }
 

@@ -1589,6 +1589,66 @@ public sealed class BattleMechanicDslTests
     }
 
     [Fact]
+    public void ForceSwitch_RandomLivingPolicyUsesBattleRandomSource()
+    {
+        const string json = """
+        {
+          "id": "force-switch-random-pack",
+          "ruleset": {
+            "id": "force-switch-random-rules",
+            "techniques": [
+              {
+                "id": "drag-away",
+                "displayName": "Drag Away",
+                "categoryId": "utility",
+                "effects": [
+                  {
+                    "phase": "afterAction",
+                    "kind": "forceSwitch",
+                    "target": "target",
+                    "replacementPolicy": "randomLiving"
+                  }
+                ]
+              },
+              {
+                "id": "jab",
+                "displayName": "Jab",
+                "categoryId": "physical",
+                "power": 20,
+                "accuracy": 100
+              }
+            ]
+          }
+        }
+        """;
+        var rules = Content.ContentPackLoader.LoadJson(json).Ruleset;
+
+        var defeatedReserve = TestCombatant.Create("delta", "right", ["neutral"], ["jab"], speed: 5);
+        defeatedReserve.Defeat();
+        var state = BattleState.Create(
+            [
+                TestCombatant.Create("alpha", "left", ["neutral"], ["drag-away"], speed: 20),
+                TestCombatant.Create("beta", "right", ["neutral"], ["jab"], speed: 10),
+                TestCombatant.Create("gamma", "right", ["neutral"], ["jab"], speed: 5),
+                defeatedReserve,
+                TestCombatant.Create("epsilon", "right", ["neutral"], ["jab"], speed: 5),
+            ],
+            ["left", "right"]);
+
+        var result = new BattleEngine(rules, new SequenceRandomSource([1])).ExecuteRound(
+            state,
+            TurnChoice.UseTechnique("alpha", "drag-away", "beta"),
+            TurnChoice.UseTechnique("beta", "jab", "alpha"));
+
+        Assert.Equal("epsilon", result.State.GetSide("right").ActiveCombatantId);
+        Assert.Contains(result.Messages, m =>
+            m.Kind == BattleEventKind.CombatantSwitched &&
+            m.SubjectId == "beta" &&
+            m.TargetId == "epsilon" &&
+            m.SourceId == "drag-away");
+    }
+
+    [Fact]
     public void ForceSwitch_ClearsEjectedActorsPendingContinuation()
     {
         var rules = TestRules.BasicBuilder()

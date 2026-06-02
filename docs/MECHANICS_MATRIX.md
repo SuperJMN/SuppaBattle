@@ -33,7 +33,7 @@ source-specific vocabulary. For technique-by-technique coverage, see
 | Entry hazards | side token with `SwitchIn` direct-damage effect | `SideHazard_DamagesIncomingGroundedCombatant_OnSwitchIn` |
 | Charge/release techniques | `QueueContinuation` + `IsContinuationRelease`/field-token guards | `ContinuationTechnique_ChargesThenReleases_UnlessFieldTokenSkipsCharge` |
 | Relay | `SwitchActive` + tagged `TransferTokens` | `RelayTechnique_SwitchesAndTransfersOnlyTaggedTokens` |
-| Forced active replacement | `ForceSwitch` ejects an active actor into the first living reserve, fires switch hooks, clears pending continuations, and cancels the outgoing actor's planned action | `ForceSwitch_EjectsTargetIntoFirstLivingReserve`, `JsonPackLoader_LoadsForceSwitchEffects` |
+| Forced active replacement | `ForceSwitch` ejects an active actor into the first living reserve or a deterministic random living reserve, fires switch hooks, clears pending continuations, and cancels the outgoing actor's planned action | `ForceSwitch_EjectsTargetIntoFirstLivingReserve`, `ForceSwitch_RandomLivingPolicyUsesBattleRandomSource`, `JsonPackLoader_LoadsForceSwitchEffects`, `JsonPackLoader_LoadsForceSwitchReplacementPolicy` |
 | Self defeat | normal damage + `SelfFaint` atom | `SelfFaintAtom_CanModelExplosionStyleTechnique` |
 | Trait/loadout slots | `TraitSlotDefinition`, trait `slotId`, and `traitsBySlot` strict validation | `JsonPackLoader_LoadsTraitSlotsAndSlotEffects`, `ContentPackValidator_StrictModeReportsTraitSlotMismatches` |
 | Switch traits | trait effects using `SwitchIn`, `SwitchOut`, `OpponentActive`, stat-stage changes, and token-tag clearing | `TraitSlots_CanModelSwitchInAndSwitchOutPassives` |

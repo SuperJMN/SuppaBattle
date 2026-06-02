@@ -284,6 +284,9 @@ public static class ContentPackLoader
             TokenTag = OptionalString(element, "tokenTag"),
             TraitSlotId = OptionalString(element, "traitSlotId"),
             LockId = OptionalString(element, "lockId"),
+            ReplacementPolicy = OptionalString(element, "replacementPolicy") is { } replacementPolicy
+                ? ParseEnum<ForceSwitchReplacementPolicy>(replacementPolicy)
+                : ForceSwitchReplacementPolicy.FirstLiving,
         };
 
         if (element.TryGetProperty("when", out var guard) || element.TryGetProperty("guard", out guard))

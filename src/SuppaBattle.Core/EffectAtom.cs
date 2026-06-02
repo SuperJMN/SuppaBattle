@@ -32,6 +32,8 @@ public sealed class EffectAtom
 
     public string? LockId { get; init; }
 
+    public ForceSwitchReplacementPolicy ReplacementPolicy { get; init; } = ForceSwitchReplacementPolicy.FirstLiving;
+
     public static EffectAtom FailAction(EffectPhase phase, string detailId)
     {
         return new EffectAtom { Phase = phase, Kind = AtomKind.FailAction, DetailId = detailId };
@@ -156,9 +158,18 @@ public sealed class EffectAtom
         return new EffectAtom { Phase = phase, Kind = AtomKind.SwitchActive };
     }
 
-    public static EffectAtom ForceSwitch(EffectPhase phase, ActorSelector target)
+    public static EffectAtom ForceSwitch(
+        EffectPhase phase,
+        ActorSelector target,
+        ForceSwitchReplacementPolicy replacementPolicy = ForceSwitchReplacementPolicy.FirstLiving)
     {
-        return new EffectAtom { Phase = phase, Kind = AtomKind.ForceSwitch, Target = target };
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.ForceSwitch,
+            Target = target,
+            ReplacementPolicy = replacementPolicy,
+        };
     }
 
     public static EffectAtom TransferTokens(EffectPhase phase, string tokenTag)
@@ -297,6 +308,12 @@ public enum AtomKind
     ClearTokensByTag,
     SetTechniqueLock,
     ClearTechniqueLock,
+}
+
+public enum ForceSwitchReplacementPolicy
+{
+    FirstLiving,
+    RandomLiving,
 }
 
 public enum ActorSelector

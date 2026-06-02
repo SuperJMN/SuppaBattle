@@ -211,9 +211,10 @@ Implemented:
   technique is empty and every active technique is empty, the engine can execute
   a configured fallback technique and emit a `ResourceFallbackUsed` event.
 - Added a `ForceSwitch` atom so a technique, token, or trait can eject an active
-  target into the first living reserve on that side, fire switch-out/switch-in
-  hooks, cancel the outgoing actor's pending continuation, and prevent that
-  actor's already planned action from resolving from the bench.
+  target into the first living reserve, or a deterministic random living reserve,
+  on that side, fire switch-out/switch-in hooks, cancel the outgoing actor's
+  pending continuation, and prevent that actor's already planned action from
+  resolving from the bench.
 - Added optional technique-level `aiHints` with generic roles and numeric weights
   so host-owned AI can value setup, defense, hazards, control, recovery, risk,
   weather, utility, stack value, and refresh value without loading pack-specific
