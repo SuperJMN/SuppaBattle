@@ -1127,6 +1127,77 @@ public sealed class BattleMechanicDslTests
     }
 
     [Fact]
+    public void TokenApplicationBlocker_PreventsMatchingTaggedToken()
+    {
+        const string json = """
+        {
+          "id": "token-application-block-pack",
+          "ruleset": {
+            "id": "token-application-block-rules",
+            "statSchema": {
+              "health": "vitality",
+              "action": "tempo",
+              "offenseByCategory": { "utility": "force", "default": "force" },
+              "defenseByCategory": { "utility": "guard", "default": "guard" }
+            },
+            "tokens": [
+              {
+                "id": "safeguard",
+                "scope": "side",
+                "effects": [
+                  {
+                    "phase": "afterAction",
+                    "kind": "blockTokenApplication",
+                    "target": "targetSide",
+                    "tokenTag": "major-status"
+                  }
+                ]
+              },
+              { "id": "sleep", "scope": "combatant", "tags": [ "major-status" ] }
+            ],
+            "techniques": [
+              {
+                "id": "drowse-dust",
+                "displayName": "Drowse Dust",
+                "categoryId": "utility",
+                "power": 0,
+                "accuracy": 100,
+                "effects": [
+                  {
+                    "phase": "afterAction",
+                    "kind": "applyToken",
+                    "target": "target",
+                    "tokenId": "sleep"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+        """;
+        var rules = Content.ContentPackLoader.LoadJson(json).Ruleset;
+        var state = BattleState.Create(
+            [
+                TestCombatant.Create("alpha", "left", ["neutral"], ["drowse-dust"], speed: 20),
+                TestCombatant.Create("beta", "right", ["neutral"], ["jab"], speed: 10),
+            ],
+            ["left", "right"]);
+        state.GetSide("right").Tokens.Add(new StateToken("safeguard"));
+
+        var result = new BattleEngine(rules, new SequenceRandomSource([0])).ExecuteRound(
+            state,
+            TurnChoice.UseTechnique("alpha", "drowse-dust", "beta"));
+
+        Assert.False(result.State.GetCombatant("beta").HasToken("sleep"));
+        Assert.Contains(result.Messages, m =>
+            m.Kind == BattleEventKind.TokenApplicationBlocked &&
+            m.SubjectId == "beta" &&
+            m.SourceId == "drowse-dust" &&
+            m.DetailId == "sleep");
+        Assert.DoesNotContain(result.Messages, m => m.Kind == BattleEventKind.TokenApplied && m.DetailId == "sleep");
+    }
+
+    [Fact]
     public void TerrainTechnique_ReplacesPreviousTerrainFieldToken()
     {
         var rules = TestRules.BasicBuilder()

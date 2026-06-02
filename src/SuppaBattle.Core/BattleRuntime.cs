@@ -114,6 +114,7 @@ public enum BattleEventKind
     CombatantDefeated,
     CombatantSwitched,
     TokenApplied,
+    TokenApplicationBlocked,
     TokenCleared,
     TraitActivated,
     StatStageChanged,

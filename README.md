@@ -88,9 +88,9 @@ The current implementation supports:
 - authoring validation that reports unresolved partial-pack references as
   warnings while preserving strict composed-pack errors;
 - guarded atoms for action failure, token application, direct damage, healing,
-  self defeat, active-switching, transferable tokens, continuations, multi-hit,
-  critical stage changes, stat stage changes, temporary accuracy changes, and
-  health-floor survival;
+  tagged token-application blocking, self defeat, active-switching, transferable
+  tokens, continuations, multi-hit, critical stage changes, stat stage changes,
+  temporary accuracy changes, and health-floor survival;
 - generic technique locks for content-defined commitment items or effects;
 - bounded stat stages that affect damage stats, action ordering, accuracy, and
   evasion;

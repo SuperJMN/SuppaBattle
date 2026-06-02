@@ -708,6 +708,8 @@ public sealed class BattleEngine
             case AtomKind.ClearTokensByTag:
                 ClearTokensByTag(atom, context);
                 break;
+            case AtomKind.BlockTokenApplication:
+                break;
             case AtomKind.SetTechniqueLock:
                 SetTechniqueLock(atom, context);
                 break;
@@ -919,6 +921,11 @@ public sealed class BattleEngine
                 var combatant = ResolveActor(atom.Target, context);
                 if (combatant is not null)
                 {
+                    if (IsTokenApplicationBlocked(atom, context, TokenApplicationTarget.Combatant(combatant)))
+                    {
+                        return;
+                    }
+
                     StateToken.AddOrStack(combatant.Tokens, token);
                     context.AppliedTokens.Add(new AppliedToken(combatant.Id, atom.TokenId));
                     context.Runtime.AddMessage(BattleEventKind.TokenApplied, combatant.Id, null, SourceId(context), atom.TokenId);
@@ -926,15 +933,182 @@ public sealed class BattleEngine
                 break;
             case TokenScope.Side:
                 var side = ResolveSide(atom.Target, context);
+                if (IsTokenApplicationBlocked(atom, context, TokenApplicationTarget.Side(side)))
+                {
+                    return;
+                }
+
                 StateToken.AddOrStack(side.Tokens, token);
                 context.Runtime.AddMessage(BattleEventKind.TokenApplied, side.ActiveCombatantId, null, SourceId(context), atom.TokenId);
                 break;
             case TokenScope.Field:
             case TokenScope.Battle:
+                if (IsTokenApplicationBlocked(atom, context, TokenApplicationTarget.Field(context.User.Id)))
+                {
+                    return;
+                }
+
                 StateToken.AddOrStack(context.Runtime.State.FieldTokens, token);
                 context.Runtime.AddMessage(BattleEventKind.TokenApplied, context.User.Id, null, SourceId(context), atom.TokenId);
                 break;
         }
+    }
+
+    private bool IsTokenApplicationBlocked(
+        EffectAtom atom,
+        RuleExecutionContext context,
+        TokenApplicationTarget target)
+    {
+        if (atom.TokenId is null)
+        {
+            return false;
+        }
+
+        var token = ruleset.FindToken(atom.TokenId);
+        if (token is null || token.Tags.Count == 0)
+        {
+            return false;
+        }
+
+        foreach (var (blocker, sourceOwnerId, sourceSideId, sourceToken, sourceTraitId, sourceSlotId) in
+                 CollectTokenApplicationBlockers(atom.Phase, context, target))
+        {
+            if (string.IsNullOrWhiteSpace(blocker.TokenTag) ||
+                token.Tags.Contains(blocker.TokenTag, StringComparer.OrdinalIgnoreCase) != true)
+            {
+                continue;
+            }
+
+            var enriched = context with
+            {
+                SourceOwnerId = sourceOwnerId,
+                SourceSideId = sourceSideId,
+                SourceToken = sourceToken,
+                SourceTraitId = sourceTraitId,
+                SourceSlotId = sourceSlotId,
+            };
+
+            if (blocker.Guard is not null && !GuardEvaluator.Evaluate(blocker.Guard, enriched))
+            {
+                continue;
+            }
+
+            if (!BlockTargetMatches(blocker.Target, enriched, target))
+            {
+                continue;
+            }
+
+            context.Runtime.AddMessage(
+                BattleEventKind.TokenApplicationBlocked,
+                target.SubjectId,
+                sourceId: SourceId(context),
+                detailId: atom.TokenId);
+            return true;
+        }
+
+        return false;
+    }
+
+    private IReadOnlyList<ResolvedEffectAtom> CollectTokenApplicationBlockers(
+        EffectPhase phase,
+        RuleExecutionContext context,
+        TokenApplicationTarget target)
+    {
+        var blockers = new List<ResolvedEffectAtom>();
+
+        if (target.CombatantId is not null)
+        {
+            var combatant = context.Runtime.State.GetCombatant(target.CombatantId);
+            AddCombatantBlockers(blockers, phase, combatant);
+        }
+
+        if (target.SideId is not null)
+        {
+            var side = context.Runtime.State.GetSide(target.SideId);
+            AddSideBlockers(blockers, phase, side);
+        }
+
+        AddFieldBlockers(blockers, phase, context.Runtime.State.FieldTokens);
+        return blockers;
+    }
+
+    private void AddCombatantBlockers(List<ResolvedEffectAtom> blockers, EffectPhase phase, CombatantState combatant)
+    {
+        foreach (var traitId in combatant.TraitsBySlot.Values)
+        {
+            var trait = ruleset.FindTrait(traitId);
+            if (trait is null)
+            {
+                continue;
+            }
+
+            blockers.AddRange(trait.Effects
+                .Where(effect => effect.Phase == phase && effect.Kind == AtomKind.BlockTokenApplication)
+                .Select(effect => new ResolvedEffectAtom(effect, combatant.Id, combatant.SideId, null, trait.Id, trait.SlotId)));
+        }
+
+        foreach (var token in combatant.Tokens)
+        {
+            var definition = ruleset.FindToken(token.Id);
+            if (definition is null)
+            {
+                continue;
+            }
+
+            blockers.AddRange(definition.Effects
+                .Where(effect => effect.Phase == phase && effect.Kind == AtomKind.BlockTokenApplication)
+                .Select(effect => new ResolvedEffectAtom(effect, combatant.Id, combatant.SideId, token, null, null)));
+        }
+    }
+
+    private void AddSideBlockers(List<ResolvedEffectAtom> blockers, EffectPhase phase, BattleSideState side)
+    {
+        foreach (var token in side.Tokens)
+        {
+            var definition = ruleset.FindToken(token.Id);
+            if (definition is null)
+            {
+                continue;
+            }
+
+            blockers.AddRange(definition.Effects
+                .Where(effect => effect.Phase == phase && effect.Kind == AtomKind.BlockTokenApplication)
+                .Select(effect => new ResolvedEffectAtom(effect, null, side.Id, token, null, null)));
+        }
+    }
+
+    private void AddFieldBlockers(List<ResolvedEffectAtom> blockers, EffectPhase phase, IEnumerable<StateToken> fieldTokens)
+    {
+        foreach (var token in fieldTokens)
+        {
+            var definition = ruleset.FindToken(token.Id);
+            if (definition is null)
+            {
+                continue;
+            }
+
+            blockers.AddRange(definition.Effects
+                .Where(effect => effect.Phase == phase && effect.Kind == AtomKind.BlockTokenApplication)
+                .Select(effect => new ResolvedEffectAtom(effect, null, null, token, null, null)));
+        }
+    }
+
+    private bool BlockTargetMatches(
+        ActorSelector selector,
+        RuleExecutionContext context,
+        TokenApplicationTarget target)
+    {
+        return selector switch
+        {
+            ActorSelector.Field => target.IsField,
+            ActorSelector.UserSide or ActorSelector.TargetSide => target.SideId is not null &&
+                string.Equals(ResolveSide(selector, context).Id, target.SideId, StringComparison.OrdinalIgnoreCase),
+            _ => ResolveActor(selector, context) is { } actor &&
+                ((target.CombatantId is not null &&
+                  string.Equals(actor.Id, target.CombatantId, StringComparison.OrdinalIgnoreCase)) ||
+                 (target.SideId is not null &&
+                  string.Equals(actor.SideId, target.SideId, StringComparison.OrdinalIgnoreCase))),
+        };
     }
 
     private void ActivateTrait(EffectAtom atom, RuleExecutionContext context)
@@ -1247,5 +1421,17 @@ internal sealed record RuleExecutionContext(
 }
 
 internal sealed record AppliedToken(string ActorId, string TokenId);
+
+internal sealed record TokenApplicationTarget(string? CombatantId, string? SideId, bool IsField, string SubjectId)
+{
+    public static TokenApplicationTarget Combatant(CombatantState combatant) =>
+        new(combatant.Id, combatant.SideId, IsField: false, combatant.Id);
+
+    public static TokenApplicationTarget Side(BattleSideState side) =>
+        new(CombatantId: null, side.Id, IsField: false, side.ActiveCombatantId);
+
+    public static TokenApplicationTarget Field(string subjectId) =>
+        new(CombatantId: null, SideId: null, IsField: true, subjectId);
+}
 
 internal sealed record StatStageChange(string ActorId, string StatId, int Delta);

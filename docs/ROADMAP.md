@@ -13,10 +13,11 @@ kernel.
 
 Priority order:
 
-1. **Private battle-parity pack and harness**: generate a private compatibility
-   pack from the reference app's current battle catalog, validate it against
-   `ContentPackValidator`, and keep exact catalog names/assets/snapshots outside
-   the public repo.
+1. **Private compatibility packs and harness**: maintain private authored or
+   curated compatibility packs, validate them against `ContentPackValidator`,
+   and keep exact catalog names/assets/snapshots outside the public repo.
+   Reference-derived generators may remain local audit tools, but they are no
+   longer the roadmap source of truth.
 2. **Determinism and replay contract**: record `EngineVersion`,
    `RulesetVersion`, `ContentHash`, seed, choices, and event-log hash, then
    replay manifests to detect metadata or event-log drift.
@@ -34,17 +35,18 @@ Priority order:
 
 Current reference-pack gap snapshot:
 
-- `P1 / Private parity`: the current reference generator already exports a
-  broad battle catalog through packs: affinities, stat schema, localized
+- `P1 / Private compatibility authoring`: the current private compatibility
+  packs already cover a broad battle catalog: affinities, stat schema, localized
   techniques, combatant presets, resources, traits, items, statuses, field/side
-  tokens, presentation assets, and AI hints. The parity harness still needs to
-  keep a concrete unsupported-mechanic report next to the generator so exact
-  source names/assets/snapshots stay private.
-- `Done in SuppaBattle.Arena / Host preset wiring`: generated combatant presets
+  tokens, presentation assets, and AI hints. New compatibility work should
+  prefer authored source packs or overlays plus targeted reusable engine
+  primitives. Generator output is useful historical context, not a required
+  authoring path.
+- `Done in SuppaBattle.Arena / Host preset wiring`: combatant presets
   and profile/build modifiers are exported, engine-supported, exposed by the
   host team-selection model, and passed into combatant creation by quick-battle
   and team setup flows so profile-derived stats are exercised in real battles.
-- `Done in SuppaBattle.Arena / Resource fallback`: the generated reference
+- `Done in SuppaBattle.Arena / Resource fallback`: the private compatibility
   ruleset wires its fallback technique into
   `resourceExhaustion.fallbackTechniqueId`, and the Arena pack transcript
   coverage verifies that all-active-empty resources execute the configured
@@ -56,11 +58,12 @@ Current reference-pack gap snapshot:
   compatibility still needs selectors and rules for all-opponents, all-allies,
   random/previous/fainted targets, spread damage, and multi-combatant formats.
 - `P3 / Status and field policy`: common statuses, terrain, weather, screens,
-  hazards, guards, and blockers exist, but exclusivity, immunities,
-  substitute-like blockers, reflection/redirection, side-screen bypass rules,
-  affinity-scaled hazards, richer critical modifiers, forced-switch blockers,
-  and richer drag policies remain the main battle-semantics gaps.
-- `P3 / Traits and equipment`: generated traits/items can already cover several
+  hazards, guards, and token-application blockers exist, but exclusivity,
+  immunity policy, substitute-like action blockers, reflection/redirection,
+  side-screen bypass rules, affinity-scaled hazards, richer critical modifiers,
+  forced-switch blockers, and richer drag policies remain the main
+  battle-semantics gaps.
+- `P3 / Traits and equipment`: current traits/items can already cover several
   passive and equipment behaviors, but catalog-wide parity should keep
   data-only traits documented until a generic atom, guard, formula, phase, or
   selector can express the behavior without a source-specific branch.
@@ -175,7 +178,7 @@ Implemented:
   switch-out.
 - Added immediate consumable cleanup through action-phase trait-slot clearing
   plus token-tag clearing.
-- Locked the generated-catalog policy: traits without reusable native behavior
+- Locked the catalog-data policy: traits without reusable native behavior
   remain localized named data with no effects until a primitive and public test
   exist.
 
@@ -215,6 +218,9 @@ Implemented:
   on that side, fire switch-out/switch-in hooks, cancel the outgoing actor's
   pending continuation, and prevent that actor's already planned action from
   resolving from the bench.
+- Added a generic `BlockTokenApplication` atom so combatant, side, field, or
+  trait effects can prevent newly applied tokens by tag without hardcoding a
+  status or source ruleset policy.
 - Added optional technique-level `aiHints` with generic roles and numeric weights
   so host-owned AI can value setup, defense, hazards, control, recovery, risk,
   weather, utility, stack value, and refresh value without loading pack-specific
@@ -232,15 +238,15 @@ Remaining:
 - `High`: richer resource exhaustion policies beyond all-active-empty fallback
   actions remain incomplete.
 - `High`: status application needs a fuller generic pipeline for exclusivity,
-  immunities, terrain/field blockers, substitutes/screens/guards, reflection,
-  and redirection.
+  immunity policy, richer blocker bypass rules, substitute-like action blockers,
+  reflection, and redirection.
 - `High`: first-class continuation and replacement hooks are still needed for
   richer charge/release bypasses, delayed effects, interruption/cancel policies,
   faint replacement policies, forced-switch blockers, and richer drag effects.
 - `High`: affinity-scaled hazards, richer critical-stage modifiers,
   source-specific bypasses, and multi-target spread rules remain gaps.
-- `Medium`: richer ability/item catalogs should be driven by generated/private
-  pack data and should add native primitives only when data composition is not
+- `Medium`: richer ability/item catalogs should be driven by private pack data
+  and should add native primitives only when data composition is not
   enough.
 - `Medium`: richer strategic annotations may expand beyond technique-level hints
   only when a host AI needs more generic context; source-specific strategy
@@ -429,15 +435,16 @@ Implemented:
 
 Remaining:
 
-- `High`: dedicated private compatibility generation, validation, and drift
-  snapshots in ignored local artifacts or a separate private repo. Arena's local
-  compatibility pack is a useful host smoke target, not the full private suite.
+- `High`: dedicated private compatibility validation and drift snapshots for
+  authored compatibility packs or overlays in ignored local artifacts or a
+  separate private repo. Arena's local compatibility pack is a useful host smoke
+  target, not the full private suite.
 - `Medium`: broken locale coverage.
 - `Medium`: schema snapshots and migration versioning.
 - `Medium`: pack-author docs with examples for a new combatant, a new technique,
   and a new visual primitive.
 
-## Milestone 8: Private Battle Parity
+## Milestone 8: Private Compatibility Parity
 
 Status: `Planned`
 
@@ -446,9 +453,11 @@ ruleset without public source-specific vocabulary.
 
 Priority order:
 
-1. Generate a private pack from the reference battle catalog: affinities, stat
-   schema, combatants, presets, techniques, resources, traits, items, statuses,
-   field/side states, presentation assets, and localization.
+1. Maintain private authored compatibility packs or overlays for affinities,
+   stat schema, combatants, presets, techniques, resources, traits, items,
+   statuses, field/side states, presentation assets, and localization.
+   Reference-derived generators may be used for one-off audits, but should not
+   be required for normal pack evolution.
 2. Run strict composed validation and report every unresolved reference or
    unsupported mechanic as a concrete gap.
 3. Build a private parity suite with representative battle transcripts: resource
@@ -460,10 +469,11 @@ Priority order:
 
 Exit criteria:
 
-- A generated private pack can represent the current battle catalog without
-  handwritten engine branches.
+- A private authored or composed compatibility pack can represent the current
+  battle catalog without handwritten engine branches or generator-only hidden
+  transforms.
 - Known deviations are either public reusable primitives to implement or private
-  source-data gaps documented alongside the generator.
+  source-data/authoring gaps documented alongside the pack.
 - Battle replay manifests can reproduce representative parity fixtures.
 
 ## Host Progression And Campaign Layers

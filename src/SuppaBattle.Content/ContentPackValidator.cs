@@ -403,6 +403,7 @@ public static class ContentPackValidator
             AtomKind.ApplyToken or
             AtomKind.ClearToken or
             AtomKind.ClearTokensByTag or
+            AtomKind.BlockTokenApplication or
             AtomKind.Heal or
             AtomKind.Drain or
             AtomKind.ModifyStatStage or
@@ -915,6 +916,15 @@ public static class ContentPackValidator
                 "missing-trait-slot",
                 $"{path}.traitSlotId",
                 $"Effect references missing trait slot '{effect.TraitSlotId}'.",
+                issues);
+        }
+
+        if (effect.Kind == AtomKind.BlockTokenApplication && string.IsNullOrWhiteSpace(effect.TokenTag))
+        {
+            AddError(
+                "missing-token-tag",
+                $"{path}.tokenTag",
+                "Token application blockers require 'tokenTag'.",
                 issues);
         }
 

@@ -2773,6 +2773,43 @@ public sealed class ContentPackTests
     }
 
     [Fact]
+    public void JsonPackLoader_LoadsTokenApplicationBlockers()
+    {
+        const string json = """
+        {
+          "id": "token-application-block-pack",
+          "ruleset": {
+            "id": "token-application-block-rules",
+            "tokens": [
+              {
+                "id": "safeguard",
+                "scope": "side",
+                "effects": [
+                  {
+                    "phase": "afterAction",
+                    "kind": "blockTokenApplication",
+                    "target": "targetSide",
+                    "tokenTag": "major-status"
+                  }
+                ]
+              },
+              { "id": "sleep", "scope": "combatant", "tags": [ "major-status" ] }
+            ]
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+        var token = Assert.Single(pack.Ruleset.Tokens, x => x.Id == "safeguard");
+        var effect = Assert.Single(token.Effects);
+
+        Assert.Equal(AtomKind.BlockTokenApplication, effect.Kind);
+        Assert.Equal(ActorSelector.TargetSide, effect.Target);
+        Assert.Equal("major-status", effect.TokenTag);
+        Assert.True(ContentPackValidator.ValidateStrict(pack).IsValid);
+    }
+
+    [Fact]
     public void ContentPackComposer_MergesRulesTechniqueRosterAndPresentationPacks()
     {
         var rulesPack = ContentPackLoader.LoadJson("""

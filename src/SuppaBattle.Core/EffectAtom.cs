@@ -231,6 +231,17 @@ public sealed class EffectAtom
         };
     }
 
+    public static EffectAtom BlockTokenApplication(EffectPhase phase, ActorSelector target, string tokenTag)
+    {
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.BlockTokenApplication,
+            Target = target,
+            TokenTag = RulesetDefinition.RequireId(tokenTag, nameof(tokenTag)),
+        };
+    }
+
     public static EffectAtom SetTechniqueLock(EffectPhase phase, ActorSelector target, string lockId)
     {
         return new EffectAtom
@@ -306,6 +317,7 @@ public enum AtomKind
     ActivateTrait,
     ClearTraitSlot,
     ClearTokensByTag,
+    BlockTokenApplication,
     SetTechniqueLock,
     ClearTechniqueLock,
 }

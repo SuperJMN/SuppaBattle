@@ -25,9 +25,9 @@ Status values:
 | D-004 | Decision | Mechanics are data plus native primitives, not arbitrary scripts. | Complex behavior becomes reusable atoms, guards, formulas, selectors, phases, and calculation hooks. |
 | D-005 | Decision | Localized names/descriptions live in data. | Private or original content can localize without engine branches. |
 | D-006 | Decision | Visuals use declarative presentation assets and timelines. | A pack can reference sprites, effects, sounds, and reusable animation primitives. |
-| D-007 | Decision | Private compatibility packs, generators, snapshots, and source-specific names remain local or ignored. | The public engine stays publishable and agnostic. |
-| D-008 | Decision | Generated traits with no reusable native behavior remain localized named data without effects. | The engine does not add one-off branches before a primitive and public test exist. |
-| D-009 | Decision | Form/build-category slots should be generated only from explicit source data. | No placeholder slot is invented when a source catalog lacks that field. |
+| D-007 | Decision | Private compatibility packs, optional audit generators, snapshots, and source-specific names remain local or ignored. | The public engine stays publishable and agnostic. |
+| D-008 | Decision | Catalog traits with no reusable native behavior remain localized named data without effects. | The engine does not add one-off branches before a primitive and public test exist. |
+| D-009 | Decision | Form/build-category slots should be authored only from explicit source data. | No placeholder slot is invented when a source catalog lacks that field. |
 | D-010 | Decision | Progression systems such as towers, shops, training, and mastery stay outside the battle kernel. | Hosts compile progression into battle inputs and consume battle summaries without adding campaign vocabulary to Core. |
 | D-011 | Decision | AI annotations are optional generic metadata, not executable pack modules. | Hosts may read roles and weights such as setup, control, hazard, defense, recovery, pivot, finisher, risk, weather, utility, stack, and refresh value while remaining pack-agnostic. |
 
@@ -77,7 +77,7 @@ Status values:
 | Self-defeat attacks | Done | `SelfFaint` atom exists. |
 | No-effect messaging | Done | Zero-affinity damage emits `TechniqueHadNoEffect` without applying damage. |
 | Stat stages | Done | Generic bounded stages clamp to -6..+6 and affect damage stats, action ordering, accuracy, and evasion. |
-| Status conditions | Partial | Action locks, residuals, token clearing, source-owner selectors, and immunity-like guards are expressible; exact duration policies remain content work. |
+| Status conditions | Partial | Action locks, residuals, token clearing, source-owner selectors, immunity-like guards, and tagged token-application blockers are expressible; exclusivity and exact duration policies remain content work. |
 | Weather-style field state | Partial | Field tokens can modify damage, action order, accuracy, upkeep, and healing; exact edge cases remain content work. |
 | Terrain and rooms | Partial | Field tokens can express grounded/airborne guard shapes; room-style ordering changes remain planned. |
 | Resources | Done | Tracked active-technique resources decrement when a technique is used, block individual empty choices with `resource.empty`, and can execute a ruleset fallback when every active technique is empty. |
@@ -93,7 +93,7 @@ Status values:
 | Primitive Area | Status | Current Coverage | Expected Growth |
 |---|---|---|---|
 | Effect phases | Partial | Plan, before action, before accuracy, hit count, modify damage, after hit, after action, switch-in, switch-out, and end-round effects. | Faint, replacement, richer upkeep. |
-| Atoms | Partial | Fail, damage-and-fail, token apply/clear, token-tag clearing, direct damage, healing, damage modifier, action-stat modifier, accuracy modifier, health-floor preservation, technique lock set/clear, continuation, switch, force switch, transfer, self-faint, hit count, critical stage, stat stage, trait activation, trait-slot clearing. | Resource spend, redirects. |
+| Atoms | Partial | Fail, damage-and-fail, token apply/clear, token-tag clearing, token-application blocking, direct damage, healing, damage modifier, action-stat modifier, accuracy modifier, health-floor preservation, technique lock set/clear, continuation, switch, force switch, transfer, self-faint, hit count, critical stage, stat stage, trait activation, trait-slot clearing. | Resource spend, redirects. |
 | Guards | Partial | Logical guards, source owner, technique tags/categories/affinities, technique-lock mismatch, planned category, acted state, affinity tags, token ids/tags, actor/active trait tags, health fractions, newly applied action tokens, stat-stage changes, action-hit/damage-dealt, switch action, continuation release. | Chance context, last damage, side/field states, format checks. |
 | Formulas | Partial | Constant, max health, combatant/side/field token stacks, divide, power, max, action damage dealt, and weighted random choices. | Arithmetic set, min/clamp, level/stat lookups, last damage, percentage helpers. |
 | Selectors | Partial | User, target, incoming, source owner, token source, opponent active, sides, field. | All opponents, all allies, random target, previous holder, fainted combatant. |
@@ -152,7 +152,7 @@ Status values:
 | Public tests | Done | Tests use original/fictitious names and scan tracked files for private compatibility vocabulary. |
 | Arena local compatibility pack | Local | `SuppaBattle.Arena` versions a self-contained compatibility pack for host playback smoke checks while keeping engine APIs source-agnostic. |
 | Private compatibility adapters | Local | May exist on the developer machine, but are ignored or kept outside this public repo. |
-| Private generated packs | Local | May validate complex compatibility, but names, assets, snapshots, and data are not tracked. |
+| Private compatibility packs | Local | Authored or curated local packs may validate complex compatibility; optional generator snapshots are audit aids, not the roadmap source of truth. Names, assets, snapshots, and data are not tracked. |
 
 ## Host Progression Boundary
 
