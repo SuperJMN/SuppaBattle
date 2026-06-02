@@ -156,6 +156,11 @@ public sealed class EffectAtom
         return new EffectAtom { Phase = phase, Kind = AtomKind.SwitchActive };
     }
 
+    public static EffectAtom ForceSwitch(EffectPhase phase, ActorSelector target)
+    {
+        return new EffectAtom { Phase = phase, Kind = AtomKind.ForceSwitch, Target = target };
+    }
+
     public static EffectAtom TransferTokens(EffectPhase phase, string tokenTag)
     {
         return new EffectAtom { Phase = phase, Kind = AtomKind.TransferTokens, TokenTag = tokenTag };
@@ -278,6 +283,7 @@ public enum AtomKind
     SelfFaint,
     QueueContinuation,
     SwitchActive,
+    ForceSwitch,
     TransferTokens,
     ModifyPriority,
     ModifyActionStat,

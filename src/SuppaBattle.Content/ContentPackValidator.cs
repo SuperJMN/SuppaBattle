@@ -411,6 +411,7 @@ public static class ContentPackValidator
             AtomKind.PreserveHealthFloor or
             AtomKind.QueueContinuation or
             AtomKind.SwitchActive or
+            AtomKind.ForceSwitch or
             AtomKind.TransferTokens);
     }
 

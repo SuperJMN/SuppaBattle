@@ -85,7 +85,7 @@ Status values:
 | Abilities/passives | Partial | Passive-style traits can run switch-in, switch-out, modify-damage, after-hit, upkeep, low-health, newly-applied-token, stat-stage-change, weather, survival, and immunity effects. |
 | Build/profile modifiers | Done | Presets can carry level, individual values, effort values, and agnostic `statProfileId`; `CreateCombatant(..., presetId)` derives stats from them. |
 | Level/stat derivation formulas | Done | Scaled stat derivation is generic and data-defined. |
-| Forced switch and drag effects | Planned | Needed for replacement and forced-position mechanics. |
+| Forced switch and drag effects | Partial | `ForceSwitch` can eject an active target into the first living reserve on that side, run switch-out/switch-in hooks, clear pending continuations, and cancel the outgoing actor's planned action if it would otherwise resolve from the bench. Richer reserve selection, blockers, bypass policy, and multi-combatant drag rules remain planned. |
 | Multi-combatant formats | Planned | Singles first; multi-target formats require target selection and spread damage rules. |
 
 ## DSL Primitives
@@ -93,7 +93,7 @@ Status values:
 | Primitive Area | Status | Current Coverage | Expected Growth |
 |---|---|---|---|
 | Effect phases | Partial | Plan, before action, before accuracy, hit count, modify damage, after hit, after action, switch-in, switch-out, and end-round effects. | Faint, replacement, richer upkeep. |
-| Atoms | Partial | Fail, damage-and-fail, token apply/clear, token-tag clearing, direct damage, healing, damage modifier, action-stat modifier, accuracy modifier, health-floor preservation, technique lock set/clear, continuation, switch, transfer, self-faint, hit count, critical stage, stat stage, trait activation, trait-slot clearing. | Resource spend, redirects. |
+| Atoms | Partial | Fail, damage-and-fail, token apply/clear, token-tag clearing, direct damage, healing, damage modifier, action-stat modifier, accuracy modifier, health-floor preservation, technique lock set/clear, continuation, switch, force switch, transfer, self-faint, hit count, critical stage, stat stage, trait activation, trait-slot clearing. | Resource spend, redirects. |
 | Guards | Partial | Logical guards, source owner, technique tags/categories/affinities, technique-lock mismatch, planned category, acted state, affinity tags, token ids/tags, actor/active trait tags, health fractions, newly applied action tokens, stat-stage changes, action-hit/damage-dealt, switch action, continuation release. | Chance context, last damage, side/field states, format checks. |
 | Formulas | Partial | Constant, max health, combatant/side/field token stacks, divide, power, max, action damage dealt, and weighted random choices. | Arithmetic set, min/clamp, level/stat lookups, last damage, percentage helpers. |
 | Selectors | Partial | User, target, incoming, source owner, token source, opponent active, sides, field. | All opponents, all allies, random target, previous holder, fainted combatant. |

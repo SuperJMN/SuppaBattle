@@ -165,7 +165,7 @@ public sealed class BattleEngine
     private void ExecuteAction(PlannedAction action, BattleRuntime runtime)
     {
         var user = runtime.State.GetCombatant(action.UserId);
-        if (user.IsDefeated)
+        if (user.IsDefeated || !runtime.State.IsActiveCombatant(user.Id))
         {
             return;
         }
@@ -444,9 +444,25 @@ public sealed class BattleEngine
         var user = runtime.State.GetCombatant(action.UserId);
         var incomingId = action.Choice.IncomingCombatantId ?? throw new InvalidOperationException("Switch choice is missing an incoming combatant.");
         var incoming = runtime.State.GetCombatant(incomingId);
-        if (!string.Equals(user.SideId, incoming.SideId, StringComparison.OrdinalIgnoreCase))
+        ExecuteSwitch(action, runtime, user, incoming, "switch", fireSwitchInEffects);
+    }
+
+    private void ExecuteSwitch(
+        PlannedAction action,
+        BattleRuntime runtime,
+        CombatantState outgoing,
+        CombatantState incoming,
+        string sourceId,
+        bool fireSwitchInEffects)
+    {
+        if (!runtime.State.IsActiveCombatant(outgoing.Id))
         {
-            throw new InvalidOperationException($"Combatant '{incoming.Id}' is not on side '{user.SideId}'.");
+            throw new InvalidOperationException($"Combatant '{outgoing.Id}' is not active.");
+        }
+
+        if (!string.Equals(outgoing.SideId, incoming.SideId, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException($"Combatant '{incoming.Id}' is not on side '{outgoing.SideId}'.");
         }
 
         if (incoming.IsDefeated)
@@ -454,20 +470,21 @@ public sealed class BattleEngine
             throw new InvalidOperationException($"Incoming combatant '{incoming.Id}' is defeated.");
         }
 
-        if (string.Equals(user.Id, incoming.Id, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(outgoing.Id, incoming.Id, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException("Incoming combatant is already active.");
         }
 
-        var switchOutContext = new RuleExecutionContext(runtime, action, user, incoming, incoming, null, user.SideId, null);
+        outgoing.SetPendingTechnique(null);
+        var switchOutContext = new RuleExecutionContext(runtime, action, outgoing, incoming, incoming, null, outgoing.SideId, null);
         ApplyEffects(EffectPhase.SwitchOut, switchOutContext, includeTechnique: false);
 
-        runtime.State.SetActiveCombatant(user.SideId, incoming.Id);
-        runtime.AddMessage(BattleEventKind.CombatantSwitched, user.Id, incoming.Id, "switch");
+        runtime.State.SetActiveCombatant(outgoing.SideId, incoming.Id);
+        runtime.AddMessage(BattleEventKind.CombatantSwitched, outgoing.Id, incoming.Id, sourceId);
 
         if (fireSwitchInEffects)
         {
-            var context = new RuleExecutionContext(runtime, action, user, incoming, incoming, null, user.SideId, null);
+            var context = new RuleExecutionContext(runtime, action, outgoing, incoming, incoming, null, outgoing.SideId, null);
             ApplyEffects(EffectPhase.SwitchIn, context, includeTechnique: false);
         }
     }
@@ -641,6 +658,9 @@ public sealed class BattleEngine
                 break;
             case AtomKind.SwitchActive:
                 ExecuteSwitch(context.Action, context.Runtime, fireSwitchInEffects: false);
+                break;
+            case AtomKind.ForceSwitch:
+                ApplyForceSwitch(atom, context);
                 break;
             case AtomKind.TransferTokens:
                 TransferTokens(atom, context);
@@ -987,6 +1007,46 @@ public sealed class BattleEngine
         }
 
         ResolveActor(atom.Target, context)?.ClearTechniqueLock(atom.LockId);
+    }
+
+    private void ApplyForceSwitch(EffectAtom atom, RuleExecutionContext context)
+    {
+        var outgoing = ResolveActor(atom.Target, context);
+        if (outgoing is null || outgoing.IsDefeated || !context.Runtime.State.IsActiveCombatant(outgoing.Id))
+        {
+            return;
+        }
+
+        var incoming = FindFirstLivingReserve(context.Runtime.State, outgoing);
+        if (incoming is null)
+        {
+            return;
+        }
+
+        var forcedAction = context.Action with
+        {
+            Choice = TurnChoice.Switch(outgoing.Id, incoming.Id),
+            UserId = outgoing.Id,
+            IsContinuationRelease = false,
+            ResourceFallbackSourceId = null,
+        };
+
+        ExecuteSwitch(
+            forcedAction,
+            context.Runtime,
+            outgoing,
+            incoming,
+            SourceId(context) ?? atom.DetailId ?? "force-switch",
+            fireSwitchInEffects: true);
+    }
+
+    private static CombatantState? FindFirstLivingReserve(BattleState state, CombatantState outgoing)
+    {
+        return state.Combatants.FirstOrDefault(combatant =>
+            string.Equals(combatant.SideId, outgoing.SideId, StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(combatant.Id, outgoing.Id, StringComparison.OrdinalIgnoreCase) &&
+            !combatant.IsDefeated &&
+            !state.IsActiveCombatant(combatant.Id));
     }
 
     private static TokenScope InferScope(ActorSelector target)

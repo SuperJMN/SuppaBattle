@@ -1549,6 +1549,94 @@ public sealed class BattleMechanicDslTests
     }
 
     [Fact]
+    public void ForceSwitch_EjectsTargetIntoFirstLivingReserve()
+    {
+        var rules = TestRules.BasicBuilder()
+            .AddTechnique(new TechniqueDefinition("drag-away")
+            {
+                DisplayName = "Drag Away",
+                CategoryId = "utility",
+                Effects =
+                [
+                    EffectAtom.ForceSwitch(EffectPhase.AfterAction, ActorSelector.Target),
+                ],
+            })
+            .Build();
+
+        var defeatedReserve = TestCombatant.Create("delta", "right", ["neutral"], ["jab"], speed: 5);
+        defeatedReserve.Defeat();
+        var state = BattleState.Create(
+            [
+                TestCombatant.Create("alpha", "left", ["neutral"], ["drag-away"], speed: 20),
+                TestCombatant.Create("beta", "right", ["neutral"], ["jab"], speed: 10),
+                defeatedReserve,
+                TestCombatant.Create("gamma", "right", ["neutral"], ["jab"], speed: 5),
+            ],
+            ["left", "right"]);
+
+        var result = new BattleEngine(rules, new SequenceRandomSource([0])).ExecuteRound(
+            state,
+            TurnChoice.UseTechnique("alpha", "drag-away", "beta"),
+            TurnChoice.UseTechnique("beta", "jab", "alpha"));
+
+        Assert.Equal("gamma", result.State.GetSide("right").ActiveCombatantId);
+        Assert.Equal(100, result.State.GetCombatant("alpha").CurrentHealth);
+        Assert.Contains(result.Messages, m =>
+            m.Kind == BattleEventKind.CombatantSwitched &&
+            m.SubjectId == "beta" &&
+            m.TargetId == "gamma" &&
+            m.SourceId == "drag-away");
+    }
+
+    [Fact]
+    public void ForceSwitch_ClearsEjectedActorsPendingContinuation()
+    {
+        var rules = TestRules.BasicBuilder()
+            .AddTechnique(new TechniqueDefinition("drag-away")
+            {
+                DisplayName = "Drag Away",
+                CategoryId = "utility",
+                Effects =
+                [
+                    EffectAtom.ForceSwitch(EffectPhase.AfterAction, ActorSelector.Target),
+                ],
+            })
+            .AddTechnique(new TechniqueDefinition("charged-ray")
+            {
+                DisplayName = "Charged Ray",
+                CategoryId = "ranged",
+                Power = 80,
+                Effects =
+                [
+                    EffectAtom.QueueContinuation(EffectPhase.BeforeAction, "charged-ray", "charged-ray.charge")
+                        .When(GuardExpression.Not(GuardExpression.IsContinuationRelease())),
+                ],
+            })
+            .Build();
+
+        var state = BattleState.Create(
+            [
+                TestCombatant.Create("alpha", "left", ["neutral"], ["drag-away"], health: 100, speed: 30),
+                TestCombatant.Create("beta", "right", ["neutral"], ["charged-ray", "jab"], speed: 10),
+                TestCombatant.Create("gamma", "right", ["neutral"], ["jab"], speed: 5),
+            ],
+            ["left", "right"]);
+        var engine = new BattleEngine(rules, new SequenceRandomSource([0]));
+
+        var charging = engine.ExecuteRound(
+            state,
+            TurnChoice.UseTechnique("beta", "charged-ray", "alpha"));
+        var ejected = engine.ExecuteRound(
+            charging.State,
+            TurnChoice.UseTechnique("alpha", "drag-away", "beta"),
+            TurnChoice.UseTechnique("beta", "jab", "alpha"));
+
+        Assert.Equal("gamma", ejected.State.GetSide("right").ActiveCombatantId);
+        Assert.Null(ejected.State.GetCombatant("beta").PendingTechniqueId);
+        Assert.Equal(100, ejected.State.GetCombatant("alpha").CurrentHealth);
+    }
+
+    [Fact]
     public void EquipmentTraits_CanHealAndConsumeTheirSlot()
     {
         var rules = TestRules.BasicBuilder()

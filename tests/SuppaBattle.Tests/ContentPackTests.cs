@@ -2706,6 +2706,39 @@ public sealed class ContentPackTests
     }
 
     [Fact]
+    public void JsonPackLoader_LoadsForceSwitchEffects()
+    {
+        const string json = """
+        {
+          "id": "force-switch-pack",
+          "ruleset": {
+            "id": "force-switch-rules",
+            "techniques": [
+              {
+                "id": "drag-away",
+                "categoryId": "utility",
+                "effects": [
+                  {
+                    "phase": "afterAction",
+                    "kind": "forceSwitch",
+                    "target": "target"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+        var effect = Assert.Single(pack.Ruleset.GetTechnique("drag-away").Effects);
+
+        Assert.Equal(AtomKind.ForceSwitch, effect.Kind);
+        Assert.Equal(ActorSelector.Target, effect.Target);
+        Assert.True(ContentPackValidator.ValidateStrict(pack).IsValid);
+    }
+
+    [Fact]
     public void ContentPackComposer_MergesRulesTechniqueRosterAndPresentationPacks()
     {
         var rulesPack = ContentPackLoader.LoadJson("""

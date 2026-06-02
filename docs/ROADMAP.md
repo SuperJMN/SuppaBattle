@@ -58,8 +58,8 @@ Current reference-pack gap snapshot:
 - `P3 / Status and field policy`: common statuses, terrain, weather, screens,
   hazards, guards, and blockers exist, but exclusivity, immunities,
   substitute-like blockers, reflection/redirection, side-screen bypass rules,
-  affinity-scaled hazards, richer critical modifiers, forced switch, and drag
-  effects remain the main battle-semantics gaps.
+  affinity-scaled hazards, richer critical modifiers, forced-switch blockers,
+  and richer drag policies remain the main battle-semantics gaps.
 - `P3 / Traits and equipment`: generated traits/items can already cover several
   passive and equipment behaviors, but catalog-wide parity should keep
   data-only traits documented until a generic atom, guard, formula, phase, or
@@ -210,6 +210,10 @@ Implemented:
 - Added ruleset-level resource exhaustion fallback: if the chosen active
   technique is empty and every active technique is empty, the engine can execute
   a configured fallback technique and emit a `ResourceFallbackUsed` event.
+- Added a `ForceSwitch` atom so a technique, token, or trait can eject an active
+  target into the first living reserve on that side, fire switch-out/switch-in
+  hooks, cancel the outgoing actor's pending continuation, and prevent that
+  actor's already planned action from resolving from the bench.
 - Added optional technique-level `aiHints` with generic roles and numeric weights
   so host-owned AI can value setup, defense, hazards, control, recovery, risk,
   weather, utility, stack value, and refresh value without loading pack-specific
@@ -230,8 +234,8 @@ Remaining:
   immunities, terrain/field blockers, substitutes/screens/guards, reflection,
   and redirection.
 - `High`: first-class continuation and replacement hooks are still needed for
-  charge/release, delayed effects, interruption/cancel policies, faint
-  replacement, forced switch, and drag effects.
+  richer charge/release bypasses, delayed effects, interruption/cancel policies,
+  faint replacement policies, forced-switch blockers, and richer drag effects.
 - `High`: affinity-scaled hazards, richer critical-stage modifiers,
   source-specific bypasses, and multi-target spread rules remain gaps.
 - `Medium`: richer ability/item catalogs should be driven by generated/private
