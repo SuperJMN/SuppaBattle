@@ -101,6 +101,7 @@ public sealed class ContentPackTests
             ]
           },
           "presentation": {
+            "mainMenuThemeAssetId": "main-menu-theme",
             "battleThemeAssetId": "main-battle-theme",
             "battleBackgroundAssetId": "battle-field",
             "techniqueResourceStyle": {
@@ -123,6 +124,7 @@ public sealed class ContentPackTests
               }
             ],
             "assets": [
+              { "id": "main-menu-theme", "path": "audio/menu.mp3", "kind": "music" },
               { "id": "main-battle-theme", "path": "audio/battle.mp3", "kind": "music" },
               { "id": "battle-field", "path": "background/field.png", "kind": "background" },
               { "id": "spark-bolt", "path": "audio/spark-bolt.wav", "kind": "sound" },
@@ -163,6 +165,7 @@ public sealed class ContentPackTests
         Assert.Equal(1.1m, Assert.Single(first.Ruleset.StatProfiles, x => x.Id == "hasty").StatMultipliers["tempo"]);
         Assert.Equal(34, first.Ruleset.CreateCombatant("derived-demo", "left", "demo-critter", "fast-caster").Stats["vitality"]);
         Assert.Equal(20, first.Ruleset.CreateCombatant("derived-demo-2", "left", "demo-critter", "fast-caster").Stats["tempo"]);
+        Assert.Equal("main-menu-theme", first.Presentation.MainMenuThemeAssetId);
         Assert.Equal("main-battle-theme", first.Presentation.BattleThemeAssetId);
         Assert.Equal("battle-field", first.Presentation.BattleBackgroundAssetId);
         Assert.Equal("EP", first.Presentation.TechniqueResourceStyle!.GetShortName("en"));

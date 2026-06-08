@@ -116,10 +116,10 @@ The current implementation supports:
   event-log drift;
 - pack version and dependency metadata with validation for missing or outdated
   required packs;
-- presentation JSON with asset roots, sequence, parallel, sound, projectile,
-  flash, sprite-frame, animated-sprite, battle-event sync, camera-shake,
-  camera-zoom, token-overlay, and particle-emission steps, plus standard
-  actor/layout anchors.
+- presentation JSON with asset roots, main-menu and battle theme asset ids,
+  sequence, parallel, sound, projectile, flash, sprite-frame, animated-sprite,
+  battle-event sync, camera-shake, camera-zoom, token-overlay, and
+  particle-emission steps, plus standard actor/layout anchors.
 
 No external code is executed by content packs. Mechanics that need new behavior
 should become new native atoms or guard/formula primitives, not scripts.

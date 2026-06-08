@@ -14,6 +14,8 @@ public sealed record PresentationDefinition(
     IReadOnlyList<AudioCategoryDefinition>? AudioCategories = null,
     IReadOnlyList<AssetRootDefinition>? AssetRoots = null)
 {
+    public string? MainMenuThemeAssetId { get; init; }
+
     public IReadOnlyList<AffinityStyleDefinition> AffinityStyles { get; init; } = AffinityStyles?.ToArray() ?? [];
 
     public TechniqueResourceStyleDefinition? TechniqueResourceStyle { get; init; } = TechniqueResourceStyle;
@@ -77,6 +79,11 @@ public sealed record PresentationDefinition(
             {
                 throw new ContentValidationException($"Asset '{asset.Id}' references missing asset root '{asset.AssetRootId}'.");
             }
+        }
+
+        if (!string.IsNullOrWhiteSpace(MainMenuThemeAssetId) && !assetIds.Contains(MainMenuThemeAssetId))
+        {
+            throw new ContentValidationException($"Main menu theme references missing asset '{MainMenuThemeAssetId}'.");
         }
 
         if (!string.IsNullOrWhiteSpace(BattleThemeAssetId) && !assetIds.Contains(BattleThemeAssetId))

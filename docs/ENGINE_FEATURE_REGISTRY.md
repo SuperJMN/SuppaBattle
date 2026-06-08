@@ -136,7 +136,7 @@ Status values:
 | Host animation execution | Local | `SuppaBattle.Arena` consumes pack-authored technique animations during battle playback and falls back to static/procedural visuals when assets are absent or a `featureGate` is unsupported. |
 | Host event-sync playback | Local | `SuppaBattle.Arena` uses `syncBattleEvent` cues to advance matching HP/log frames and token-driven visual attachment state at visual impact time, including repeated/detail-filtered sync points while the pack animation continues running. |
 | Animation explorer | Local | `SuppaBattle.Arena` can play pack-authored technique animations and built-in primitive probes against selected combatant previews. |
-| Battle theme metadata | Done | Presentation packs can declare `battleThemeAssetId`, validated against pack assets; hosts can resolve that asset and play it during battle. |
+| Pack theme metadata | Done | Presentation packs can declare `mainMenuThemeAssetId` and `battleThemeAssetId`, validated against pack assets; hosts can resolve those assets and play them in the corresponding screen context. |
 | Affinity visual styles | Done | Presentation packs can declare `affinityStyles` with `accentColor` and optional `foregroundColor`; strict validation checks referenced affinities and hex colors, and hosts can use them for action UI. |
 | Technique resource presentation | Done | Presentation packs can declare `techniqueResourceStyle` localized labels; hosts can show tracked technique resources without source-specific terminology. |
 | Shader effects | Done | `shaderEffect` references a pack shader asset, origin/destination anchors, duration, easing, layer, and typed uniforms; packs should wrap GPU-dependent usage in `featureGate: GpuEffects` with a non-GPU fallback branch. |

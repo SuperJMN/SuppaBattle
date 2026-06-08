@@ -429,7 +429,10 @@ public static class ContentPackLoader
             LoadTechniqueResourceStyle(OptionalObject(element, "techniqueResourceStyle")),
             LoadBattleText(OptionalObject(element, "battleText")),
             OptionalArray(element, "audioCategories").Select(LoadAudioCategory).ToArray(),
-            OptionalArray(element, "assetRoots").Select(LoadAssetRoot).ToArray());
+            OptionalArray(element, "assetRoots").Select(LoadAssetRoot).ToArray())
+        {
+            MainMenuThemeAssetId = OptionalString(element, "mainMenuThemeAssetId"),
+        };
     }
 
     private static AnimationDefinition LoadAnimation(JsonElement element)

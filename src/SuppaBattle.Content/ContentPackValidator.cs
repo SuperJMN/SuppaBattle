@@ -706,6 +706,17 @@ public static class ContentPackValidator
             }
         }
 
+        if (!string.IsNullOrWhiteSpace(presentation.MainMenuThemeAssetId))
+        {
+            RequireKnown(
+                assetIds,
+                presentation.MainMenuThemeAssetId,
+                "missing-asset",
+                "presentation.mainMenuThemeAssetId",
+                $"Main menu theme references missing asset '{presentation.MainMenuThemeAssetId}'.",
+                issues);
+        }
+
         if (!string.IsNullOrWhiteSpace(presentation.BattleThemeAssetId))
         {
             RequireKnown(
