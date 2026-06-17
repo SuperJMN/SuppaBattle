@@ -558,12 +558,54 @@ public static class ContentPackLoader
             throw new ContentValidationException("Animation visual attachments require 'animationId'.");
         }
 
+        var spriteCluster = kind == VisualAttachmentKind.SpriteCluster
+            ? LoadSpriteClusterVisual(visualElement, assetId)
+            : null;
+
         return new VisualAttachmentVisualDefinition(
             kind,
             assetId,
             animationId,
             OptionalString(visualElement, "color") ?? "#FFDD44",
-            OptionalDecimalAtLeast(visualElement, "opacity", 0.58m, 0m));
+            OptionalDecimalAtLeast(visualElement, "opacity", 0.58m, 0m),
+            spriteCluster);
+    }
+
+    private static SpriteClusterVisualDefinition LoadSpriteClusterVisual(JsonElement visualElement, string? assetId)
+    {
+        if (string.IsNullOrWhiteSpace(assetId))
+        {
+            throw new ContentValidationException("Sprite cluster visual attachments require 'assetId'.");
+        }
+
+        var sprites = OptionalArray(visualElement, "sprites")
+            .Select(LoadSpriteClusterSprite)
+            .ToArray();
+        if (sprites.Length == 0)
+        {
+            throw new ContentValidationException("Sprite cluster visual attachments require at least one sprite.");
+        }
+
+        return new SpriteClusterVisualDefinition(
+            OptionalDecimalAtLeast(visualElement, "sizePixels", 14m, 0.01m),
+            OptionalDecimalAtLeast(visualElement, "opacity", 0.9m, 0m),
+            OptionalDecimalAtLeast(visualElement, "bobPixels", 0m, 0m),
+            OptionalIntAtLeast(visualElement, "bobDurationMs", 0, 0),
+            sprites);
+    }
+
+    private static SpriteClusterSpriteDefinition LoadSpriteClusterSprite(JsonElement element)
+    {
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            throw new ContentValidationException("Sprite cluster entries must be objects.");
+        }
+
+        return new SpriteClusterSpriteDefinition(
+            OptionalDecimal(element, "offsetX", 0m),
+            OptionalDecimal(element, "offsetY", 0m),
+            OptionalDecimalAtLeast(element, "scale", 1m, 0.01m),
+            OptionalDecimal(element, "phase", 0m));
     }
 
     private static AnimationStep LoadStep(JsonElement element)

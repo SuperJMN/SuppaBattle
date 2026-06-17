@@ -1577,6 +1577,68 @@ public sealed class ContentPackTests
     }
 
     [Fact]
+    public void JsonPackLoader_LoadsSpriteClusterVisualAttachments()
+    {
+        const string json = """
+        {
+          "id": "sprite-cluster-attachment-pack",
+          "ruleset": {
+            "tokens": [
+              { "id": "seeded", "scope": "combatant" }
+            ]
+          },
+          "presentation": {
+            "visualAttachments": [
+              {
+                "id": "seeded-cluster",
+                "tokenId": "seeded",
+                "scope": "combatant",
+                "target": "user",
+                "layer": "status",
+                "loop": true,
+                "visual": {
+                  "kind": "spriteCluster",
+                  "assetId": "seed",
+                  "sizePixels": 14,
+                  "opacity": 0.84,
+                  "bobPixels": 2.5,
+                  "bobDurationMs": 1300,
+                  "sprites": [
+                    { "offsetX": -18, "offsetY": -8, "scale": 0.9, "phase": 0.15 },
+                    { "offsetX": 12, "offsetY": 6, "scale": 1.1, "phase": 0.65 }
+                  ]
+                }
+              }
+            ],
+            "assets": [
+              { "id": "seed", "path": "overlays/seed.png", "kind": "sprite" }
+            ]
+          }
+        }
+        """;
+
+        var pack = ContentPackLoader.LoadJson(json);
+        var attachment = Assert.Single(pack.Presentation.VisualAttachments);
+
+        Assert.Equal(VisualAttachmentKind.SpriteCluster, attachment.Kind);
+        Assert.Equal("seed", attachment.AssetId);
+        var cluster = attachment.SpriteCluster;
+        Assert.NotNull(cluster);
+        Assert.Equal(14m, cluster!.SizePixels);
+        Assert.Equal(0.84m, cluster.Opacity);
+        Assert.Equal(2.5m, cluster.BobPixels);
+        Assert.Equal(1300, cluster.BobDurationMs);
+        Assert.Equal("seed", attachment.ReferencedAssetIds().Single());
+        var sprites = cluster.Sprites.ToArray();
+        Assert.Equal(2, sprites.Length);
+        Assert.Equal(-18m, sprites[0].OffsetX);
+        Assert.Equal(-8m, sprites[0].OffsetY);
+        Assert.Equal(0.9m, sprites[0].Scale);
+        Assert.Equal(0.15m, sprites[0].Phase);
+        Assert.True(ContentPackValidator.ValidateStrict(pack).IsValid);
+    }
+
+    [Fact]
     public void JsonPackLoader_LoadsParticleEmissionSteps()
     {
         const string json = """

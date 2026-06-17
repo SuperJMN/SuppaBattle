@@ -68,8 +68,9 @@ Current reference-pack gap snapshot:
   data-only traits documented until a generic atom, guard, formula, phase, or
   selector can express the behavior without a source-specific branch.
 - `P4 / Presentation`: pack-authored presentation covers the main playback
-  primitives used by the host, including trails and feature-gated shader
-  effects, plus declarative audio categories, sound timing offsets, and volume.
+  primitives used by the host, including trails, sprite-cluster token
+  attachments, and feature-gated shader effects, plus declarative audio
+  categories, sound timing offsets, and volume.
 - `Out of Core`: adventure/tower maps, shops, recruitment, mastery/training
   loops, economy, and reward screens remain host progression systems. They
   should compile into battle inputs and consume battle summaries rather than

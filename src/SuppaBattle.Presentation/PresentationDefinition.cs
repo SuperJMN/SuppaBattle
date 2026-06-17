@@ -259,6 +259,8 @@ public sealed record VisualAttachmentDefinition(
 
     public string? AnimationId => Visual.AnimationId;
 
+    public SpriteClusterVisualDefinition? SpriteCluster => Visual.SpriteCluster;
+
     public VisualAttachmentKind Kind => Visual.Kind;
 
     public string Color => Visual.Color;
@@ -286,10 +288,17 @@ public sealed record VisualAttachmentVisualDefinition(
     string? AssetId = null,
     string? AnimationId = null,
     string Color = "#FFDD44",
-    decimal Opacity = 0.58m)
+    decimal Opacity = 0.58m,
+    SpriteClusterVisualDefinition? SpriteCluster = null)
 {
     public IEnumerable<string> ReferencedAssetIds()
     {
+        if (SpriteCluster is not null && !string.IsNullOrWhiteSpace(AssetId))
+        {
+            yield return AssetId;
+            yield break;
+        }
+
         if (!string.IsNullOrWhiteSpace(AssetId))
         {
             yield return AssetId;
@@ -317,7 +326,21 @@ public enum VisualAttachmentKind
     Asset,
     Shield,
     Animation,
+    SpriteCluster,
 }
+
+public sealed record SpriteClusterVisualDefinition(
+    decimal SizePixels,
+    decimal Opacity,
+    decimal BobPixels,
+    int BobDurationMs,
+    IReadOnlyList<SpriteClusterSpriteDefinition> Sprites);
+
+public sealed record SpriteClusterSpriteDefinition(
+    decimal OffsetX,
+    decimal OffsetY,
+    decimal Scale = 1m,
+    decimal Phase = 0m);
 
 public abstract record AnimationStep
 {
