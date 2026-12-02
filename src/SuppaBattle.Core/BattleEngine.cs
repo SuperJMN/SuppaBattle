@@ -489,9 +489,18 @@ public sealed class BattleEngine
         }
     }
 
-    private void ApplyEffects(EffectPhase phase, RuleExecutionContext context, bool includeTechnique)
+    private void ApplyEffects(
+        EffectPhase phase,
+        RuleExecutionContext context,
+        bool includeTechnique,
+        CombatantEffectScope combatantScope = CombatantEffectScope.EligibleWithOptIns)
     {
-        var effects = CollectEffects(phase, context, includeTechnique);
+        var effects = CollectEffects(phase, context, includeTechnique, combatantScope);
+        ApplyResolvedEffects(effects, context);
+    }
+
+    private void ApplyResolvedEffects(IReadOnlyList<ResolvedEffectAtom> effects, RuleExecutionContext context)
+    {
         foreach (var (atom, sourceOwnerId, sourceSideId, sourceToken, sourceTraitId, sourceSlotId) in effects)
         {
             var enriched = context with
@@ -551,7 +560,11 @@ public sealed class BattleEngine
         return random.Next(100) < chance;
     }
 
-    private IReadOnlyList<ResolvedEffectAtom> CollectEffects(EffectPhase phase, RuleExecutionContext context, bool includeTechnique)
+    private IReadOnlyList<ResolvedEffectAtom> CollectEffects(
+        EffectPhase phase,
+        RuleExecutionContext context,
+        bool includeTechnique,
+        CombatantEffectScope combatantScope = CombatantEffectScope.EligibleWithOptIns)
     {
         var effects = new List<ResolvedEffectAtom>();
 
@@ -564,31 +577,7 @@ public sealed class BattleEngine
 
         foreach (var combatant in context.Runtime.State.Combatants)
         {
-            foreach (var traitId in combatant.TraitsBySlot.Values)
-            {
-                var trait = ruleset.FindTrait(traitId);
-                if (trait is null)
-                {
-                    continue;
-                }
-
-                effects.AddRange(trait.Effects
-                    .Where(x => x.Phase == phase)
-                    .Select(x => new ResolvedEffectAtom(x, combatant.Id, combatant.SideId, null, trait.Id, trait.SlotId)));
-            }
-
-            foreach (var token in combatant.Tokens)
-            {
-                var definition = ruleset.FindToken(token.Id);
-                if (definition is null)
-                {
-                    continue;
-                }
-
-                effects.AddRange(definition.Effects
-                    .Where(x => x.Phase == phase)
-                    .Select(x => new ResolvedEffectAtom(x, combatant.Id, combatant.SideId, token, null, null)));
-            }
+            CollectCombatantEffects(effects, combatant, phase, context, combatantScope);
         }
 
         foreach (var side in context.Runtime.State.Sides)
@@ -621,6 +610,63 @@ public sealed class BattleEngine
         }
 
         return effects;
+    }
+
+    private void CollectCombatantEffects(
+        List<ResolvedEffectAtom> effects,
+        CombatantState combatant,
+        EffectPhase phase,
+        RuleExecutionContext context,
+        CombatantEffectScope combatantScope)
+    {
+        foreach (var traitId in combatant.TraitsBySlot.Values)
+        {
+            var trait = ruleset.FindTrait(traitId);
+            if (trait is null)
+            {
+                continue;
+            }
+
+            effects.AddRange(trait.Effects
+                .Where(x => x.Phase == phase && IsCombatantEffectEligible(combatant, phase, context, x, combatantScope))
+                .Select(x => new ResolvedEffectAtom(x, combatant.Id, combatant.SideId, null, trait.Id, trait.SlotId)));
+        }
+
+        foreach (var token in combatant.Tokens)
+        {
+            var definition = ruleset.FindToken(token.Id);
+            if (definition is null)
+            {
+                continue;
+            }
+
+            effects.AddRange(definition.Effects
+                .Where(x => x.Phase == phase && IsCombatantEffectEligible(combatant, phase, context, x, combatantScope))
+                .Select(x => new ResolvedEffectAtom(x, combatant.Id, combatant.SideId, token, null, null)));
+        }
+    }
+
+    private static bool IsCombatantEffectEligible(
+        CombatantState combatant,
+        EffectPhase phase,
+        RuleExecutionContext context,
+        EffectAtom atom,
+        CombatantEffectScope combatantScope)
+    {
+        var isActive = context.Runtime.State.IsActiveCombatant(combatant.Id);
+        if (combatantScope == CombatantEffectScope.ActiveLivingOnly)
+        {
+            return isActive && !combatant.IsDefeated;
+        }
+
+        // Preserve SwitchOut (outgoing User) and SwitchIn (Incoming) participants even if
+        // a switch flow evaluates those phases before or after active-slot mutation.
+        var isSwitchParticipant =
+            (phase == EffectPhase.SwitchOut && string.Equals(combatant.Id, context.User.Id, StringComparison.OrdinalIgnoreCase)) ||
+            (phase == EffectPhase.SwitchIn && context.Incoming is not null && string.Equals(combatant.Id, context.Incoming.Id, StringComparison.OrdinalIgnoreCase));
+
+        return (isActive || isSwitchParticipant || atom.TriggerWhileBenched) &&
+               (!combatant.IsDefeated || atom.TriggerWhileDefeated);
     }
 
     private void ApplyAtom(EffectAtom atom, RuleExecutionContext context)
@@ -1032,7 +1078,10 @@ public sealed class BattleEngine
         return blockers;
     }
 
-    private void AddCombatantBlockers(List<ResolvedEffectAtom> blockers, EffectPhase phase, CombatantState combatant)
+    private void AddCombatantBlockers(
+        List<ResolvedEffectAtom> blockers,
+        EffectPhase phase,
+        CombatantState combatant)
     {
         foreach (var traitId in combatant.TraitsBySlot.Values)
         {
@@ -1043,7 +1092,10 @@ public sealed class BattleEngine
             }
 
             blockers.AddRange(trait.Effects
-                .Where(effect => effect.Phase == phase && effect.Kind == AtomKind.BlockTokenApplication)
+                .Where(effect =>
+                    effect.Phase == phase &&
+                    effect.Kind == AtomKind.BlockTokenApplication &&
+                    (!combatant.IsDefeated || effect.TriggerWhileDefeated))
                 .Select(effect => new ResolvedEffectAtom(effect, combatant.Id, combatant.SideId, null, trait.Id, trait.SlotId)));
         }
 
@@ -1056,7 +1108,10 @@ public sealed class BattleEngine
             }
 
             blockers.AddRange(definition.Effects
-                .Where(effect => effect.Phase == phase && effect.Kind == AtomKind.BlockTokenApplication)
+                .Where(effect =>
+                    effect.Phase == phase &&
+                    effect.Kind == AtomKind.BlockTokenApplication &&
+                    (!combatant.IsDefeated || effect.TriggerWhileDefeated))
                 .Select(effect => new ResolvedEffectAtom(effect, combatant.Id, combatant.SideId, token, null, null)));
         }
     }
@@ -1309,40 +1364,92 @@ public sealed class BattleEngine
 
     private void ApplyEndRoundEffects(BattleRuntime runtime)
     {
-        var activeCombatants = runtime.State.Sides
-            .Select(side => runtime.State.GetCombatant(side.ActiveCombatantId))
-            .ToArray();
+        var sides = runtime.State.Sides.ToArray();
+        var processedActiveIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        for (var index = 0; index < activeCombatants.Length; index++)
+        for (var index = 0; index < sides.Length; index++)
         {
-            var combatant = activeCombatants[index];
-            var action = new PlannedAction(
-                new TurnChoice(TurnChoiceKind.UseTechnique, combatant.Id),
-                combatant.Id,
-                Technique: null,
-                Sequence: index,
-                Priority: 0,
-                ActionStat: 0,
-                IsContinuationRelease: false);
-            var context = new RuleExecutionContext(
-                runtime,
-                action,
-                combatant,
-                Target: null,
-                Incoming: null,
-                SourceOwnerId: null,
-                SourceSideId: null,
-                SourceToken: null);
+            var combatant = runtime.State.GetCombatant(sides[index].ActiveCombatantId);
+            if (combatant.IsDefeated)
+            {
+                continue;
+            }
 
-            ApplyEffects(EffectPhase.EndRound, context, includeTechnique: false);
+            processedActiveIds.Add(combatant.Id);
+            var context = CreateEndRoundContext(runtime, combatant, index);
+            ApplyEffects(EffectPhase.EndRound, context, includeTechnique: false, CombatantEffectScope.ActiveLivingOnly);
+        }
+
+        var offFieldSequence = sides.Length;
+        foreach (var combatant in runtime.State.Combatants)
+        {
+            if (processedActiveIds.Contains(combatant.Id))
+            {
+                continue;
+            }
+
+            if (runtime.State.IsActiveCombatant(combatant.Id) && !combatant.IsDefeated)
+            {
+                continue;
+            }
+
+            var context = CreateEndRoundContext(runtime, combatant, offFieldSequence++);
+            var effects = new List<ResolvedEffectAtom>();
+            CollectCombatantEffects(effects, combatant, EffectPhase.EndRound, context, CombatantEffectScope.EligibleWithOptIns);
+            if (effects.Count > 0)
+            {
+                ApplyResolvedEffects(effects, context);
+            }
         }
     }
 
-    private static void TickTokens(BattleState state)
+    private static RuleExecutionContext CreateEndRoundContext(BattleRuntime runtime, CombatantState combatant, int sequence)
     {
-        foreach (var tokenList in state.Combatants.Select(c => c.Tokens)
-                     .Concat(state.Sides.Select(s => s.Tokens))
-                     .Append(state.FieldTokens))
+        var action = new PlannedAction(
+            new TurnChoice(TurnChoiceKind.UseTechnique, combatant.Id),
+            combatant.Id,
+            Technique: null,
+            Sequence: sequence,
+            Priority: 0,
+            ActionStat: 0,
+            IsContinuationRelease: false);
+        return new RuleExecutionContext(
+            runtime,
+            action,
+            combatant,
+            Target: null,
+            Incoming: null,
+            SourceOwnerId: null,
+            SourceSideId: null,
+            SourceToken: null);
+    }
+
+    private void TickTokens(BattleState state)
+    {
+        foreach (var combatant in state.Combatants)
+        {
+            if (combatant.IsDefeated)
+            {
+                continue;
+            }
+
+            var isActive = state.IsActiveCombatant(combatant.Id);
+            foreach (var token in combatant.Tokens.ToArray())
+            {
+                if (!isActive && ruleset.FindToken(token.Id)?.TickWhileBenched != true)
+                {
+                    continue;
+                }
+
+                token.Tick();
+                if (token.HasExpired)
+                {
+                    combatant.Tokens.Remove(token);
+                }
+            }
+        }
+
+        foreach (var tokenList in state.Sides.Select(s => s.Tokens).Append(state.FieldTokens))
         {
             foreach (var token in tokenList.ToArray())
             {
@@ -1358,6 +1465,12 @@ public sealed class BattleEngine
     private static string? SourceId(RuleExecutionContext context)
     {
         return context.SourceToken?.Id ?? context.SourceTraitId ?? context.Action.Technique?.Id;
+    }
+
+    private enum CombatantEffectScope
+    {
+        EligibleWithOptIns,
+        ActiveLivingOnly,
     }
 }
 

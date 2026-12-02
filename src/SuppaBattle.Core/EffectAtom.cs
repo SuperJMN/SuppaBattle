@@ -34,6 +34,10 @@ public sealed class EffectAtom
 
     public ForceSwitchReplacementPolicy ReplacementPolicy { get; init; } = ForceSwitchReplacementPolicy.FirstLiving;
 
+    public bool TriggerWhileBenched { get; private set; }
+
+    public bool TriggerWhileDefeated { get; private set; }
+
     public static EffectAtom FailAction(EffectPhase phase, string detailId)
     {
         return new EffectAtom { Phase = phase, Kind = AtomKind.FailAction, DetailId = detailId };
@@ -273,6 +277,18 @@ public sealed class EffectAtom
     public EffectAtom WithChance(FormulaExpression chancePercent)
     {
         ChancePercent = chancePercent;
+        return this;
+    }
+
+    public EffectAtom WithTriggerWhileBenched(bool value = true)
+    {
+        TriggerWhileBenched = value;
+        return this;
+    }
+
+    public EffectAtom WithTriggerWhileDefeated(bool value = true)
+    {
+        TriggerWhileDefeated = value;
         return this;
     }
 }

@@ -3069,6 +3069,98 @@ public sealed class ContentPackTests
         Assert.Contains("rules-core", exception.Message);
     }
 
+    [Fact]
+    public void JsonPackLoader_AndComposer_LoadAndPreserveEligibilityAndBenchTickingFlags()
+    {
+        var basePack = ContentPackLoader.LoadJson("""
+        {
+          "id": "base-eligibility",
+          "ruleset": {
+            "traitSlots": [
+              { "id": "passive" }
+            ],
+            "tokens": [
+              { "id": "active-only-token", "scope": "combatant" },
+              {
+                "id": "bench-tick-token",
+                "scope": "combatant",
+                "tickWhileBenched": true,
+                "effects": [
+                  {
+                    "phase": "endRound",
+                    "kind": "heal",
+                    "target": "user",
+                    "amount": 5,
+                    "triggerWhileBenched": true
+                  }
+                ]
+              }
+            ],
+            "traits": [
+              {
+                "id": "aftermath-trait",
+                "slotId": "passive",
+                "effects": [
+                  {
+                    "phase": "afterHit",
+                    "kind": "dealDamage",
+                    "target": "user",
+                    "amount": 10,
+                    "triggerWhileDefeated": true
+                  },
+                  {
+                    "phase": "endRound",
+                    "kind": "activateTrait",
+                    "triggerWhileBenched": true,
+                    "triggerWhileDefeated": true
+                  },
+                  {
+                    "phase": "modifyDamage",
+                    "kind": "modifyDamage",
+                    "amount": 1.2,
+                    "detailId": "default-flags"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+        """);
+
+        var overlayPack = ContentPackLoader.LoadJson("""
+        {
+          "id": "overlay-eligibility",
+          "ruleset": {
+            "tokens": [
+              {
+                "id": "overlay-bench-token",
+                "scope": "combatant",
+                "tickWhileBenched": true
+              }
+            ]
+          }
+        }
+        """);
+
+        var composed = ContentPackComposer.ComposeStrict("composed-eligibility", basePack, overlayPack);
+
+        Assert.False(composed.Ruleset.FindToken("active-only-token")!.TickWhileBenched);
+        var benchTickToken = composed.Ruleset.FindToken("bench-tick-token")!;
+        Assert.True(benchTickToken.TickWhileBenched);
+        Assert.True(benchTickToken.Effects[0].TriggerWhileBenched);
+        Assert.False(benchTickToken.Effects[0].TriggerWhileDefeated);
+
+        Assert.True(composed.Ruleset.FindToken("overlay-bench-token")!.TickWhileBenched);
+
+        var aftermathTrait = composed.Ruleset.FindTrait("aftermath-trait")!;
+        Assert.False(aftermathTrait.Effects[0].TriggerWhileBenched);
+        Assert.True(aftermathTrait.Effects[0].TriggerWhileDefeated);
+        Assert.True(aftermathTrait.Effects[1].TriggerWhileBenched);
+        Assert.True(aftermathTrait.Effects[1].TriggerWhileDefeated);
+        Assert.False(aftermathTrait.Effects[2].TriggerWhileBenched);
+        Assert.False(aftermathTrait.Effects[2].TriggerWhileDefeated);
+    }
+
     private static Predicate<ContentPackValidationIssue> HasIssue(string code, string path)
     {
         return issue => issue.Severity == ContentPackValidationSeverity.Error

@@ -151,6 +151,7 @@ public static class ContentPackLoader
             Tags = OptionalStringArray(element, "tags"),
             DisplayNames = ReadDisplayNames(element),
             Effects = OptionalArray(element, "effects").Select(LoadEffect).ToArray(),
+            TickWhileBenched = OptionalBool(element, "tickWhileBenched", false),
         };
     }
 
@@ -297,6 +298,16 @@ public static class ContentPackLoader
         if (element.TryGetProperty("chancePercent", out var chance))
         {
             atom.WithChance(LoadFormula(chance));
+        }
+
+        if (OptionalBool(element, "triggerWhileBenched", false))
+        {
+            atom.WithTriggerWhileBenched();
+        }
+
+        if (OptionalBool(element, "triggerWhileDefeated", false))
+        {
+            atom.WithTriggerWhileDefeated();
         }
 
         return atom;

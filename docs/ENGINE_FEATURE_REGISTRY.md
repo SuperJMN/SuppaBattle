@@ -77,7 +77,7 @@ Status values:
 | Self-defeat attacks | Done | `SelfFaint` atom exists. |
 | No-effect messaging | Done | Zero-affinity damage emits `TechniqueHadNoEffect` without applying damage. |
 | Stat stages | Done | Generic bounded stages clamp to -6..+6 and affect damage stats, action ordering, accuracy, and evasion. |
-| Status conditions | Partial | Action locks, residuals, token clearing, source-owner selectors, immunity-like guards, and tagged token-application blockers are expressible; exclusivity and exact duration policies remain content work. |
+| Status conditions | Partial | Action locks, residuals, token clearing, source-owner selectors, immunity-like guards, tagged token-application blockers, and bench-aware combatant token ticking (`tickWhileBenched`, defaulting to `false`) are expressible; exclusivity and exact duration policies remain content work. |
 | Weather-style field state | Partial | Field tokens can modify damage, action order, accuracy, upkeep, and healing; exact edge cases remain content work. |
 | Terrain and rooms | Partial | Field tokens can express grounded/airborne guard shapes; room-style ordering changes remain planned. |
 | Resources | Done | Tracked active-technique resources decrement when a technique is used, block individual empty choices with `resource.empty`, and can execute a ruleset fallback when every active technique is empty. |
@@ -92,7 +92,7 @@ Status values:
 
 | Primitive Area | Status | Current Coverage | Expected Growth |
 |---|---|---|---|
-| Effect phases | Partial | Plan, before action, before accuracy, hit count, modify damage, after hit, after action, switch-in, switch-out, and end-round effects. | Faint, replacement, richer upkeep. |
+| Effect phases | Partial | Plan, before action, before accuracy, hit count, modify damage, after hit, after action, switch-in, switch-out, and end-round effects; combatant-owned effects default to active living combatants (preserving switch participants) with orthogonal `triggerWhileBenched` and `triggerWhileDefeated` opt-in flags, and normal active/side/field `EndRound` passes skip sides whose active combatant is defeated. | Faint, replacement, richer upkeep. |
 | Atoms | Partial | Fail, damage-and-fail, token apply/clear, token-tag clearing, token-application blocking, direct damage, healing, damage modifier, action-stat modifier, accuracy modifier, health-floor preservation, technique lock set/clear, continuation, switch, force switch, transfer, self-faint, hit count, critical stage, stat stage, trait activation, trait-slot clearing. | Resource spend, redirects. |
 | Guards | Partial | Logical guards, source owner, technique tags/categories/affinities, technique-lock mismatch, planned category, acted state, affinity tags, token ids/tags, actor/active trait tags, health fractions, newly applied action tokens, stat-stage changes, action-hit/damage-dealt, switch action, continuation release. | Chance context, last damage, side/field states, format checks. |
 | Formulas | Partial | Constant, max health, combatant/side/field token stacks, divide, power, max, action damage dealt, and weighted random choices. | Arithmetic set, min/clamp, level/stat lookups, last damage, percentage helpers. |
