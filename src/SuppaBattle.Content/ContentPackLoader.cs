@@ -23,8 +23,9 @@ public static class ContentPackLoader
         using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { AllowTrailingCommas = true });
         var root = doc.RootElement;
         var packId = RequiredString(root, "id");
-        var ruleset = root.TryGetProperty("ruleset", out var rulesetElement)
-            ? LoadRuleset(rulesetElement, packId)
+        var declaredPolicies = RulesetPolicyFlags.None;
+        var ruleset = root.TryGetProperty("ruleset", out var rulesetElement) && rulesetElement.ValueKind != JsonValueKind.Null
+            ? LoadRuleset(rulesetElement, packId, out declaredPolicies)
             : new RulesetDefinition(packId);
         var presentation = root.TryGetProperty("presentation", out var presentationElement)
             ? LoadPresentation(presentationElement)
@@ -36,7 +37,10 @@ public static class ContentPackLoader
             presentation,
             ComputeHash(json),
             OptionalString(root, "version") ?? "0.0.0",
-            OptionalArray(root, "dependencies").Select(LoadDependency).ToArray());
+            OptionalArray(root, "dependencies").Select(LoadDependency).ToArray())
+        {
+            DeclaredRulesetPolicies = declaredPolicies,
+        };
     }
 
     private static PackDependencyDefinition LoadDependency(JsonElement element)
@@ -47,8 +51,16 @@ public static class ContentPackLoader
             OptionalBool(element, "optional", false));
     }
 
-    private static RulesetDefinition LoadRuleset(JsonElement element, string fallbackId)
+    private static RulesetDefinition LoadRuleset(
+        JsonElement element,
+        string fallbackId,
+        out RulesetPolicyFlags declaredPolicies)
     {
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            throw new ContentValidationException("Pack property 'ruleset' must be an object.");
+        }
+
         var affinities = OptionalArray(element, "affinities")
             .Select(a => new AffinityDefinition(RequiredString(a, "id"), OptionalStringArray(a, "tags"))
             {
@@ -57,19 +69,43 @@ public static class ContentPackLoader
             .ToArray();
 
         var chart = new AffinityChart(ReadNestedDecimalMap(OptionalObject(element, "affinityChart")));
-        var statSchema = element.TryGetProperty("statSchema", out var statSchemaElement)
-            ? LoadStatSchema(statSchemaElement)
-            : StatSchema.Default;
-        var damage = element.TryGetProperty("damageModel", out var damageElement)
-            ? LoadDamageModel(damageElement)
-            : DamageModel.PowerPlusStatDelta();
-        var resourceExhaustion = element.TryGetProperty("resourceExhaustion", out var resourceExhaustionElement)
-            ? LoadResourceExhaustionPolicy(resourceExhaustionElement)
-            : new ResourceExhaustionPolicy();
-        var switchOutCleanup = LoadOptionalSwitchOutCleanupPolicy(element);
-        var statDerivation = element.TryGetProperty("statDerivation", out var derivationElement)
-            ? LoadStatDerivation(derivationElement)
-            : null;
+        declaredPolicies = RulesetPolicyFlags.None;
+
+        var statSchema = StatSchema.Default;
+        if (TryGetPolicyObject(element, "statSchema", out var statSchemaElement))
+        {
+            statSchema = LoadStatSchema(statSchemaElement);
+            declaredPolicies |= RulesetPolicyFlags.StatSchema;
+        }
+
+        var damage = DamageModel.PowerPlusStatDelta();
+        if (TryGetPolicyObject(element, "damageModel", out var damageElement))
+        {
+            damage = LoadDamageModel(damageElement);
+            declaredPolicies |= RulesetPolicyFlags.DamageModel;
+        }
+
+        var resourceExhaustion = new ResourceExhaustionPolicy();
+        if (TryGetPolicyObject(element, "resourceExhaustion", out var resourceExhaustionElement))
+        {
+            resourceExhaustion = LoadResourceExhaustionPolicy(resourceExhaustionElement);
+            declaredPolicies |= RulesetPolicyFlags.ResourceExhaustion;
+        }
+
+        SwitchOutCleanupPolicy? switchOutCleanup = null;
+        if (TryGetPolicyObject(element, "switchOutCleanup", out var switchOutCleanupElement))
+        {
+            switchOutCleanup = LoadSwitchOutCleanupPolicy(switchOutCleanupElement);
+            declaredPolicies |= RulesetPolicyFlags.SwitchOutCleanup;
+        }
+
+        StatDerivationDefinition? statDerivation = null;
+        if (TryGetPolicyObject(element, "statDerivation", out var derivationElement))
+        {
+            statDerivation = LoadStatDerivation(derivationElement);
+            declaredPolicies |= RulesetPolicyFlags.StatDerivation;
+        }
+
         var statProfiles = OptionalArray(element, "statProfiles").Select(LoadStatProfile).ToArray();
         var traitSlots = OptionalArray(element, "traitSlots").Select(LoadTraitSlot).ToArray();
         var tokens = OptionalArray(element, "tokens").Select(LoadToken).ToArray();
@@ -95,22 +131,32 @@ public static class ContentPackLoader
         return ruleset;
     }
 
+    private static bool TryGetPolicyObject(JsonElement element, string property, out JsonElement policyElement)
+    {
+        if (!element.TryGetProperty(property, out policyElement) || policyElement.ValueKind == JsonValueKind.Null)
+        {
+            return false;
+        }
+
+        if (policyElement.ValueKind != JsonValueKind.Object)
+        {
+            throw new ContentValidationException($"Ruleset property '{property}' must be an object.");
+        }
+
+        return true;
+    }
+
     private static StatSchema LoadStatSchema(JsonElement element)
     {
         return new StatSchema(
             RequiredString(element, "health"),
             RequiredString(element, "action"),
-            ReadStringMap(element.GetProperty("offenseByCategory")),
-            ReadStringMap(element.GetProperty("defenseByCategory")));
+            ReadStringMap(RequiredObject(element, "offenseByCategory")),
+            ReadStringMap(RequiredObject(element, "defenseByCategory")));
     }
 
     private static DamageModel LoadDamageModel(JsonElement element)
     {
-        if (element.ValueKind != JsonValueKind.Object)
-        {
-            throw new ContentValidationException("Ruleset property 'damageModel' must be an object.");
-        }
-
         var defaultCriticalStage = ReadOptionalInt(element, "defaultCriticalStage", -1);
         var criticalStageChances = ReadOptionalCriticalStageChances(element);
         var criticalIgnoresUnfavorableStages = OptionalBool(element, "criticalIgnoresUnfavorableStages", false);
@@ -221,19 +267,8 @@ public static class ContentPackLoader
         return new ResourceExhaustionPolicy(OptionalString(element, "fallbackTechniqueId"));
     }
 
-    private static SwitchOutCleanupPolicy? LoadOptionalSwitchOutCleanupPolicy(JsonElement element)
+    private static SwitchOutCleanupPolicy LoadSwitchOutCleanupPolicy(JsonElement policyElement)
     {
-        if (!element.TryGetProperty("switchOutCleanup", out var policyElement) ||
-            policyElement.ValueKind == JsonValueKind.Null)
-        {
-            return null;
-        }
-
-        if (policyElement.ValueKind != JsonValueKind.Object)
-        {
-            throw new ContentValidationException("Ruleset property 'switchOutCleanup' must be an object.");
-        }
-
         return new SwitchOutCleanupPolicy(
             OptionalBool(policyElement, "resetStatStages", true),
             OptionalBool(policyElement, "clearMarkedTokens", true));
@@ -1269,6 +1304,17 @@ public static class ContentPackLoader
 
 }
 
+[Flags]
+public enum RulesetPolicyFlags
+{
+    None = 0,
+    StatSchema = 1 << 0,
+    DamageModel = 1 << 1,
+    StatDerivation = 1 << 2,
+    ResourceExhaustion = 1 << 3,
+    SwitchOutCleanup = 1 << 4,
+}
+
 public sealed record ContentPackDefinition(
     string Id,
     RulesetDefinition Ruleset,
@@ -1277,7 +1323,84 @@ public sealed record ContentPackDefinition(
     string Version = "0.0.0",
     IReadOnlyList<PackDependencyDefinition>? Dependencies = null)
 {
+    private readonly RulesetPolicyFlags? declaredRulesetPolicies;
+
     public IReadOnlyList<PackDependencyDefinition> Dependencies { get; init; } = Dependencies?.ToArray() ?? [];
+
+    public RulesetPolicyFlags DeclaredRulesetPolicies
+    {
+        get => declaredRulesetPolicies ?? InferDeclaredRulesetPolicies(Ruleset);
+        init => declaredRulesetPolicies = value;
+    }
+
+    public bool Equals(ContentPackDefinition? other)
+    {
+        if (ReferenceEquals(this, other))
+        {
+            return true;
+        }
+
+        if (other is null)
+        {
+            return false;
+        }
+
+        return string.Equals(Id, other.Id, StringComparison.Ordinal) &&
+               EqualityComparer<RulesetDefinition>.Default.Equals(Ruleset, other.Ruleset) &&
+               EqualityComparer<PresentationDefinition>.Default.Equals(Presentation, other.Presentation) &&
+               string.Equals(ContentHash, other.ContentHash, StringComparison.Ordinal) &&
+               string.Equals(Version, other.Version, StringComparison.Ordinal) &&
+               EqualityComparer<IReadOnlyList<PackDependencyDefinition>>.Default.Equals(Dependencies, other.Dependencies) &&
+               DeclaredRulesetPolicies == other.DeclaredRulesetPolicies;
+    }
+
+    public override int GetHashCode()
+    {
+        return HashCode.Combine(
+            Id,
+            Ruleset,
+            Presentation,
+            ContentHash,
+            Version,
+            Dependencies,
+            DeclaredRulesetPolicies);
+    }
+
+    private static RulesetPolicyFlags InferDeclaredRulesetPolicies(RulesetDefinition? ruleset)
+    {
+        if (ruleset is null)
+        {
+            return RulesetPolicyFlags.None;
+        }
+
+        var flags = RulesetPolicyFlags.None;
+        if (ruleset.StatSchema != StatSchema.Default)
+        {
+            flags |= RulesetPolicyFlags.StatSchema;
+        }
+
+        if (ruleset.DamageModel != DamageModel.PowerPlusStatDelta())
+        {
+            flags |= RulesetPolicyFlags.DamageModel;
+        }
+
+        if (ruleset.StatDerivation is not null)
+        {
+            flags |= RulesetPolicyFlags.StatDerivation;
+        }
+
+        if (ruleset.ResourceExhaustion.FallbackTechniqueId is not null)
+        {
+            flags |= RulesetPolicyFlags.ResourceExhaustion;
+        }
+
+        if (ruleset.SwitchOutCleanup != SwitchOutCleanupPolicy.Default)
+        {
+            flags |= RulesetPolicyFlags.SwitchOutCleanup;
+        }
+
+        return flags;
+    }
 }
 
 public sealed record PackDependencyDefinition(

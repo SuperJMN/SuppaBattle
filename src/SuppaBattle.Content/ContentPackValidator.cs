@@ -68,6 +68,7 @@ public static class ContentPackValidator
     public static ContentPackValidationResult ValidateStrict(params ContentPackDefinition[] packs)
     {
         ArgumentNullException.ThrowIfNull(packs);
+        PackDependencyGraph.ValidateNonNullElements(packs);
 
         var issues = new List<ContentPackValidationIssue>();
         foreach (var pack in packs)
@@ -76,6 +77,7 @@ public static class ContentPackValidator
         }
 
         ValidateDependencies(packs, issues);
+        ValidateBaseRulesetConflicts(packs, issues);
 
         return new ContentPackValidationResult(issues);
     }
@@ -83,9 +85,21 @@ public static class ContentPackValidator
     public static ContentPackValidationResult ValidateDependencyMetadata(params ContentPackDefinition[] packs)
     {
         ArgumentNullException.ThrowIfNull(packs);
+        PackDependencyGraph.ValidateNonNullElements(packs);
 
         var issues = new List<ContentPackValidationIssue>();
         ValidateDependencies(packs, issues);
+        return new ContentPackValidationResult(issues);
+    }
+
+    public static ContentPackValidationResult ValidateComposition(params ContentPackDefinition[] packs)
+    {
+        ArgumentNullException.ThrowIfNull(packs);
+        PackDependencyGraph.ValidateNonNullElements(packs);
+
+        var issues = new List<ContentPackValidationIssue>();
+        ValidateDependencies(packs, issues);
+        ValidateBaseRulesetConflicts(packs, issues);
         return new ContentPackValidationResult(issues);
     }
 
@@ -113,7 +127,7 @@ public static class ContentPackValidator
     }
 
     private static void ValidateDependencies(
-        IReadOnlyCollection<ContentPackDefinition> packs,
+        IReadOnlyList<ContentPackDefinition> packs,
         ICollection<ContentPackValidationIssue> issues)
     {
         var byId = new Dictionary<string, ContentPackDefinition>(StringComparer.OrdinalIgnoreCase);
@@ -151,6 +165,122 @@ public static class ContentPackValidator
                 }
             }
         }
+
+        foreach (var cycle in PackDependencyGraph.FindCycles(packs))
+        {
+            issues.Add(PackDependencyGraph.CreateCycleIssue(cycle));
+        }
+    }
+
+    private static void ValidateBaseRulesetConflicts(
+        IReadOnlyList<ContentPackDefinition> packs,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        if (packs.Count <= 1)
+        {
+            return;
+        }
+
+        var ancestors = PackDependencyGraph.BuildAncestors(packs);
+
+        ValidateBaseRulesetPolicyConflict(
+            packs,
+            ancestors,
+            RulesetPolicyFlags.StatSchema,
+            "statSchema",
+            pack => pack.Ruleset.StatSchema,
+            issues);
+        ValidateBaseRulesetPolicyConflict(
+            packs,
+            ancestors,
+            RulesetPolicyFlags.DamageModel,
+            "damageModel",
+            pack => pack.Ruleset.DamageModel,
+            issues);
+        ValidateBaseRulesetPolicyConflict(
+            packs,
+            ancestors,
+            RulesetPolicyFlags.StatDerivation,
+            "statDerivation",
+            pack => pack.Ruleset.StatDerivation,
+            issues);
+        ValidateBaseRulesetPolicyConflict(
+            packs,
+            ancestors,
+            RulesetPolicyFlags.ResourceExhaustion,
+            "resourceExhaustion",
+            pack => pack.Ruleset.ResourceExhaustion,
+            issues);
+        ValidateBaseRulesetPolicyConflict(
+            packs,
+            ancestors,
+            RulesetPolicyFlags.SwitchOutCleanup,
+            "switchOutCleanup",
+            pack => pack.Ruleset.SwitchOutCleanup,
+            issues);
+    }
+
+    private static void ValidateBaseRulesetPolicyConflict<TPolicy>(
+        IReadOnlyList<ContentPackDefinition> packs,
+        HashSet<int>[] ancestors,
+        RulesetPolicyFlags flag,
+        string propertyName,
+        Func<ContentPackDefinition, TPolicy> selector,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        var declarers = new List<int>();
+        for (var i = 0; i < packs.Count; i++)
+        {
+            if (packs[i].DeclaredRulesetPolicies.HasFlag(flag))
+            {
+                declarers.Add(i);
+            }
+        }
+
+        if (declarers.Count <= 1)
+        {
+            return;
+        }
+
+        var maximalDeclarers = new List<int>();
+        foreach (var candidate in declarers)
+        {
+            var superseded = declarers.Any(other =>
+                other != candidate &&
+                ancestors[other].Contains(candidate) &&
+                !ancestors[candidate].Contains(other));
+            if (!superseded)
+            {
+                maximalDeclarers.Add(candidate);
+            }
+        }
+
+        if (maximalDeclarers.Count <= 1)
+        {
+            return;
+        }
+
+        var comparer = EqualityComparer<TPolicy>.Default;
+        var referenceValue = selector(packs[maximalDeclarers[0]]);
+        var hasConflict = maximalDeclarers.Skip(1).Any(index => !comparer.Equals(referenceValue, selector(packs[index])));
+        if (!hasConflict)
+        {
+            return;
+        }
+
+        var conflictingPackIds = maximalDeclarers
+            .Select(index => packs[index].Id)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(id => id, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(id => id, StringComparer.Ordinal)
+            .Select(id => $"'{id}'")
+            .ToArray();
+
+        AddError(
+            "conflicting-base-ruleset",
+            $"ruleset.{propertyName}",
+            $"Multiple packs declare conflicting '{propertyName}' policies without a dependency ordering: {string.Join(", ", conflictingPackIds)}.",
+            issues);
     }
 
     private static bool IsVersionAtLeast(string actual, string required)

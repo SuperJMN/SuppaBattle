@@ -12,25 +12,30 @@ public static class ContentPackComposer
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentNullException.ThrowIfNull(packs);
 
-        var ruleset = ComposeRuleset(id, packs.Select(x => x.Ruleset));
-        var presentation = ComposePresentation(packs.Select(x => x.Presentation));
+        var orderedPacks = PackDependencyGraph.OrderTopologically(packs);
+        var ruleset = ComposeRuleset(id, orderedPacks, out var declaredPolicies);
+        var presentation = ComposePresentation(orderedPacks.Select(x => x.Presentation));
         presentation.Validate();
 
-        return new ContentPackDefinition(id, ruleset, presentation, ComputeHash(id, packs));
+        return new ContentPackDefinition(id, ruleset, presentation, ComputeHash(id, orderedPacks))
+        {
+            DeclaredRulesetPolicies = declaredPolicies,
+        };
     }
 
     public static ContentPackDefinition ComposeStrict(string id, params ContentPackDefinition[] packs)
     {
-        ContentPackValidator.ValidateDependencyMetadata(packs).ThrowIfInvalid();
+        ContentPackValidator.ValidateComposition(packs).ThrowIfInvalid();
         var composed = Compose(id, packs);
         ContentPackValidator.ValidateStrict(composed).ThrowIfInvalid();
         return composed;
     }
 
-    private static RulesetDefinition ComposeRuleset(string id, IEnumerable<RulesetDefinition> rulesets)
+    private static RulesetDefinition ComposeRuleset(
+        string id,
+        IReadOnlyList<ContentPackDefinition> orderedPacks,
+        out RulesetPolicyFlags declaredPolicies)
     {
-        var ordered = rulesets.ToArray();
-        var baseRuleset = ordered.FirstOrDefault() ?? new RulesetDefinition(id);
         var affinities = new Dictionary<string, AffinityDefinition>(StringComparer.OrdinalIgnoreCase);
         var tokens = new Dictionary<string, TokenDefinition>(StringComparer.OrdinalIgnoreCase);
         var traitSlots = new Dictionary<string, TraitSlotDefinition>(StringComparer.OrdinalIgnoreCase);
@@ -39,15 +44,45 @@ public static class ContentPackComposer
         var combatants = new Dictionary<string, CombatantArchetypeDefinition>(StringComparer.OrdinalIgnoreCase);
         var statProfiles = new Dictionary<string, StatProfileDefinition>(StringComparer.OrdinalIgnoreCase);
         var chart = new AffinityChart();
-        var resourceExhaustion = ordered
-            .LastOrDefault(ruleset => ruleset.ResourceExhaustion.FallbackTechniqueId is not null)
-            ?.ResourceExhaustion ?? baseRuleset.ResourceExhaustion;
-        var switchOutCleanup = ordered
-            .LastOrDefault(ruleset => ruleset.HasExplicitSwitchOutCleanup)
-            ?.SwitchOutCleanup;
 
-        foreach (var ruleset in ordered)
+        declaredPolicies = RulesetPolicyFlags.None;
+        StatSchema? statSchema = null;
+        DamageModel? damageModel = null;
+        StatDerivationDefinition? statDerivation = null;
+        ResourceExhaustionPolicy? resourceExhaustion = null;
+        SwitchOutCleanupPolicy? switchOutCleanup = null;
+
+        foreach (var pack in orderedPacks)
         {
+            var ruleset = pack.Ruleset;
+            var policies = pack.DeclaredRulesetPolicies;
+            declaredPolicies |= policies;
+
+            if (policies.HasFlag(RulesetPolicyFlags.StatSchema))
+            {
+                statSchema = ruleset.StatSchema;
+            }
+
+            if (policies.HasFlag(RulesetPolicyFlags.DamageModel))
+            {
+                damageModel = ruleset.DamageModel;
+            }
+
+            if (policies.HasFlag(RulesetPolicyFlags.StatDerivation))
+            {
+                statDerivation = ruleset.StatDerivation;
+            }
+
+            if (policies.HasFlag(RulesetPolicyFlags.ResourceExhaustion))
+            {
+                resourceExhaustion = ruleset.ResourceExhaustion;
+            }
+
+            if (policies.HasFlag(RulesetPolicyFlags.SwitchOutCleanup))
+            {
+                switchOutCleanup = ruleset.SwitchOutCleanup;
+            }
+
             foreach (var affinity in ruleset.Affinities)
             {
                 affinities[affinity.Id] = affinity;
@@ -96,9 +131,9 @@ public static class ContentPackComposer
             id,
             affinities.Values.ToArray(),
             chart,
-            baseRuleset.StatSchema,
-            baseRuleset.DamageModel,
-            baseRuleset.StatDerivation,
+            statSchema,
+            damageModel,
+            statDerivation,
             statProfiles.Values.ToArray(),
             traitSlots.Values.ToArray(),
             tokens.Values.ToArray(),

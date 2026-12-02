@@ -3268,6 +3268,9 @@ public sealed class ContentPackTests
         var explicitOverridePack = ContentPackLoader.LoadJson("""
         {
           "id": "policy-override",
+          "dependencies": [
+            { "id": "preserved" }
+          ],
           "ruleset": {
             "switchOutCleanup": {
               "resetStatStages": true,

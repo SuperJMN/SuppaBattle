@@ -33,7 +33,6 @@ public sealed class RulesetDefinition
         DamageModel = damageModel ?? DamageModel.PowerPlusStatDelta();
         StatDerivation = statDerivation;
         ResourceExhaustion = resourceExhaustion ?? new ResourceExhaustionPolicy();
-        HasExplicitSwitchOutCleanup = switchOutCleanup is not null;
         SwitchOutCleanup = switchOutCleanup ?? SwitchOutCleanupPolicy.Default;
         this.statProfiles = (statProfiles ?? []).ToDictionary(x => x.Id, StringComparer.OrdinalIgnoreCase);
         this.traitSlots = (traitSlots ?? []).ToDictionary(x => x.Id, StringComparer.OrdinalIgnoreCase);
@@ -58,8 +57,6 @@ public sealed class RulesetDefinition
     public ResourceExhaustionPolicy ResourceExhaustion { get; }
 
     public SwitchOutCleanupPolicy SwitchOutCleanup { get; }
-
-    internal bool HasExplicitSwitchOutCleanup { get; }
 
     public IReadOnlyCollection<StatProfileDefinition> StatProfiles => statProfiles.Values.ToArray();
 
@@ -470,9 +467,103 @@ public sealed record StatSchema(
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["default"] = "attack" },
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["default"] = "defense" });
 
+    public IReadOnlyDictionary<string, string> OffenseByCategory { get; init; } =
+        NormalizeMap(OffenseByCategory, nameof(OffenseByCategory));
+
+    public IReadOnlyDictionary<string, string> DefenseByCategory { get; init; } =
+        NormalizeMap(DefenseByCategory, nameof(DefenseByCategory));
+
     public string GetOffenseStat(string categoryId) => Resolve(OffenseByCategory, categoryId, "offense");
 
     public string GetDefenseStat(string categoryId) => Resolve(DefenseByCategory, categoryId, "defense");
+
+    public bool Equals(StatSchema? other)
+    {
+        if (ReferenceEquals(this, other))
+        {
+            return true;
+        }
+
+        if (other is null)
+        {
+            return false;
+        }
+
+        return string.Equals(Health, other.Health, StringComparison.OrdinalIgnoreCase) &&
+               string.Equals(Action, other.Action, StringComparison.OrdinalIgnoreCase) &&
+               StatMapEquals(OffenseByCategory, other.OffenseByCategory) &&
+               StatMapEquals(DefenseByCategory, other.DefenseByCategory);
+    }
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(Health, StringComparer.OrdinalIgnoreCase);
+        hash.Add(Action, StringComparer.OrdinalIgnoreCase);
+        AddStatMapHash(ref hash, OffenseByCategory);
+        AddStatMapHash(ref hash, DefenseByCategory);
+        return hash.ToHashCode();
+    }
+
+    private static IReadOnlyDictionary<string, string> NormalizeMap(
+        IReadOnlyDictionary<string, string> map,
+        string paramName)
+    {
+        ArgumentNullException.ThrowIfNull(map, paramName);
+        var normalized = new Dictionary<string, string>(map.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in map)
+        {
+            if (!normalized.TryAdd(key, value))
+            {
+                throw new ArgumentException($"Duplicate category key '{key}' in stat schema.", paramName);
+            }
+        }
+
+        return normalized;
+    }
+
+    private static bool StatMapEquals(
+        IReadOnlyDictionary<string, string>? left,
+        IReadOnlyDictionary<string, string>? right)
+    {
+        if (ReferenceEquals(left, right))
+        {
+            return true;
+        }
+
+        if (left is null || right is null || left.Count != right.Count)
+        {
+            return false;
+        }
+
+        foreach (var (key, value) in left)
+        {
+            if (!right.TryGetValue(key, out var otherValue) ||
+                !string.Equals(value, otherValue, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static void AddStatMapHash(ref HashCode hash, IReadOnlyDictionary<string, string>? map)
+    {
+        if (map is null)
+        {
+            return;
+        }
+
+        hash.Add(map.Count);
+        foreach (var pair in map
+                     .OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase)
+                     .ThenBy(x => x.Value, StringComparer.OrdinalIgnoreCase))
+        {
+            hash.Add(pair.Key, StringComparer.OrdinalIgnoreCase);
+            hash.Add(pair.Value, StringComparer.OrdinalIgnoreCase);
+        }
+    }
 
     private static string Resolve(IReadOnlyDictionary<string, string> map, string categoryId, string name)
     {

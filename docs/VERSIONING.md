@@ -74,12 +74,31 @@ Validation behavior:
 - `ContentPackValidator.ValidateStrict(packA, packB, ...)` validates references
   and dependency metadata across the provided pack set.
 - `ContentPackValidator.ValidateDependencyMetadata(packA, packB, ...)` validates
-  only dependency metadata across source packs. Hosts use this when partial packs
-  are composed first and strict graph validation runs on the composed output.
-- `ContentPackComposer.ComposeStrict(...)` rejects unsatisfied dependency
-  metadata before composing.
+  only dependency metadata (missing/outdated dependencies and circular
+  dependencies) across source packs. Hosts use this when partial packs are
+  composed first and strict graph validation runs on the composed output.
+- `ContentPackValidator.ValidateComposition(packA, packB, ...)` validates both
+  source-pack dependency metadata and ambiguous base-ruleset policy conflicts
+  across partial source packs before composition.
+- `ContentPackComposer.Compose(...)` deterministically orders source packs
+  topologically from `dependencies` (including present optional dependencies),
+  breaking ties among ready packs canonically by pack id (`OrdinalIgnoreCase`,
+  then `Ordinal`, then original input index for duplicate ids). It resolves base
+  ruleset policies (`statSchema`, `damageModel`, `statDerivation`,
+  `resourceExhaustion`, `switchOutCleanup`) by explicit presence and throws
+  `ContentValidationException` on dependency cycles.
+  Because ready-pack ties break by canonical pack id, any permutation of an
+  acyclic pack set with unique pack ids—including fan-out siblings and
+  multi-root layouts—produces the exact same composed ruleset, presentation, and
+  `ContentHash`. Packs that must override another pack whose id sorts later must
+  declare a dependency on it.
+- `ContentPackComposer.ComposeStrict(...)` runs
+  `ValidateComposition(packs)` before composing (rejecting missing/outdated
+  dependencies, dependency cycles, and ambiguous base-ruleset conflicts) and
+  runs `ValidateStrict(composed)` on the merged output.
 - Optional dependencies may be absent. If an optional dependency is present and
-  has a `minVersion`, the present pack still has to satisfy that minimum.
+  has a `minVersion`, the present pack still has to satisfy that minimum, and
+  it participates in topological ordering and cycle detection.
 
 Validation issue codes:
 
@@ -87,12 +106,15 @@ Validation issue codes:
 |---|---|---|
 | `missing-dependency` | Error | A required dependency id is not present in the validation set. |
 | `outdated-dependency` | Error | A dependency is present but below `minVersion`. |
+| `dependency-cycle` | Error | Two or more packs (or a pack referencing itself) form a circular dependency chain. |
+| `conflicting-base-ruleset` | Error | Multiple unrelated packs declare conflicting values for the same base ruleset policy (`statSchema`, `damageModel`, `statDerivation`, `resourceExhaustion`, or `switchOutCleanup`) without a dependency ordering. |
 
-Paths use dependency ids, for example:
+Paths use dependency ids or base ruleset policy names, for example:
 
 ```text
 dependencies.rules-core
 dependencies.rules-core.minVersion
+ruleset.damageModel
 ```
 
 ## Host Loading
@@ -113,8 +135,9 @@ not a manifest of every authored child pack.
 `ContentHash` is deterministic identity, not a semantic version.
 
 - `ContentPackLoader` computes a pack hash from the raw JSON text.
-- `ContentPackComposer` computes a composed hash from the composed id and source
-  pack hashes.
+- `ContentPackComposer` computes a composed hash from the composed id and
+  canonically topologically ordered source pack hashes (so composed hashes are
+  invariant across arbitrary directory enumeration orders).
 - Changing pack metadata, including `version` or `dependencies`, changes the
   loaded pack hash because the raw JSON changed.
 - Do not hand-author or manually bump `ContentHash`.

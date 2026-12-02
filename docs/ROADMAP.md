@@ -430,8 +430,13 @@ Implemented:
   compose them into one session, and resolve presentation assets relative to the
   declaring child pack or its declared asset roots.
 - Packs can declare `version` plus required or optional dependencies with
-  `minVersion`; strict validation and `SuppaBattle.Arena` loading report missing
-  or outdated required packs before play.
+  `minVersion`; `ContentPackComposer` orders packs topologically with canonical
+  pack-id tie-breaking (so arbitrary load orders compose identically) and
+  resolves base ruleset policies (`statSchema`, `damageModel`, `statDerivation`,
+  `resourceExhaustion`, `switchOutCleanup`) via explicit presence tracking
+  (`DeclaredRulesetPolicies`); validation reports missing, outdated, or circular
+  (`dependency-cycle`) dependencies and ambiguous conflicting base rulesets
+  (`conflicting-base-ruleset`) before play.
 - `SuppaBattle.Arena` versions a self-contained local compatibility pack for
   repeatable host-level playback checks.
 - `SuppaBattle.Arena` desktop smoke tests cover local pack asset resolution,
