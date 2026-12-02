@@ -272,6 +272,14 @@ public sealed class BattleEngine
             return;
         }
 
+        if (IsBlockedByNonDamagingAffinityImmunity(technique, target))
+        {
+            runtime.AddMessage(BattleEventKind.TechniqueHadNoEffect, action.UserId, target!.Id, technique.Id);
+            ApplyEffects(EffectPhase.AfterAction, context, includeTechnique: false);
+            ClearContinuationIfReleased(action, user);
+            return;
+        }
+
         var effectiveAccuracy = CalculateAccuracy(technique, user, target, context.AccuracyMultiplier);
         if (!technique.BypassAccuracyCheck && effectiveAccuracy < 100 && random.Next(100) >= effectiveAccuracy)
         {
@@ -333,8 +341,14 @@ public sealed class BattleEngine
             }
 
             context.HitNumber = hit;
-            var offense = user.GetEffectiveStat(ruleset.StatSchema.GetOffenseStat(technique.CategoryId));
-            var defense = target.GetEffectiveStat(ruleset.StatSchema.GetDefenseStat(technique.CategoryId));
+            var ignoreUnfavorableStagesOnCrit = ruleset.DamageModel.CriticalIgnoresUnfavorableStages;
+            var isCritical = ignoreUnfavorableStagesOnCrit && RollCriticalHit(context.CriticalStage);
+            var ignoreUnfavorableStages = ignoreUnfavorableStagesOnCrit && isCritical;
+
+            var offenseStatId = ruleset.StatSchema.GetOffenseStat(technique.CategoryId);
+            var defenseStatId = ruleset.StatSchema.GetDefenseStat(technique.CategoryId);
+            var offense = GetDamageOffenseStat(user, offenseStatId, ignoreUnfavorableStages);
+            var defense = GetDamageDefenseStat(target, defenseStatId, ignoreUnfavorableStages);
             var baseDamage = CalculateBaseDamage(technique, user, offense, defense);
             var affinity = ruleset.GetAffinityMultiplierBreakdown(
                 technique.AffinityId,
@@ -347,13 +361,24 @@ public sealed class BattleEngine
             ApplyEffects(EffectPhase.ModifyDamage, context, includeTechnique: true);
             finalDamage = Math.Max(0, (int)Math.Floor(context.DamageValue));
 
-            var criticalPercent = CriticalPercent(context.CriticalStage);
-            var isCritical = criticalPercent >= 100 || (criticalPercent > 0 && random.Next(100) < criticalPercent);
+            if (!ignoreUnfavorableStagesOnCrit)
+            {
+                isCritical = RollCriticalHit(context.CriticalStage);
+            }
+
             if (finalDamage > 0 && isCritical)
             {
                 var before = finalDamage;
-                finalDamage = Math.Max(1, (int)Math.Floor(finalDamage * ruleset.DamageModel.CriticalMultiplier));
+                finalDamage = Math.Max(1, ScaleDamageWithFloor(before, ruleset.DamageModel.CriticalMultiplier, preserveMinimumOneForPositiveFactor: true));
                 modifiers.Add(new CalculationModifier("critical.multiplier", before, finalDamage, ruleset.DamageModel.CriticalMultiplier));
+            }
+
+            if (TryGetDamageVarianceRange(out var minVariance, out var maxVariance) && finalDamage > 0)
+            {
+                var factor = RollDamageVariance(minVariance, maxVariance);
+                var before = finalDamage;
+                finalDamage = ScaleDamageWithFloor(before, factor, preserveMinimumOneForPositiveFactor: true);
+                modifiers.Add(new CalculationModifier("damage.variance", before, finalDamage, factor));
             }
 
             runtime.AddCalculation(new CalculationTrace(
@@ -467,16 +492,147 @@ public sealed class BattleEngine
                user.AffinityIds.Contains(technique.AffinityId, StringComparer.OrdinalIgnoreCase);
     }
 
-    private static int CriticalPercent(int stage)
+    private bool IsBlockedByNonDamagingAffinityImmunity(TechniqueDefinition technique, CombatantState? target)
     {
-        return stage switch
+        if (technique.DealsDamage ||
+            !technique.CheckAffinityImmunity ||
+            target is null ||
+            string.IsNullOrWhiteSpace(technique.AffinityId))
         {
-            <= -1 => 0,
-            0 => 4,
-            1 => 12,
-            2 => 50,
-            _ => 100,
+            return false;
+        }
+
+        return ruleset.GetAffinityMultiplier(
+            technique.AffinityId,
+            target.AffinityIds,
+            technique.AffinityMultiplierOverrides) == 0m;
+    }
+
+    private static int GetDamageOffenseStat(CombatantState user, string statId, bool ignoreUnfavorableStages)
+    {
+        return ignoreUnfavorableStages && user.GetStatStage(statId) < 0
+            ? user.GetStat(statId)
+            : user.GetEffectiveStat(statId);
+    }
+
+    private static int GetDamageDefenseStat(CombatantState target, string statId, bool ignoreUnfavorableStages)
+    {
+        return ignoreUnfavorableStages && target.GetStatStage(statId) > 0
+            ? target.GetStat(statId)
+            : target.GetEffectiveStat(statId);
+    }
+
+    private bool RollCriticalHit(int stage)
+    {
+        var criticalPercent = CriticalPercent(stage);
+        return criticalPercent >= 100 || (criticalPercent > 0 && random.Next(100) < criticalPercent);
+    }
+
+    private static int ScaleDamageWithFloor(int baseDamage, decimal factor, bool preserveMinimumOneForPositiveFactor)
+    {
+        if (baseDamage <= 0 || factor <= 0m)
+        {
+            return 0;
+        }
+
+        if (factor >= int.MaxValue / (decimal)baseDamage)
+        {
+            return int.MaxValue;
+        }
+
+        var scaled = Math.Floor(baseDamage * factor);
+        if (preserveMinimumOneForPositiveFactor)
+        {
+            scaled = Math.Max(1m, scaled);
+        }
+
+        return Math.Clamp((int)scaled, 0, int.MaxValue);
+    }
+
+    private int CriticalPercent(int stage)
+    {
+        if (stage < 0)
+        {
+            return 0;
+        }
+
+        var chances = ruleset.DamageModel.CriticalStageChances;
+        if (chances.Count == 0)
+        {
+            return 0;
+        }
+
+        var index = Math.Min(stage, chances.Count - 1);
+        return Math.Clamp(chances[index], 0, 100);
+    }
+
+    private bool TryGetDamageVarianceRange(out decimal min, out decimal max)
+    {
+        var configuredMin = ruleset.DamageModel.RandomDamageMin;
+        var configuredMax = ruleset.DamageModel.RandomDamageMax;
+        if (configuredMin is null && configuredMax is null)
+        {
+            min = 0m;
+            max = 0m;
+            return false;
+        }
+
+        if (configuredMin is null || configuredMax is null)
+        {
+            throw new InvalidOperationException("Damage variance requires both RandomDamageMin and RandomDamageMax to be configured.");
+        }
+
+        if (configuredMin.Value < 0m || configuredMax.Value < 0m || configuredMin.Value > configuredMax.Value)
+        {
+            throw new InvalidOperationException(
+                $"Damage variance bounds [{configuredMin.Value}, {configuredMax.Value}] must be non-negative with RandomDamageMin <= RandomDamageMax.");
+        }
+
+        min = configuredMin.Value;
+        max = configuredMax.Value;
+        return true;
+    }
+
+    private decimal RollDamageVariance(decimal min, decimal max)
+    {
+        if (min == max)
+        {
+            return min;
+        }
+
+        var precision = Math.Max(2, Math.Max(GetDecimalPlaces(min), GetDecimalPlaces(max)));
+        var scale = precision switch
+        {
+            2 => 100m,
+            3 => 1_000m,
+            _ => 10_000m,
         };
+
+        var step = 1m / scale;
+        var delta = max - min;
+        var spanSteps = delta >= (int.MaxValue - 1) / scale
+            ? int.MaxValue - 1
+            : (int)decimal.Floor(delta * scale);
+        if (spanSteps < 1)
+        {
+            return min;
+        }
+
+        var roll = random.Next(spanSteps + 1);
+        return Math.Min(max, min + (roll * step));
+    }
+
+    private static int GetDecimalPlaces(decimal value)
+    {
+        value = decimal.Abs(value);
+        var places = 0;
+        while (places < 4 && value != decimal.Truncate(value))
+        {
+            value *= 10m;
+            places++;
+        }
+
+        return places;
     }
 
     private void ExecuteSwitch(
@@ -1638,7 +1794,7 @@ internal sealed record RuleExecutionContext(
 
     public int HitNumber { get; set; }
 
-    public int CriticalStage { get; set; } = -1;
+    public int CriticalStage { get; set; } = Runtime.Ruleset.DamageModel.DefaultCriticalStage;
 
     public decimal AccuracyMultiplier { get; set; } = 1m;
 

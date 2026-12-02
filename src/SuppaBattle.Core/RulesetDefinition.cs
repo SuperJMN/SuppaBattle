@@ -497,6 +497,70 @@ public sealed record DamageModel(
     int DefaultLevel = 50,
     string? LevelStatId = null)
 {
+    public static IReadOnlyList<int> DefaultCriticalStageChances { get; } = [4, 12, 50, 100];
+
+    private readonly IReadOnlyList<int> criticalStageChances = DefaultCriticalStageChances;
+
+    public int DefaultCriticalStage { get; init; } = -1;
+
+    public IReadOnlyList<int> CriticalStageChances
+    {
+        get => criticalStageChances;
+        init => criticalStageChances = value is null || ReferenceEquals(value, DefaultCriticalStageChances)
+            ? DefaultCriticalStageChances
+            : value.ToArray();
+    }
+
+    public bool CriticalIgnoresUnfavorableStages { get; init; }
+
+    public decimal? RandomDamageMin { get; init; }
+
+    public decimal? RandomDamageMax { get; init; }
+
+    public bool Equals(DamageModel? other)
+    {
+        if (ReferenceEquals(this, other))
+        {
+            return true;
+        }
+
+        if (other is null)
+        {
+            return false;
+        }
+
+        return string.Equals(Kind, other.Kind, StringComparison.Ordinal) &&
+               CriticalMultiplier == other.CriticalMultiplier &&
+               SameAffinityMultiplier == other.SameAffinityMultiplier &&
+               DefaultLevel == other.DefaultLevel &&
+               string.Equals(LevelStatId, other.LevelStatId, StringComparison.Ordinal) &&
+               DefaultCriticalStage == other.DefaultCriticalStage &&
+               CriticalStageChances.SequenceEqual(other.CriticalStageChances) &&
+               CriticalIgnoresUnfavorableStages == other.CriticalIgnoresUnfavorableStages &&
+               RandomDamageMin == other.RandomDamageMin &&
+               RandomDamageMax == other.RandomDamageMax;
+    }
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(Kind, StringComparer.Ordinal);
+        hash.Add(CriticalMultiplier);
+        hash.Add(SameAffinityMultiplier);
+        hash.Add(DefaultLevel);
+        hash.Add(LevelStatId, StringComparer.Ordinal);
+        hash.Add(DefaultCriticalStage);
+        foreach (var chance in CriticalStageChances)
+        {
+            hash.Add(chance);
+        }
+
+        hash.Add(CriticalIgnoresUnfavorableStages);
+        hash.Add(RandomDamageMin);
+        hash.Add(RandomDamageMax);
+        return hash.ToHashCode();
+    }
+
     public static DamageModel PowerPlusStatDelta(decimal criticalMultiplier = 1.5m)
     {
         return new DamageModel("powerPlusStatDelta", criticalMultiplier);

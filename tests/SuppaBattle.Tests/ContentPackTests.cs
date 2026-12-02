@@ -3339,6 +3339,177 @@ public sealed class ContentPackTests
         Assert.Contains(authoringResult.Issues, HasWarning("candidate-ai-hint", "ruleset.techniques.clear-aura.aiHints"));
     }
 
+    [Fact]
+    public void JsonPackLoader_AndComposer_LoadAndPreserveCriticalPolicyDamageVarianceAndAffinityImmunity()
+    {
+        var rulesPack = ContentPackLoader.LoadJson("""
+        {
+          "id": "damage-policy-rules-pack",
+          "ruleset": {
+            "id": "damage-policy-rules",
+            "affinities": [
+              { "id": "spark" },
+              { "id": "earth" }
+            ],
+            "affinityChart": {
+              "spark": { "earth": 0 }
+            },
+            "damageModel": {
+              "kind": "levelScaled",
+              "criticalMultiplier": 1.5,
+              "sameAffinityMultiplier": 1.5,
+              "defaultLevel": 50,
+              "defaultCriticalStage": 0,
+              "criticalStageChances": [4, 12, 50, 100],
+              "criticalIgnoresUnfavorableStages": true,
+              "randomDamageMin": 0.85,
+              "randomDamageMax": 1.00
+            }
+          }
+        }
+        """);
+
+        var techniquesPack = ContentPackLoader.LoadJson("""
+        {
+          "id": "damage-policy-techniques-pack",
+          "ruleset": {
+            "techniques": [
+              {
+                "id": "static-jolt",
+                "affinityId": "spark",
+                "categoryId": "utility",
+                "power": 0,
+                "checkAffinityImmunity": true
+              },
+              {
+                "id": "plain-boost",
+                "categoryId": "utility",
+                "power": 0
+              }
+            ]
+          }
+        }
+        """);
+
+        var composed = ContentPackComposer.ComposeStrict("composed-damage-policy", rulesPack, techniquesPack);
+        var model = composed.Ruleset.DamageModel;
+
+        Assert.Equal(0, model.DefaultCriticalStage);
+        Assert.Equal([4, 12, 50, 100], model.CriticalStageChances);
+        Assert.True(model.CriticalIgnoresUnfavorableStages);
+        Assert.Equal(0.85m, model.RandomDamageMin);
+        Assert.Equal(1.00m, model.RandomDamageMax);
+        Assert.True(composed.Ruleset.GetTechnique("static-jolt").CheckAffinityImmunity);
+        Assert.False(composed.Ruleset.GetTechnique("plain-boost").CheckAffinityImmunity);
+
+        var defaultPack = ContentPackLoader.LoadJson("""
+        {
+          "id": "default-damage-policy-pack",
+          "ruleset": {
+            "damageModel": {
+              "kind": "powerPlusStatDelta",
+              "defaultCriticalStage": null,
+              "criticalStageChances": null,
+              "randomDamageMin": null,
+              "randomDamageMax": null
+            }
+          }
+        }
+        """);
+
+        Assert.Equal(DamageModel.PowerPlusStatDelta(), defaultPack.Ruleset.DamageModel);
+        Assert.Equal(-1, defaultPack.Ruleset.DamageModel.DefaultCriticalStage);
+        Assert.Equal([4, 12, 50, 100], defaultPack.Ruleset.DamageModel.CriticalStageChances);
+        Assert.False(defaultPack.Ruleset.DamageModel.CriticalIgnoresUnfavorableStages);
+        Assert.Null(defaultPack.Ruleset.DamageModel.RandomDamageMin);
+        Assert.Null(defaultPack.Ruleset.DamageModel.RandomDamageMax);
+    }
+
+    [Theory]
+    [InlineData(""" "not-an-object" """)]
+    [InlineData("""{ "kind": "powerPlusStatDelta", "defaultCriticalStage": 1.5 }""")]
+    [InlineData("""{ "kind": "powerPlusStatDelta", "defaultCriticalStage": "zero" }""")]
+    [InlineData("""{ "kind": "powerPlusStatDelta", "criticalStageChances": "not-an-array" }""")]
+    [InlineData("""{ "kind": "powerPlusStatDelta", "criticalStageChances": 42 }""")]
+    [InlineData("""{ "kind": "powerPlusStatDelta", "criticalStageChances": {} }""")]
+    [InlineData("""{ "kind": "powerPlusStatDelta", "criticalStageChances": [4, 12.5] }""")]
+    [InlineData("""{ "kind": "powerPlusStatDelta", "criticalStageChances": [-1, 50] }""")]
+    [InlineData("""{ "kind": "powerPlusStatDelta", "criticalStageChances": [4, 101] }""")]
+    [InlineData("""{ "kind": "powerPlusStatDelta", "randomDamageMin": 0.85 }""")]
+    [InlineData("""{ "kind": "powerPlusStatDelta", "randomDamageMax": 1.00 }""")]
+    [InlineData("""{ "kind": "powerPlusStatDelta", "randomDamageMin": -0.1, "randomDamageMax": 1.00 }""")]
+    [InlineData("""{ "kind": "powerPlusStatDelta", "randomDamageMin": 0.85, "randomDamageMax": -0.1 }""")]
+    [InlineData("""{ "kind": "powerPlusStatDelta", "randomDamageMin": 1.05, "randomDamageMax": 0.85 }""")]
+    [InlineData("""{ "kind": "powerPlusStatDelta", "randomDamageMin": "0.85", "randomDamageMax": 1.00 }""")]
+    public void JsonPackLoader_RejectsInvalidCriticalStageChancesAndDamageVariance(string damageModelJson)
+    {
+        var json = $$"""
+        {
+          "id": "invalid-damage-model-pack",
+          "ruleset": {
+            "damageModel": {{damageModelJson}}
+          }
+        }
+        """;
+
+        Assert.Throws<ContentValidationException>(() => ContentPackLoader.LoadJson(json));
+    }
+
+    [Fact]
+    public void ContentPackValidator_RejectsInvalidConstructedDamageModelsInStrictAndAuthoringModes()
+    {
+        var outOfRangeCritPack = new ContentPackDefinition(
+            "bad-crit-chances",
+            new RulesetDefinition(
+                "bad-crit-chances",
+                damageModel: DamageModel.PowerPlusStatDelta() with { CriticalStageChances = [-5, 50, 105] }),
+            new PresentationDefinition([], [], []),
+            "hash-1");
+
+        var critStrict = ContentPackValidator.ValidateStrict(outOfRangeCritPack);
+        Assert.False(critStrict.IsValid);
+        Assert.Contains(critStrict.Issues, HasIssue("invalid-critical-stage-chance", "ruleset.damageModel.criticalStageChances[0]"));
+        Assert.Contains(critStrict.Issues, HasIssue("invalid-critical-stage-chance", "ruleset.damageModel.criticalStageChances[2]"));
+        Assert.False(ContentPackValidator.ValidateAuthoring(outOfRangeCritPack).IsValid);
+
+        var partialVariancePack = new ContentPackDefinition(
+            "partial-variance",
+            new RulesetDefinition(
+                "partial-variance",
+                damageModel: DamageModel.PowerPlusStatDelta() with { RandomDamageMin = 0.85m }),
+            new PresentationDefinition([], [], []),
+            "hash-2");
+
+        var partialStrict = ContentPackValidator.ValidateStrict(partialVariancePack);
+        Assert.False(partialStrict.IsValid);
+        Assert.Contains(partialStrict.Issues, HasIssue("invalid-damage-variance", "ruleset.damageModel.randomDamageMax"));
+
+        var invertedVariancePack = new ContentPackDefinition(
+            "inverted-variance",
+            new RulesetDefinition(
+                "inverted-variance",
+                damageModel: DamageModel.PowerPlusStatDelta() with { RandomDamageMin = 1.1m, RandomDamageMax = 0.9m }),
+            new PresentationDefinition([], [], []),
+            "hash-3");
+
+        var invertedStrict = ContentPackValidator.ValidateStrict(invertedVariancePack);
+        Assert.False(invertedStrict.IsValid);
+        Assert.Contains(invertedStrict.Issues, HasIssue("invalid-damage-variance", "ruleset.damageModel.randomDamageMin"));
+
+        var negativeVariancePack = new ContentPackDefinition(
+            "negative-variance",
+            new RulesetDefinition(
+                "negative-variance",
+                damageModel: DamageModel.PowerPlusStatDelta() with { RandomDamageMin = -0.2m, RandomDamageMax = -0.1m }),
+            new PresentationDefinition([], [], []),
+            "hash-4");
+
+        var negativeStrict = ContentPackValidator.ValidateStrict(negativeVariancePack);
+        Assert.False(negativeStrict.IsValid);
+        Assert.Contains(negativeStrict.Issues, HasIssue("invalid-damage-variance", "ruleset.damageModel.randomDamageMin"));
+        Assert.Contains(negativeStrict.Issues, HasIssue("invalid-damage-variance", "ruleset.damageModel.randomDamageMax"));
+    }
+
     private static Predicate<ContentPackValidationIssue> HasIssue(string code, string path)
     {
         return issue => issue.Severity == ContentPackValidationSeverity.Error

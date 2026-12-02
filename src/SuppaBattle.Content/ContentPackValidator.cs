@@ -104,6 +104,7 @@ public static class ContentPackValidator
         var assetIds = pack.Presentation.Assets.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         ValidateAffinityChart(ruleset, affinityIds, issues);
+        ValidateDamageModel(ruleset, issues);
         ValidateResourceExhaustion(ruleset, techniqueIds, issues);
         ValidateTraits(ruleset, traitSlotIds, tokenIds, techniqueIds, issues);
         ValidateTechniques(ruleset, affinityIds, traitSlotIds, tokenIds, techniqueIds, issues);
@@ -188,6 +189,64 @@ public static class ContentPackValidator
                     $"Affinity chart defense affinity '{defenseAffinityId}' is not defined.",
                     issues);
             }
+        }
+    }
+
+    private static void ValidateDamageModel(
+        RulesetDefinition ruleset,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        var damageModel = ruleset.DamageModel;
+        for (var index = 0; index < damageModel.CriticalStageChances.Count; index++)
+        {
+            var chance = damageModel.CriticalStageChances[index];
+            if (chance < 0 || chance > 100)
+            {
+                AddError(
+                    "invalid-critical-stage-chance",
+                    $"ruleset.damageModel.criticalStageChances[{index}]",
+                    $"Critical stage chance '{chance}' must be between 0 and 100.",
+                    issues);
+            }
+        }
+
+        if (damageModel.RandomDamageMin.HasValue != damageModel.RandomDamageMax.HasValue)
+        {
+            var missingPath = damageModel.RandomDamageMin.HasValue
+                ? "ruleset.damageModel.randomDamageMax"
+                : "ruleset.damageModel.randomDamageMin";
+            AddError(
+                "invalid-damage-variance",
+                missingPath,
+                "Damage variance requires both 'randomDamageMin' and 'randomDamageMax' to be specified.",
+                issues);
+        }
+
+        if (damageModel.RandomDamageMin is < 0m)
+        {
+            AddError(
+                "invalid-damage-variance",
+                "ruleset.damageModel.randomDamageMin",
+                $"Damage variance minimum '{damageModel.RandomDamageMin.Value}' must be non-negative.",
+                issues);
+        }
+
+        if (damageModel.RandomDamageMax is < 0m)
+        {
+            AddError(
+                "invalid-damage-variance",
+                "ruleset.damageModel.randomDamageMax",
+                $"Damage variance maximum '{damageModel.RandomDamageMax.Value}' must be non-negative.",
+                issues);
+        }
+
+        if (damageModel.RandomDamageMin is { } min && damageModel.RandomDamageMax is { } max && min > max)
+        {
+            AddError(
+                "invalid-damage-variance",
+                "ruleset.damageModel.randomDamageMin",
+                $"Damage variance minimum '{min}' cannot exceed maximum '{max}'.",
+                issues);
         }
     }
 

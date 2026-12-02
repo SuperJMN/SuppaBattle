@@ -22,6 +22,8 @@ public sealed class TechniqueDefinition
     public IReadOnlyDictionary<string, decimal> AffinityMultiplierOverrides { get; init; } =
         new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
 
+    public bool CheckAffinityImmunity { get; init; }
+
     public string CategoryId { get; init; } = "default";
 
     public int Power { get; init; }

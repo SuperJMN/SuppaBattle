@@ -106,12 +106,114 @@ public static class ContentPackLoader
 
     private static DamageModel LoadDamageModel(JsonElement element)
     {
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            throw new ContentValidationException("Ruleset property 'damageModel' must be an object.");
+        }
+
+        var defaultCriticalStage = ReadOptionalInt(element, "defaultCriticalStage", -1);
+        var criticalStageChances = ReadOptionalCriticalStageChances(element);
+        var criticalIgnoresUnfavorableStages = OptionalBool(element, "criticalIgnoresUnfavorableStages", false);
+        var randomDamageMin = ReadOptionalNullableDecimal(element, "randomDamageMin");
+        var randomDamageMax = ReadOptionalNullableDecimal(element, "randomDamageMax");
+
+        if (randomDamageMin.HasValue != randomDamageMax.HasValue)
+        {
+            throw new ContentValidationException(
+                "Damage model properties 'randomDamageMin' and 'randomDamageMax' must either both be specified or both be omitted.");
+        }
+
+        if (randomDamageMin is < 0m || randomDamageMax is < 0m)
+        {
+            throw new ContentValidationException(
+                "Damage model properties 'randomDamageMin' and 'randomDamageMax' must be non-negative.");
+        }
+
+        if (randomDamageMin is { } min && randomDamageMax is { } max && min > max)
+        {
+            throw new ContentValidationException(
+                "Damage model property 'randomDamageMin' cannot be greater than 'randomDamageMax'.");
+        }
+
         return new DamageModel(
             RequiredString(element, "kind"),
             OptionalDecimal(element, "criticalMultiplier", 1.5m),
             OptionalDecimal(element, "sameAffinityMultiplier", 1m),
             OptionalInt(element, "defaultLevel", 50),
-            OptionalString(element, "levelStatId") ?? OptionalString(element, "levelStat"));
+            OptionalString(element, "levelStatId") ?? OptionalString(element, "levelStat"))
+        {
+            DefaultCriticalStage = defaultCriticalStage,
+            CriticalStageChances = criticalStageChances,
+            CriticalIgnoresUnfavorableStages = criticalIgnoresUnfavorableStages,
+            RandomDamageMin = randomDamageMin,
+            RandomDamageMax = randomDamageMax,
+        };
+    }
+
+    private static int ReadOptionalInt(JsonElement element, string property, int fallback)
+    {
+        if (!element.TryGetProperty(property, out var value) || value.ValueKind == JsonValueKind.Null)
+        {
+            return fallback;
+        }
+
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var parsed))
+        {
+            throw new ContentValidationException($"Damage model property '{property}' must be an integer.");
+        }
+
+        return parsed;
+    }
+
+    private static IReadOnlyList<int> ReadOptionalCriticalStageChances(JsonElement element)
+    {
+        if (!element.TryGetProperty("criticalStageChances", out var value) || value.ValueKind == JsonValueKind.Null)
+        {
+            return DamageModel.DefaultCriticalStageChances;
+        }
+
+        if (value.ValueKind != JsonValueKind.Array)
+        {
+            throw new ContentValidationException(
+                "Damage model property 'criticalStageChances' must be an array of integers between 0 and 100.");
+        }
+
+        var result = new List<int>();
+        var index = 0;
+        foreach (var item in value.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Number || !item.TryGetInt32(out var chance))
+            {
+                throw new ContentValidationException(
+                    $"Damage model property 'criticalStageChances[{index}]' must be an integer between 0 and 100.");
+            }
+
+            if (chance < 0 || chance > 100)
+            {
+                throw new ContentValidationException(
+                    $"Damage model property 'criticalStageChances[{index}]' must be between 0 and 100.");
+            }
+
+            result.Add(chance);
+            index++;
+        }
+
+        return result;
+    }
+
+    private static decimal? ReadOptionalNullableDecimal(JsonElement element, string property)
+    {
+        if (!element.TryGetProperty(property, out var value) || value.ValueKind == JsonValueKind.Null)
+        {
+            return null;
+        }
+
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetDecimal(out var parsed))
+        {
+            throw new ContentValidationException($"Damage model property '{property}' must be a number.");
+        }
+
+        return parsed;
     }
 
     private static ResourceExhaustionPolicy LoadResourceExhaustionPolicy(JsonElement element)
@@ -206,6 +308,7 @@ public static class ContentPackLoader
             Descriptions = ReadStringMap(element, "descriptions"),
             AffinityId = OptionalString(element, "affinityId"),
             AffinityMultiplierOverrides = ReadDecimalMap(element, "affinityOverrides"),
+            CheckAffinityImmunity = OptionalBool(element, "checkAffinityImmunity", false),
             CategoryId = OptionalString(element, "categoryId") ?? "default",
             Power = OptionalInt(element, "power", 0),
             Accuracy = OptionalInt(element, "accuracy", 100),

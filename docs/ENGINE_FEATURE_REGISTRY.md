@@ -63,10 +63,10 @@ Status values:
 | Battle replay manifests | Done | `BattleReplayManifest` captures engine version, ruleset version, content hash, seed, choices, and a deterministic SHA-256 event-log hash; `BattleReplayRunner` executes manifests and reports metadata or event-log drift. |
 | Priority and action stat ordering | Done | Technique priority and stat schema action stat are data-driven. |
 | Affinity chart | Done | Multipliers are data-defined, product-composed over defender affinities, and can be overridden per technique. |
-| Parametric damage model | Partial | Supports `powerPlusStatDelta` plus `levelScaled` stat-ratio damage with level, affinity, same-affinity bonus, and critical multiplier. |
-| Calculation traces | Done | Damage traces expose base/final values, modifiers, source, target, and hit number. |
+| Parametric damage model | Done | Supports `powerPlusStatDelta` plus `levelScaled` stat-ratio damage with level, affinity, same-affinity bonus, critical policy, and optional deterministic damage variance (`randomDamageMin`/`randomDamageMax`). |
+| Calculation traces | Done | Damage traces expose base/final values, modifiers (including `critical.multiplier` and `damage.variance`), source, target, and hit number. |
 | Accuracy | Done | Base technique accuracy, per-technique bypass flags, and accuracy/evasion stages are applied during hit checks. |
-| Critical hits | Partial | Critical stage atoms support no-crit default, base chance opt-in, and forced/high stages through the generic stage table. Richer modifiers remain planned. |
+| Critical hits | Done | `DamageModel` configures `defaultCriticalStage`, `criticalStageChances`, and `criticalIgnoresUnfavorableStages` (by default the critical roll happens after `ModifyDamage`, so `ModifyDamage`-phase chance rolls and critical-stage changes apply to the current hit; enabling `criticalIgnoresUnfavorableStages` evaluates the critical roll before `ModifyDamage` so base damage ignores unfavorable stages) alongside `ModifyCriticalStage` atoms. |
 | Multi-hit techniques | Done | Fixed hit counts and weighted random hit-count distributions are supported through `SetHitCount` formulas. |
 | Two-turn techniques | Partial | Continuation queue plus charging/invulnerability token shapes exist; richer interruption and bypass rules are planned. |
 | Conditional priority | Done | Guard expressions can model priority attacks that fail when the target's plan does not match. |
@@ -75,7 +75,7 @@ Status values:
 | Side screens | Partial | Side tokens can modify incoming category damage; bypass rules and multi-target scaling remain planned. |
 | Relay/pass mechanics | Partial | Switching and tagged token transfer exist (`SwitchActive` defers switch-out cleanup until the enclosing effect phase completes so same-phase `TransferTokens` transfers tagged `clearOnSwitchOut` tokens before outgoing cleanup, with outgoing `TokenCleared` events following `CombatantSwitched`); full stat-stage transfer policy remains planned. |
 | Self-defeat attacks | Done | `SelfFaint` atom exists. |
-| No-effect messaging | Done | Zero-affinity damage emits `TechniqueHadNoEffect` without applying damage. |
+| No-effect messaging | Done | Zero-affinity damage and non-damaging techniques opting into `checkAffinityImmunity` emit `TechniqueHadNoEffect` without applying damage or technique `AfterAction` effects. |
 | Stat stages | Done | Generic bounded stages clamp to -6..+6, affect damage stats, action ordering, accuracy, and evasion, support explicit `ResetStatStages` atoms, and reset on switch-out according to `RulesetDefinition.SwitchOutCleanup`. |
 | Switch-out cleanup policy | Done | `RulesetDefinition.SwitchOutCleanup` (`switchOutCleanup`, defaulting to resetting outgoing stat stages and clearing combatant tokens marked `clearOnSwitchOut: true`) runs after `SwitchOut` on voluntary/forced switches, after enclosing phase atoms for `SwitchActive` relays, and on defeated replacement without firing `SwitchOut` passives; strict/authoring validation rejects `clearOnSwitchOut: true` on non-combatant tokens. |
 | Status conditions | Partial | Action locks, residuals, token clearing, source-owner selectors, immunity-like guards, tagged token-application blockers, and bench-aware combatant token ticking (`tickWhileBenched`, defaulting to `false`) are expressible; exclusivity and exact duration policies remain content work. |
