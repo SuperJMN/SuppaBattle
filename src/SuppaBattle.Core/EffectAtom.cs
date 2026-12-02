@@ -324,8 +324,6 @@ public enum AtomKind
     ClearToken,
     DealDamage,
     Heal,
-    Drain,
-    Recoil,
     ModifyDamage,
     DamageAndFailAction,
     SelfFaint,

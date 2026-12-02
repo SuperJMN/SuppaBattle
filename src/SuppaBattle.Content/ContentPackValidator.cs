@@ -390,12 +390,12 @@ public static class ContentPackValidator
             }
 
             if (string.Equals(role, "recovery", StringComparison.OrdinalIgnoreCase)
-                && !technique.Effects.Any(effect => effect.Kind is AtomKind.Heal or AtomKind.Drain))
+                && !technique.Effects.Any(effect => effect.Kind == AtomKind.Heal))
             {
                 AddWarning(
                     "redundant-ai-hint-role",
                     $"ruleset.techniques.{technique.Id}.aiHints.roles[{index}]",
-                    $"Technique '{technique.Id}' declares recovery intent but does not heal or drain.",
+                    $"Technique '{technique.Id}' declares recovery intent but does not heal.",
                     issues);
             }
         }
@@ -414,7 +414,6 @@ public static class ContentPackValidator
             AtomKind.ClearTokensByTag or
             AtomKind.BlockTokenApplication or
             AtomKind.Heal or
-            AtomKind.Drain or
             AtomKind.ModifyStatStage or
             AtomKind.ResetStatStages or
             AtomKind.ModifyAccuracy or
@@ -907,6 +906,15 @@ public static class ContentPackValidator
         ISet<string> techniqueIds,
         ICollection<ContentPackValidationIssue> issues)
     {
+        if (!BattleEngine.IsSupportedAtomKind(effect.Kind))
+        {
+            AddError(
+                "unsupported-atom-kind",
+                $"{path}.kind",
+                $"Effect uses unsupported atom kind '{effect.Kind}'.",
+                issues);
+        }
+
         if (!string.IsNullOrWhiteSpace(effect.TokenId))
         {
             RequireKnown(
@@ -940,13 +948,25 @@ public static class ContentPackValidator
                 issues);
         }
 
-        if (effect.Kind == AtomKind.BlockTokenApplication && string.IsNullOrWhiteSpace(effect.TokenTag))
+        if (effect.Kind == AtomKind.BlockTokenApplication)
         {
-            AddError(
-                "missing-token-tag",
-                $"{path}.tokenTag",
-                "Token application blockers require 'tokenTag'.",
-                issues);
+            if (string.IsNullOrWhiteSpace(effect.TokenTag))
+            {
+                AddError(
+                    "missing-token-tag",
+                    $"{path}.tokenTag",
+                    "Token application blockers require 'tokenTag'.",
+                    issues);
+            }
+
+            if (effect.ChancePercent is not null)
+            {
+                AddError(
+                    "unsupported-blocker-chance",
+                    $"{path}.chancePercent",
+                    "Token application blockers do not support 'chancePercent'.",
+                    issues);
+            }
         }
 
         ValidateFormula(effect.Amount, $"{path}.amount", tokenIds, issues);

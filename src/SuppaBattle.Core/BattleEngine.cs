@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace SuppaBattle.Core;
 
 public sealed class BattleEngine
@@ -9,6 +11,41 @@ public sealed class BattleEngine
     {
         this.ruleset = ruleset;
         this.random = random;
+    }
+
+    // Keep in sync with ApplyAtom and ApplyResolvedEffects; verified by AtomExhaustivenessAndTokenBlockerTests.
+    public static bool IsSupportedAtomKind(AtomKind kind)
+    {
+        return kind switch
+        {
+            AtomKind.FailAction or
+            AtomKind.ApplyToken or
+            AtomKind.ClearToken or
+            AtomKind.DealDamage or
+            AtomKind.Heal or
+            AtomKind.ModifyDamage or
+            AtomKind.DamageAndFailAction or
+            AtomKind.SelfFaint or
+            AtomKind.QueueContinuation or
+            AtomKind.SwitchActive or
+            AtomKind.ForceSwitch or
+            AtomKind.TransferTokens or
+            AtomKind.ModifyPriority or
+            AtomKind.ModifyActionStat or
+            AtomKind.ModifyAccuracy or
+            AtomKind.PreserveHealthFloor or
+            AtomKind.SetHitCount or
+            AtomKind.ModifyCriticalStage or
+            AtomKind.ModifyStatStage or
+            AtomKind.ResetStatStages or
+            AtomKind.ActivateTrait or
+            AtomKind.ClearTraitSlot or
+            AtomKind.ClearTokensByTag or
+            AtomKind.BlockTokenApplication or
+            AtomKind.SetTechniqueLock or
+            AtomKind.ClearTechniqueLock => true,
+            _ => false,
+        };
     }
 
     public TurnResult ExecuteRound(BattleState state, params TurnChoice[] choices)
@@ -549,6 +586,11 @@ public sealed class BattleEngine
         {
             foreach (var (atom, sourceOwnerId, sourceSideId, sourceToken, sourceTraitId, sourceSlotId) in effects)
             {
+                if (atom.Kind == AtomKind.BlockTokenApplication)
+                {
+                    continue;
+                }
+
                 var enriched = context with
                 {
                     SourceOwnerId = sourceOwnerId,
@@ -812,7 +854,7 @@ public sealed class BattleEngine
                 ClearTokensByTag(atom, context);
                 break;
             case AtomKind.BlockTokenApplication:
-                break;
+                throw new UnreachableException("Passive BlockTokenApplication atoms are skipped before ApplyAtom and evaluated during token application.");
             case AtomKind.SetTechniqueLock:
                 SetTechniqueLock(atom, context);
                 break;
@@ -820,7 +862,7 @@ public sealed class BattleEngine
                 ClearTechniqueLock(atom, context);
                 break;
             default:
-                break;
+                throw new NotSupportedException($"Atom kind '{atom.Kind}' is not supported by {nameof(BattleEngine)}.");
         }
     }
 
@@ -1084,8 +1126,10 @@ public sealed class BattleEngine
             return false;
         }
 
+        var recipient = ResolveTokenApplicationRecipient(context, target);
+
         foreach (var (blocker, sourceOwnerId, sourceSideId, sourceToken, sourceTraitId, sourceSlotId) in
-                 CollectTokenApplicationBlockers(atom.Phase, context, target))
+                 CollectTokenApplicationBlockers(context, target))
         {
             if (string.IsNullOrWhiteSpace(blocker.TokenTag) ||
                 token.Tags.Contains(blocker.TokenTag, StringComparer.OrdinalIgnoreCase) != true)
@@ -1095,6 +1139,7 @@ public sealed class BattleEngine
 
             var enriched = context with
             {
+                Target = recipient,
                 SourceOwnerId = sourceOwnerId,
                 SourceSideId = sourceSideId,
                 SourceToken = sourceToken,
@@ -1123,8 +1168,24 @@ public sealed class BattleEngine
         return false;
     }
 
+    private static CombatantState? ResolveTokenApplicationRecipient(
+        RuleExecutionContext context,
+        TokenApplicationTarget target)
+    {
+        if (target.CombatantId is not null)
+        {
+            return context.Runtime.State.GetCombatant(target.CombatantId);
+        }
+
+        if (target.SideId is not null)
+        {
+            return context.Runtime.State.GetActiveCombatant(target.SideId);
+        }
+
+        return context.Target;
+    }
+
     private IReadOnlyList<ResolvedEffectAtom> CollectTokenApplicationBlockers(
-        EffectPhase phase,
         RuleExecutionContext context,
         TokenApplicationTarget target)
     {
@@ -1133,22 +1194,21 @@ public sealed class BattleEngine
         if (target.CombatantId is not null)
         {
             var combatant = context.Runtime.State.GetCombatant(target.CombatantId);
-            AddCombatantBlockers(blockers, phase, combatant);
+            AddCombatantBlockers(blockers, combatant);
         }
 
         if (target.SideId is not null)
         {
             var side = context.Runtime.State.GetSide(target.SideId);
-            AddSideBlockers(blockers, phase, side);
+            AddSideBlockers(blockers, side);
         }
 
-        AddFieldBlockers(blockers, phase, context.Runtime.State.FieldTokens);
+        AddFieldBlockers(blockers, context.Runtime.State.FieldTokens);
         return blockers;
     }
 
     private void AddCombatantBlockers(
         List<ResolvedEffectAtom> blockers,
-        EffectPhase phase,
         CombatantState combatant)
     {
         foreach (var traitId in combatant.TraitsBySlot.Values)
@@ -1161,7 +1221,6 @@ public sealed class BattleEngine
 
             blockers.AddRange(trait.Effects
                 .Where(effect =>
-                    effect.Phase == phase &&
                     effect.Kind == AtomKind.BlockTokenApplication &&
                     (!combatant.IsDefeated || effect.TriggerWhileDefeated))
                 .Select(effect => new ResolvedEffectAtom(effect, combatant.Id, combatant.SideId, null, trait.Id, trait.SlotId)));
@@ -1177,14 +1236,13 @@ public sealed class BattleEngine
 
             blockers.AddRange(definition.Effects
                 .Where(effect =>
-                    effect.Phase == phase &&
                     effect.Kind == AtomKind.BlockTokenApplication &&
                     (!combatant.IsDefeated || effect.TriggerWhileDefeated))
                 .Select(effect => new ResolvedEffectAtom(effect, combatant.Id, combatant.SideId, token, null, null)));
         }
     }
 
-    private void AddSideBlockers(List<ResolvedEffectAtom> blockers, EffectPhase phase, BattleSideState side)
+    private void AddSideBlockers(List<ResolvedEffectAtom> blockers, BattleSideState side)
     {
         foreach (var token in side.Tokens)
         {
@@ -1195,12 +1253,12 @@ public sealed class BattleEngine
             }
 
             blockers.AddRange(definition.Effects
-                .Where(effect => effect.Phase == phase && effect.Kind == AtomKind.BlockTokenApplication)
+                .Where(effect => effect.Kind == AtomKind.BlockTokenApplication)
                 .Select(effect => new ResolvedEffectAtom(effect, null, side.Id, token, null, null)));
         }
     }
 
-    private void AddFieldBlockers(List<ResolvedEffectAtom> blockers, EffectPhase phase, IEnumerable<StateToken> fieldTokens)
+    private void AddFieldBlockers(List<ResolvedEffectAtom> blockers, IEnumerable<StateToken> fieldTokens)
     {
         foreach (var token in fieldTokens)
         {
@@ -1211,7 +1269,7 @@ public sealed class BattleEngine
             }
 
             blockers.AddRange(definition.Effects
-                .Where(effect => effect.Phase == phase && effect.Kind == AtomKind.BlockTokenApplication)
+                .Where(effect => effect.Kind == AtomKind.BlockTokenApplication)
                 .Select(effect => new ResolvedEffectAtom(effect, null, null, token, null, null)));
         }
     }
@@ -1227,10 +1285,10 @@ public sealed class BattleEngine
             ActorSelector.UserSide or ActorSelector.TargetSide => target.SideId is not null &&
                 string.Equals(ResolveSide(selector, context).Id, target.SideId, StringComparison.OrdinalIgnoreCase),
             _ => ResolveActor(selector, context) is { } actor &&
-                ((target.CombatantId is not null &&
-                  string.Equals(actor.Id, target.CombatantId, StringComparison.OrdinalIgnoreCase)) ||
-                 (target.SideId is not null &&
-                  string.Equals(actor.SideId, target.SideId, StringComparison.OrdinalIgnoreCase))),
+                (target.CombatantId is not null
+                    ? string.Equals(actor.Id, target.CombatantId, StringComparison.OrdinalIgnoreCase)
+                    : target.SideId is not null &&
+                      string.Equals(actor.SideId, target.SideId, StringComparison.OrdinalIgnoreCase)),
         };
     }
 
