@@ -42,6 +42,9 @@ public static class ContentPackComposer
         var resourceExhaustion = ordered
             .LastOrDefault(ruleset => ruleset.ResourceExhaustion.FallbackTechniqueId is not null)
             ?.ResourceExhaustion ?? baseRuleset.ResourceExhaustion;
+        var switchOutCleanup = ordered
+            .LastOrDefault(ruleset => ruleset.HasExplicitSwitchOutCleanup)
+            ?.SwitchOutCleanup;
 
         foreach (var ruleset in ordered)
         {
@@ -102,7 +105,8 @@ public static class ContentPackComposer
             traits.Values.ToArray(),
             techniques.Values.ToArray(),
             combatants.Values.ToArray(),
-            resourceExhaustion);
+            resourceExhaustion,
+            switchOutCleanup);
     }
 
     private static PresentationDefinition ComposePresentation(IEnumerable<PresentationDefinition> presentations)

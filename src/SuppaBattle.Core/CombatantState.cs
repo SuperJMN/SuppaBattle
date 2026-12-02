@@ -103,6 +103,11 @@ public sealed class CombatantState
         return next;
     }
 
+    public void ResetStatStages()
+    {
+        statStages.Clear();
+    }
+
     public int? GetTechniqueResource(string techniqueId)
     {
         return techniqueResources.TryGetValue(techniqueId, out var value) ? value : null;

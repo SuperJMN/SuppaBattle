@@ -77,6 +77,9 @@ public sealed class BattleEngine
             ActionStat: 0,
             IsContinuationRelease: false);
 
+        outgoing.SetPendingTechnique(null);
+        ApplySwitchOutCleanup(outgoing, runtime, "replacement");
+
         runtime.State.SetActiveCombatant(outgoing.SideId, incoming.Id);
         runtime.AddMessage(BattleEventKind.CombatantSwitched, outgoing.Id, incoming.Id, "replacement");
 
@@ -439,12 +442,16 @@ public sealed class BattleEngine
         };
     }
 
-    private void ExecuteSwitch(PlannedAction action, BattleRuntime runtime, bool fireSwitchInEffects)
+    private void ExecuteSwitch(
+        PlannedAction action,
+        BattleRuntime runtime,
+        bool fireSwitchInEffects,
+        List<PendingSwitchOutCleanup>? deferredCleanups = null)
     {
         var user = runtime.State.GetCombatant(action.UserId);
         var incomingId = action.Choice.IncomingCombatantId ?? throw new InvalidOperationException("Switch choice is missing an incoming combatant.");
         var incoming = runtime.State.GetCombatant(incomingId);
-        ExecuteSwitch(action, runtime, user, incoming, "switch", fireSwitchInEffects);
+        ExecuteSwitch(action, runtime, user, incoming, "switch", fireSwitchInEffects, deferredCleanups);
     }
 
     private void ExecuteSwitch(
@@ -453,7 +460,8 @@ public sealed class BattleEngine
         CombatantState outgoing,
         CombatantState incoming,
         string sourceId,
-        bool fireSwitchInEffects)
+        bool fireSwitchInEffects,
+        List<PendingSwitchOutCleanup>? deferredCleanups = null)
     {
         if (!runtime.State.IsActiveCombatant(outgoing.Id))
         {
@@ -479,6 +487,15 @@ public sealed class BattleEngine
         var switchOutContext = new RuleExecutionContext(runtime, action, outgoing, incoming, incoming, null, outgoing.SideId, null);
         ApplyEffects(EffectPhase.SwitchOut, switchOutContext, includeTechnique: false);
 
+        if (deferredCleanups is not null)
+        {
+            deferredCleanups.Add(new PendingSwitchOutCleanup(outgoing, sourceId));
+        }
+        else
+        {
+            ApplySwitchOutCleanup(outgoing, runtime, sourceId);
+        }
+
         runtime.State.SetActiveCombatant(outgoing.SideId, incoming.Id);
         runtime.AddMessage(BattleEventKind.CombatantSwitched, outgoing.Id, incoming.Id, sourceId);
 
@@ -486,6 +503,32 @@ public sealed class BattleEngine
         {
             var context = new RuleExecutionContext(runtime, action, outgoing, incoming, incoming, null, outgoing.SideId, null);
             ApplyEffects(EffectPhase.SwitchIn, context, includeTechnique: false);
+        }
+    }
+
+    private void ApplySwitchOutCleanup(CombatantState outgoing, BattleRuntime runtime, string sourceId)
+    {
+        var policy = ruleset.SwitchOutCleanup;
+        if (policy.ResetStatStages)
+        {
+            outgoing.ResetStatStages();
+        }
+
+        if (!policy.ClearMarkedTokens)
+        {
+            return;
+        }
+
+        foreach (var token in outgoing.Tokens.ToArray())
+        {
+            var definition = ruleset.FindToken(token.Id);
+            if (definition is not { Scope: TokenScope.Combatant, ClearOnSwitchOut: true })
+            {
+                continue;
+            }
+
+            outgoing.Tokens.Remove(token);
+            runtime.AddMessage(BattleEventKind.TokenCleared, outgoing.Id, sourceId: sourceId, detailId: token.Id);
         }
     }
 
@@ -501,45 +544,56 @@ public sealed class BattleEngine
 
     private void ApplyResolvedEffects(IReadOnlyList<ResolvedEffectAtom> effects, RuleExecutionContext context)
     {
-        foreach (var (atom, sourceOwnerId, sourceSideId, sourceToken, sourceTraitId, sourceSlotId) in effects)
+        var deferredCleanups = new List<PendingSwitchOutCleanup>();
+        try
         {
-            var enriched = context with
+            foreach (var (atom, sourceOwnerId, sourceSideId, sourceToken, sourceTraitId, sourceSlotId) in effects)
             {
-                SourceOwnerId = sourceOwnerId,
-                SourceSideId = sourceSideId,
-                SourceToken = sourceToken,
-                SourceTraitId = sourceTraitId,
-                SourceSlotId = sourceSlotId,
-            };
+                var enriched = context with
+                {
+                    SourceOwnerId = sourceOwnerId,
+                    SourceSideId = sourceSideId,
+                    SourceToken = sourceToken,
+                    SourceTraitId = sourceTraitId,
+                    SourceSlotId = sourceSlotId,
+                };
 
-            if (atom.Guard is not null && !GuardEvaluator.Evaluate(atom.Guard, enriched))
-            {
-                continue;
+                if (atom.Guard is not null && !GuardEvaluator.Evaluate(atom.Guard, enriched))
+                {
+                    continue;
+                }
+
+                if (atom.ChancePercent is not null && !RollChance(atom, enriched))
+                {
+                    enriched.Runtime.AddMessage(BattleEventKind.ChanceFailed, enriched.User.Id, enriched.Target?.Id, SourceId(enriched), atom.TokenId);
+                    continue;
+                }
+
+                ApplyAtom(atom, enriched, deferredCleanups);
+                context.Priority = enriched.Priority;
+                context.ActionStat = enriched.ActionStat;
+                context.DamageValue = enriched.DamageValue;
+                context.DamageModifiers = enriched.DamageModifiers;
+                context.ActionHit = enriched.ActionHit;
+                context.DamageDealt = enriched.DamageDealt;
+                context.HitCount = enriched.HitCount;
+                context.HitNumber = enriched.HitNumber;
+                context.CriticalStage = enriched.CriticalStage;
+                context.AccuracyMultiplier = enriched.AccuracyMultiplier;
+                context.StatStageChanges = enriched.StatStageChanges;
+                if (enriched.ActionBlocked)
+                {
+                    context.ActionBlocked = true;
+                    context.BlockDetailId = enriched.BlockDetailId;
+                    return;
+                }
             }
-
-            if (atom.ChancePercent is not null && !RollChance(atom, enriched))
+        }
+        finally
+        {
+            foreach (var pending in deferredCleanups)
             {
-                enriched.Runtime.AddMessage(BattleEventKind.ChanceFailed, enriched.User.Id, enriched.Target?.Id, SourceId(enriched), atom.TokenId);
-                continue;
-            }
-
-            ApplyAtom(atom, enriched);
-            context.Priority = enriched.Priority;
-            context.ActionStat = enriched.ActionStat;
-            context.DamageValue = enriched.DamageValue;
-            context.DamageModifiers = enriched.DamageModifiers;
-            context.ActionHit = enriched.ActionHit;
-            context.DamageDealt = enriched.DamageDealt;
-            context.HitCount = enriched.HitCount;
-            context.HitNumber = enriched.HitNumber;
-            context.CriticalStage = enriched.CriticalStage;
-            context.AccuracyMultiplier = enriched.AccuracyMultiplier;
-            context.StatStageChanges = enriched.StatStageChanges;
-            if (enriched.ActionBlocked)
-            {
-                context.ActionBlocked = true;
-                context.BlockDetailId = enriched.BlockDetailId;
-                return;
+                ApplySwitchOutCleanup(pending.Outgoing, context.Runtime, pending.SourceId);
             }
         }
     }
@@ -669,7 +723,7 @@ public sealed class BattleEngine
                (!combatant.IsDefeated || atom.TriggerWhileDefeated);
     }
 
-    private void ApplyAtom(EffectAtom atom, RuleExecutionContext context)
+    private void ApplyAtom(EffectAtom atom, RuleExecutionContext context, List<PendingSwitchOutCleanup> deferredCleanups)
     {
         switch (atom.Kind)
         {
@@ -703,7 +757,7 @@ public sealed class BattleEngine
                 context.BlockDetailId = atom.DetailId;
                 break;
             case AtomKind.SwitchActive:
-                ExecuteSwitch(context.Action, context.Runtime, fireSwitchInEffects: false);
+                ExecuteSwitch(context.Action, context.Runtime, fireSwitchInEffects: false, deferredCleanups);
                 break;
             case AtomKind.ForceSwitch:
                 ApplyForceSwitch(atom, context);
@@ -744,6 +798,9 @@ public sealed class BattleEngine
                 break;
             case AtomKind.ModifyStatStage:
                 ApplyStatStage(atom, context);
+                break;
+            case AtomKind.ResetStatStages:
+                ApplyResetStatStages(atom, context);
                 break;
             case AtomKind.ActivateTrait:
                 ActivateTrait(atom, context);
@@ -811,6 +868,17 @@ public sealed class BattleEngine
             context.StatStageChanges.Add(new StatStageChange(target.Id, atom.StatId, delta));
             context.Runtime.AddMessage(BattleEventKind.StatStageChanged, target.Id, sourceId: SourceId(context), detailId: atom.StatId, value: delta);
         }
+    }
+
+    private void ApplyResetStatStages(EffectAtom atom, RuleExecutionContext context)
+    {
+        var target = ResolveActor(atom.Target, context);
+        if (target is null)
+        {
+            return;
+        }
+
+        target.ResetStatStages();
     }
 
     private static void ApplyDamageModifier(EffectAtom atom, RuleExecutionContext context)
@@ -1548,3 +1616,5 @@ internal sealed record TokenApplicationTarget(string? CombatantId, string? SideI
 }
 
 internal sealed record StatStageChange(string ActorId, string StatId, int Delta);
+
+internal sealed record PendingSwitchOutCleanup(CombatantState Outgoing, string SourceId);

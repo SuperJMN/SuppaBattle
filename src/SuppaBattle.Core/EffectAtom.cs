@@ -208,6 +208,16 @@ public sealed class EffectAtom
         };
     }
 
+    public static EffectAtom ResetStatStages(EffectPhase phase, ActorSelector target)
+    {
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.ResetStatStages,
+            Target = target,
+        };
+    }
+
     public static EffectAtom ActivateTrait(EffectPhase phase)
     {
         return new EffectAtom { Phase = phase, Kind = AtomKind.ActivateTrait, Target = ActorSelector.SourceOwner };
@@ -330,6 +340,7 @@ public enum AtomKind
     SetHitCount,
     ModifyCriticalStage,
     ModifyStatStage,
+    ResetStatStages,
     ActivateTrait,
     ClearTraitSlot,
     ClearTokensByTag,

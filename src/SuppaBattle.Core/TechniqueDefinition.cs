@@ -133,6 +133,8 @@ public sealed class TokenDefinition
 
     public bool TickWhileBenched { get; init; }
 
+    public bool ClearOnSwitchOut { get; init; }
+
     public string GetDisplayName(string? locale)
     {
         return LocalizedDisplayName.Resolve(DisplayNames, locale, string.Empty, Id);

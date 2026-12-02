@@ -3161,6 +3161,184 @@ public sealed class ContentPackTests
         Assert.False(aftermathTrait.Effects[2].TriggerWhileDefeated);
     }
 
+    [Fact]
+    public void JsonPackLoader_LoadsSwitchOutCleanupPolicyClearOnSwitchOutAndResetStatStagesAtom()
+    {
+        var explicitPack = ContentPackLoader.LoadJson("""
+        {
+          "id": "switch-cleanup-pack",
+          "ruleset": {
+            "id": "switch-cleanup-rules",
+            "switchOutCleanup": {
+              "resetStatStages": false,
+              "clearMarkedTokens": true
+            },
+            "tokens": [
+              {
+                "id": "volatile-hex",
+                "scope": "combatant",
+                "clearOnSwitchOut": true
+              },
+              {
+                "id": "persistent-mark",
+                "scope": "combatant"
+              }
+            ],
+            "techniques": [
+              {
+                "id": "clear-aura",
+                "displayName": "Clear Aura",
+                "categoryId": "utility",
+                "power": 0,
+                "effects": [
+                  {
+                    "phase": "afterAction",
+                    "kind": "resetStatStages",
+                    "target": "target"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+        """);
+
+        Assert.False(explicitPack.Ruleset.SwitchOutCleanup.ResetStatStages);
+        Assert.True(explicitPack.Ruleset.SwitchOutCleanup.ClearMarkedTokens);
+        Assert.True(explicitPack.Ruleset.FindToken("volatile-hex")!.ClearOnSwitchOut);
+        Assert.False(explicitPack.Ruleset.FindToken("persistent-mark")!.ClearOnSwitchOut);
+
+        var clearAura = explicitPack.Ruleset.GetTechnique("clear-aura");
+        var resetEffect = Assert.Single(clearAura.Effects);
+        Assert.Equal(EffectPhase.AfterAction, resetEffect.Phase);
+        Assert.Equal(AtomKind.ResetStatStages, resetEffect.Kind);
+        Assert.Equal(ActorSelector.Target, resetEffect.Target);
+        Assert.True(ContentPackValidator.ValidateStrict(explicitPack).IsValid);
+
+        var defaultPack = ContentPackLoader.LoadJson("""
+        {
+          "id": "default-switch-cleanup-pack",
+          "ruleset": {
+            "id": "default-switch-cleanup-rules"
+          }
+        }
+        """);
+
+        Assert.Equal(SwitchOutCleanupPolicy.Default, defaultPack.Ruleset.SwitchOutCleanup);
+        Assert.True(defaultPack.Ruleset.SwitchOutCleanup.ResetStatStages);
+        Assert.True(defaultPack.Ruleset.SwitchOutCleanup.ClearMarkedTokens);
+
+        Assert.Throws<ContentValidationException>(() => ContentPackLoader.LoadJson("""
+        {
+          "id": "invalid-switch-cleanup-shape",
+          "ruleset": {
+            "switchOutCleanup": "invalid"
+          }
+        }
+        """));
+    }
+
+    [Fact]
+    public void ContentPackComposer_PreservesLastExplicitSwitchOutCleanupPolicyAcrossPartialPacks()
+    {
+        var baseRulesPack = ContentPackLoader.LoadJson("""
+        {
+          "id": "base-rules",
+          "ruleset": {
+            "id": "base",
+            "switchOutCleanup": {
+              "resetStatStages": false,
+              "clearMarkedTokens": false
+            }
+          }
+        }
+        """);
+
+        var rosterOverlayPack = ContentPackLoader.LoadJson("""
+        {
+          "id": "roster-overlay",
+          "ruleset": {
+            "tokens": [
+              { "id": "volatile-hex", "scope": "combatant", "clearOnSwitchOut": true }
+            ]
+          }
+        }
+        """);
+
+        var explicitOverridePack = ContentPackLoader.LoadJson("""
+        {
+          "id": "policy-override",
+          "ruleset": {
+            "switchOutCleanup": {
+              "resetStatStages": true,
+              "clearMarkedTokens": true
+            }
+          }
+        }
+        """);
+
+        var defaultOnlyPack = ContentPackLoader.LoadJson("""
+        {
+          "id": "default-only",
+          "ruleset": {}
+        }
+        """);
+
+        var composedPreserved = ContentPackComposer.Compose("preserved", baseRulesPack, rosterOverlayPack);
+        Assert.False(composedPreserved.Ruleset.SwitchOutCleanup.ResetStatStages);
+        Assert.False(composedPreserved.Ruleset.SwitchOutCleanup.ClearMarkedTokens);
+        Assert.True(composedPreserved.Ruleset.FindToken("volatile-hex")!.ClearOnSwitchOut);
+
+        var composedOverridden = ContentPackComposer.Compose("overridden", composedPreserved, explicitOverridePack, rosterOverlayPack);
+        Assert.True(composedOverridden.Ruleset.SwitchOutCleanup.ResetStatStages);
+        Assert.True(composedOverridden.Ruleset.SwitchOutCleanup.ClearMarkedTokens);
+
+        var composedDefault = ContentPackComposer.Compose("defaults", defaultOnlyPack, rosterOverlayPack);
+        Assert.Equal(SwitchOutCleanupPolicy.Default, composedDefault.Ruleset.SwitchOutCleanup);
+    }
+
+    [Fact]
+    public void ContentPackValidator_RejectsClearOnSwitchOutOnNonCombatantTokens_AndFlagsResetStatStagesAsAiHintCandidate()
+    {
+        var invalidPack = ContentPackLoader.LoadJson("""
+        {
+          "id": "invalid-switch-cleanup-pack",
+          "ruleset": {
+            "id": "invalid-switch-cleanup-rules",
+            "tokens": [
+              { "id": "side-hazard", "scope": "side", "clearOnSwitchOut": true },
+              { "id": "field-storm", "scope": "field", "clearOnSwitchOut": true },
+              { "id": "battle-flag", "scope": "battle", "clearOnSwitchOut": true },
+              { "id": "volatile-mark", "scope": "combatant", "clearOnSwitchOut": true }
+            ],
+            "techniques": [
+              {
+                "id": "clear-aura",
+                "displayName": "Clear Aura",
+                "categoryId": "utility",
+                "power": 0,
+                "effects": [
+                  { "phase": "afterAction", "kind": "resetStatStages", "target": "target" }
+                ]
+              }
+            ]
+          }
+        }
+        """);
+
+        var strictResult = ContentPackValidator.ValidateStrict(invalidPack);
+        Assert.False(strictResult.IsValid);
+        Assert.Contains(strictResult.Issues, HasIssue("invalid-token-switch-cleanup", "ruleset.tokens.side-hazard.clearOnSwitchOut"));
+        Assert.Contains(strictResult.Issues, HasIssue("invalid-token-switch-cleanup", "ruleset.tokens.field-storm.clearOnSwitchOut"));
+        Assert.Contains(strictResult.Issues, HasIssue("invalid-token-switch-cleanup", "ruleset.tokens.battle-flag.clearOnSwitchOut"));
+        Assert.DoesNotContain(strictResult.Issues, issue => issue.Path == "ruleset.tokens.volatile-mark.clearOnSwitchOut");
+
+        var authoringResult = ContentPackValidator.ValidateAuthoring(invalidPack);
+        Assert.False(authoringResult.IsValid);
+        Assert.Contains(authoringResult.Issues, HasIssue("invalid-token-switch-cleanup", "ruleset.tokens.side-hazard.clearOnSwitchOut"));
+        Assert.Contains(authoringResult.Issues, HasWarning("candidate-ai-hint", "ruleset.techniques.clear-aura.aiHints"));
+    }
+
     private static Predicate<ContentPackValidationIssue> HasIssue(string code, string path)
     {
         return issue => issue.Severity == ContentPackValidationSeverity.Error

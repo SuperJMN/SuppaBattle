@@ -23,7 +23,8 @@ public sealed class RulesetDefinition
         IReadOnlyCollection<TraitDefinition>? traits = null,
         IReadOnlyCollection<TechniqueDefinition>? techniques = null,
         IReadOnlyCollection<CombatantArchetypeDefinition>? combatantArchetypes = null,
-        ResourceExhaustionPolicy? resourceExhaustion = null)
+        ResourceExhaustionPolicy? resourceExhaustion = null,
+        SwitchOutCleanupPolicy? switchOutCleanup = null)
     {
         Id = RequireId(id, nameof(id));
         this.affinities = (affinities ?? []).ToDictionary(x => x.Id, StringComparer.OrdinalIgnoreCase);
@@ -32,6 +33,8 @@ public sealed class RulesetDefinition
         DamageModel = damageModel ?? DamageModel.PowerPlusStatDelta();
         StatDerivation = statDerivation;
         ResourceExhaustion = resourceExhaustion ?? new ResourceExhaustionPolicy();
+        HasExplicitSwitchOutCleanup = switchOutCleanup is not null;
+        SwitchOutCleanup = switchOutCleanup ?? SwitchOutCleanupPolicy.Default;
         this.statProfiles = (statProfiles ?? []).ToDictionary(x => x.Id, StringComparer.OrdinalIgnoreCase);
         this.traitSlots = (traitSlots ?? []).ToDictionary(x => x.Id, StringComparer.OrdinalIgnoreCase);
         this.tokens = (tokens ?? []).ToDictionary(x => x.Id, StringComparer.OrdinalIgnoreCase);
@@ -53,6 +56,10 @@ public sealed class RulesetDefinition
     public StatDerivationDefinition? StatDerivation { get; }
 
     public ResourceExhaustionPolicy ResourceExhaustion { get; }
+
+    public SwitchOutCleanupPolicy SwitchOutCleanup { get; }
+
+    internal bool HasExplicitSwitchOutCleanup { get; }
 
     public IReadOnlyCollection<StatProfileDefinition> StatProfiles => statProfiles.Values.ToArray();
 
@@ -444,6 +451,13 @@ public sealed record ResourceExhaustionPolicy
     public string? FallbackTechniqueId { get; init; }
 }
 
+public sealed record SwitchOutCleanupPolicy(
+    bool ResetStatStages = true,
+    bool ClearMarkedTokens = true)
+{
+    public static SwitchOutCleanupPolicy Default { get; } = new();
+}
+
 public sealed record StatSchema(
     string Health,
     string Action,
@@ -518,6 +532,7 @@ public sealed class RulesetBuilder
     private DamageModel damageModel = DamageModel.PowerPlusStatDelta();
     private StatDerivationDefinition? statDerivation;
     private ResourceExhaustionPolicy resourceExhaustion = new();
+    private SwitchOutCleanupPolicy? switchOutCleanup;
 
     public RulesetBuilder(string id)
     {
@@ -557,6 +572,13 @@ public sealed class RulesetBuilder
     public RulesetBuilder WithResourceExhaustionPolicy(ResourceExhaustionPolicy policy)
     {
         resourceExhaustion = policy;
+        return this;
+    }
+
+    public RulesetBuilder WithSwitchOutCleanupPolicy(SwitchOutCleanupPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        switchOutCleanup = policy;
         return this;
     }
 
@@ -611,6 +633,7 @@ public sealed class RulesetBuilder
             traits.Values.ToArray(),
             techniques.Values.ToArray(),
             combatantArchetypes.Values.ToArray(),
-            resourceExhaustion);
+            resourceExhaustion,
+            switchOutCleanup);
     }
 }

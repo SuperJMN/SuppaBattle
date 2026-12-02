@@ -219,6 +219,15 @@ public static class ContentPackValidator
     {
         foreach (var token in ruleset.Tokens)
         {
+            if (token.ClearOnSwitchOut && token.Scope != TokenScope.Combatant)
+            {
+                AddError(
+                    "invalid-token-switch-cleanup",
+                    $"ruleset.tokens.{token.Id}.clearOnSwitchOut",
+                    $"Token '{token.Id}' sets 'clearOnSwitchOut' but has scope '{token.Scope}'; only combatant-scoped tokens can clear on switch-out.",
+                    issues);
+            }
+
             ValidateEffects(
                 token.Effects,
                 $"ruleset.tokens.{token.Id}.effects",
@@ -407,6 +416,7 @@ public static class ContentPackValidator
             AtomKind.Heal or
             AtomKind.Drain or
             AtomKind.ModifyStatStage or
+            AtomKind.ResetStatStages or
             AtomKind.ModifyAccuracy or
             AtomKind.ModifyActionStat or
             AtomKind.PreserveHealthFloor or

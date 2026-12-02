@@ -66,6 +66,7 @@ public static class ContentPackLoader
         var resourceExhaustion = element.TryGetProperty("resourceExhaustion", out var resourceExhaustionElement)
             ? LoadResourceExhaustionPolicy(resourceExhaustionElement)
             : new ResourceExhaustionPolicy();
+        var switchOutCleanup = LoadOptionalSwitchOutCleanupPolicy(element);
         var statDerivation = element.TryGetProperty("statDerivation", out var derivationElement)
             ? LoadStatDerivation(derivationElement)
             : null;
@@ -89,7 +90,8 @@ public static class ContentPackLoader
             traits,
             techniques,
             combatants,
-            resourceExhaustion);
+            resourceExhaustion,
+            switchOutCleanup);
         return ruleset;
     }
 
@@ -115,6 +117,24 @@ public static class ContentPackLoader
     private static ResourceExhaustionPolicy LoadResourceExhaustionPolicy(JsonElement element)
     {
         return new ResourceExhaustionPolicy(OptionalString(element, "fallbackTechniqueId"));
+    }
+
+    private static SwitchOutCleanupPolicy? LoadOptionalSwitchOutCleanupPolicy(JsonElement element)
+    {
+        if (!element.TryGetProperty("switchOutCleanup", out var policyElement) ||
+            policyElement.ValueKind == JsonValueKind.Null)
+        {
+            return null;
+        }
+
+        if (policyElement.ValueKind != JsonValueKind.Object)
+        {
+            throw new ContentValidationException("Ruleset property 'switchOutCleanup' must be an object.");
+        }
+
+        return new SwitchOutCleanupPolicy(
+            OptionalBool(policyElement, "resetStatStages", true),
+            OptionalBool(policyElement, "clearMarkedTokens", true));
     }
 
     private static StatDerivationDefinition LoadStatDerivation(JsonElement element)
@@ -152,6 +172,7 @@ public static class ContentPackLoader
             DisplayNames = ReadDisplayNames(element),
             Effects = OptionalArray(element, "effects").Select(LoadEffect).ToArray(),
             TickWhileBenched = OptionalBool(element, "tickWhileBenched", false),
+            ClearOnSwitchOut = OptionalBool(element, "clearOnSwitchOut", false),
         };
     }
 
