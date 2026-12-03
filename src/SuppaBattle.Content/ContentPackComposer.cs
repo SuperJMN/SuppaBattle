@@ -25,7 +25,12 @@ public static class ContentPackComposer
         }
 
         var orderedPacks = PackDependencyGraph.OrderTopologically(packs);
-        var ruleset = ComposeRuleset(id, orderedPacks, out var declaredPolicies, out var unappliedPatches);
+        var ruleset = ComposeRuleset(
+            id,
+            orderedPacks,
+            out var declaredPolicies,
+            out var unappliedPatches,
+            out var implicitCombatantStates);
         var presentation = ComposePresentation(orderedPacks.Select(x => x.Presentation));
         presentation.Validate();
         var externalDependencies = ComposeExternalDependencies(orderedPacks);
@@ -40,6 +45,7 @@ public static class ContentPackComposer
             SchemaVersion = ContentPackDefinition.CurrentSchemaVersion,
             DeclaredRulesetPolicies = declaredPolicies,
             Patches = unappliedPatches,
+            ImplicitCombatantStates = implicitCombatantStates,
         };
     }
 
@@ -55,7 +61,8 @@ public static class ContentPackComposer
         string id,
         IReadOnlyList<ContentPackDefinition> orderedPacks,
         out RulesetPolicyFlags declaredPolicies,
-        out RulesetPatchSet unappliedPatches)
+        out RulesetPatchSet unappliedPatches,
+        out IReadOnlyDictionary<string, CombatantImplicitPatchState> implicitCombatantStates)
     {
         var affinities = new Dictionary<string, AffinityDefinition>(StringComparer.OrdinalIgnoreCase);
         var tokens = new Dictionary<string, TokenDefinition>(StringComparer.OrdinalIgnoreCase);
@@ -244,9 +251,21 @@ public static class ContentPackComposer
             foreach (var combatant in ruleset.CombatantArchetypes)
             {
                 combatants[combatant.Id] = combatant;
-                combatantTracks[combatant.Id] = ImplicitCombatantTrack.FromArchetype(combatant);
+                combatantTracks[combatant.Id] = ImplicitCombatantTrack.FromPack(pack, combatant);
             }
         }
+
+        Dictionary<string, CombatantImplicitPatchState>? carriedImplicitStates = null;
+        foreach (var (combatantId, track) in combatantTracks)
+        {
+            if (track.HasDeferredPatches)
+            {
+                carriedImplicitStates ??= new Dictionary<string, CombatantImplicitPatchState>(StringComparer.OrdinalIgnoreCase);
+                carriedImplicitStates[combatantId] = track.ToState();
+            }
+        }
+
+        implicitCombatantStates = carriedImplicitStates ?? ContentPackDefinition.EmptyImplicitCombatantStates;
 
         unappliedPatches = unappliedAffinities.Count == 0 &&
                            unappliedTokens.Count == 0 &&
@@ -452,12 +471,40 @@ public static class ContentPackComposer
 
         public List<StringListPatch> DeferredTechniquePoolPatches { get; } = [];
 
-        public static ImplicitCombatantTrack FromArchetype(CombatantArchetypeDefinition archetype)
+        public bool HasDeferredPatches =>
+            DeferredBaseStatsPatches.Count > 0 || DeferredTechniquePoolPatches.Count > 0;
+
+        public static ImplicitCombatantTrack FromPack(
+            ContentPackDefinition pack,
+            CombatantArchetypeDefinition archetype)
         {
+            if (pack.ImplicitCombatantStates.TryGetValue(archetype.Id, out var carried))
+            {
+                var track = new ImplicitCombatantTrack
+                {
+                    HasExplicitBaseStats = carried.HasExplicitBaseStats,
+                    HasExplicitTechniquePoolIds = carried.HasExplicitTechniquePoolIds,
+                };
+                track.DeferredBaseStatsPatches.AddRange(carried.DeferredBaseStatsPatches);
+                track.DeferredTechniquePoolPatches.AddRange(carried.DeferredTechniquePoolPatches);
+                return track;
+            }
+
             return new ImplicitCombatantTrack
             {
-                HasExplicitBaseStats = !ReferenceEquals(archetype.BaseStats, archetype.Stats),
-                HasExplicitTechniquePoolIds = !ReferenceEquals(archetype.TechniquePoolIds, archetype.TechniqueIds),
+                HasExplicitBaseStats = archetype.HasExplicitBaseStats,
+                HasExplicitTechniquePoolIds = archetype.HasExplicitTechniquePoolIds,
+            };
+        }
+
+        public CombatantImplicitPatchState ToState()
+        {
+            return new CombatantImplicitPatchState
+            {
+                HasExplicitBaseStats = HasExplicitBaseStats,
+                HasExplicitTechniquePoolIds = HasExplicitTechniquePoolIds,
+                DeferredBaseStatsPatches = DeferredBaseStatsPatches,
+                DeferredTechniquePoolPatches = DeferredTechniquePoolPatches,
             };
         }
     }

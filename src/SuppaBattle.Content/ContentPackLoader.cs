@@ -2311,8 +2311,28 @@ public sealed record ContentPackDefinition(
     public const int MinimumSupportedSchemaVersion = 1;
     public const int CurrentSchemaVersion = 1;
 
+    internal static readonly IReadOnlyDictionary<string, CombatantImplicitPatchState> EmptyImplicitCombatantStates =
+        new Dictionary<string, CombatantImplicitPatchState>(StringComparer.OrdinalIgnoreCase);
+
+    private readonly RulesetDefinition ruleset = Ruleset;
     private readonly RulesetPolicyFlags? declaredRulesetPolicies;
     private readonly RulesetPatchSet patches = RulesetPatchSet.Empty;
+    private readonly IReadOnlyDictionary<string, CombatantImplicitPatchState> implicitCombatantStates =
+        EmptyImplicitCombatantStates;
+
+    public RulesetDefinition Ruleset
+    {
+        get => ruleset;
+        init
+        {
+            if (!ReferenceEquals(ruleset, value))
+            {
+                implicitCombatantStates = EmptyImplicitCombatantStates;
+            }
+
+            ruleset = value;
+        }
+    }
 
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;
 
@@ -2330,6 +2350,16 @@ public sealed record ContentPackDefinition(
         init => patches = value ?? RulesetPatchSet.Empty;
     }
 
+    internal IReadOnlyDictionary<string, CombatantImplicitPatchState> ImplicitCombatantStates
+    {
+        get => implicitCombatantStates;
+        init => implicitCombatantStates = CopyImplicitCombatantStates(value);
+    }
+
+    /// <summary>
+    /// Compares pack metadata, ruleset, presentation, pending patches, and any in-memory
+    /// deferred implicit-combatant composition state carried across staged compositions.
+    /// </summary>
     public bool Equals(ContentPackDefinition? other)
     {
         if (ReferenceEquals(this, other))
@@ -2350,7 +2380,8 @@ public sealed record ContentPackDefinition(
                EqualityComparer<IReadOnlyList<PackDependencyDefinition>>.Default.Equals(Dependencies, other.Dependencies) &&
                SchemaVersion == other.SchemaVersion &&
                DeclaredRulesetPolicies == other.DeclaredRulesetPolicies &&
-               Patches.Equals(other.Patches);
+               Patches.Equals(other.Patches) &&
+               PatchEquality.MapEquals(ImplicitCombatantStates, other.ImplicitCombatantStates);
     }
 
     public override int GetHashCode()
@@ -2365,7 +2396,28 @@ public sealed record ContentPackDefinition(
         hash.Add(SchemaVersion);
         hash.Add(DeclaredRulesetPolicies);
         hash.Add(Patches);
+        PatchEquality.AddMapHash(ref hash, ImplicitCombatantStates);
         return hash.ToHashCode();
+    }
+
+    private static IReadOnlyDictionary<string, CombatantImplicitPatchState> CopyImplicitCombatantStates(
+        IReadOnlyDictionary<string, CombatantImplicitPatchState>? source)
+    {
+        if (source is null || source.Count == 0)
+        {
+            return EmptyImplicitCombatantStates;
+        }
+
+        var copy = new Dictionary<string, CombatantImplicitPatchState>(source.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in source)
+        {
+            if (!copy.TryAdd(key, value))
+            {
+                throw new ArgumentException($"Duplicate combatant id '{key}' in implicit combatant states.", nameof(source));
+            }
+        }
+
+        return copy;
     }
 
     private static RulesetPolicyFlags InferDeclaredRulesetPolicies(RulesetDefinition? ruleset)

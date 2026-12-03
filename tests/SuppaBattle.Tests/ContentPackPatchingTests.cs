@@ -1486,4 +1486,735 @@ public sealed class ContentPackPatchingTests
             issue.Code == "missing-patch-target" &&
             issue.Path == "ruleset.combatants.hero.patchPresets.p");
     }
+
+    [Fact]
+    public void Staged_composition_matches_flat_composition_for_implicit_base_stats_and_technique_pool()
+    {
+        var basePack = ContentPackLoader.LoadJson("""
+        {
+          "id": "base",
+          "ruleset": {
+            "statDerivation": {
+              "kind": "scaled",
+              "levelStatId": "level",
+              "defaultLevel": 50
+            },
+            "techniques": [
+              { "id": "t1", "categoryId": "default", "power": 40 },
+              { "id": "t2", "categoryId": "default", "power": 50 },
+              { "id": "t3", "categoryId": "default", "power": 60 }
+            ],
+            "combatants": [
+              {
+                "id": "c",
+                "stats": { "health": 100, "attack": 50, "defense": 40, "speed": 60 },
+                "techniqueIds": [ "t1" ],
+                "presets": [
+                  { "id": "std", "techniqueIds": [ "t1" ], "level": 50 }
+                ]
+              }
+            ]
+          }
+        }
+        """);
+
+        var o1 = ContentPackLoader.LoadJson("""
+        {
+          "id": "o1",
+          "dependencies": [ { "id": "base" } ],
+          "ruleset": {
+            "combatants": [
+              {
+                "id": "c",
+                "mode": "patch",
+                "baseStats": { "attack": 40 },
+                "addTechniquePoolIds": [ "t3" ]
+              }
+            ]
+          }
+        }
+        """);
+
+        var o2 = ContentPackLoader.LoadJson("""
+        {
+          "id": "o2",
+          "dependencies": [ { "id": "o1" } ],
+          "ruleset": {
+            "combatants": [
+              {
+                "id": "c",
+                "mode": "patch",
+                "stats": { "health": 200 },
+                "addTechniqueIds": [ "t2" ]
+              }
+            ]
+          }
+        }
+        """);
+
+        var flat = ContentPackComposer.ComposeStrict("final", basePack, o1, o2);
+        var stage1 = ContentPackComposer.ComposeStrict("o1", basePack, o1);
+        var staged = ContentPackComposer.ComposeStrict("final", stage1, o2);
+        var bundledOverlays = ContentPackComposer.Compose("o1-o2-bundle", o1, o2);
+        var stagedFromBundle = ContentPackComposer.ComposeStrict("final", basePack, bundledOverlays);
+
+        // Intermediate pack remains immediately usable with materialized baseStats / techniquePoolIds.
+        var midCombatant = stage1.Ruleset.GetCombatantArchetype("c");
+        Assert.Equal(100, midCombatant.BaseStats["health"]);
+        Assert.Equal(40, midCombatant.BaseStats["attack"]);
+        Assert.Equal(["t1", "t3"], midCombatant.TechniquePoolIds);
+
+        var flatCombatant = flat.Ruleset.GetCombatantArchetype("c");
+        foreach (var composed in new[] { staged, stagedFromBundle })
+        {
+            var combatant = composed.Ruleset.GetCombatantArchetype("c");
+            Assert.Equal(flatCombatant.Stats["health"], combatant.Stats["health"]);
+            Assert.Equal(flatCombatant.Stats["attack"], combatant.Stats["attack"]);
+            Assert.Equal(200, combatant.BaseStats["health"]);
+            Assert.Equal(40, combatant.BaseStats["attack"]);
+            Assert.Equal(flatCombatant.BaseStats["health"], combatant.BaseStats["health"]);
+            Assert.Equal(flatCombatant.BaseStats["attack"], combatant.BaseStats["attack"]);
+            Assert.Equal(["t1", "t2"], combatant.TechniqueIds);
+            Assert.Equal(["t1", "t2", "t3"], combatant.TechniquePoolIds);
+            Assert.Equal(flatCombatant.TechniquePoolIds, combatant.TechniquePoolIds);
+
+            // Runtime pool validation and stat derivation reflect the synced BaseStats / TechniquePoolIds.
+            Assert.Equal(["t2"], composed.Ruleset.CreateCombatant("c1", "left", "c", ["t2"]).TechniqueIds);
+            Assert.Equal(["t3"], composed.Ruleset.CreateCombatant("c2", "left", "c", ["t3"]).TechniqueIds);
+            var derived = composed.Ruleset.CreateCombatant("c3", "left", "c", "std");
+            var flatDerived = flat.Ruleset.CreateCombatant("c3", "left", "c", "std");
+            Assert.Equal(flatDerived.Stats["health"], derived.Stats["health"]);
+            Assert.Equal(flatDerived.Stats["attack"], derived.Stats["attack"]);
+        }
+    }
+
+    [Fact]
+    public void Multi_stage_composition_preserves_deferred_deltas_across_neutral_stages_without_mutating_intermediates()
+    {
+        var basePack = ContentPackLoader.LoadJson("""
+        {
+          "id": "base",
+          "ruleset": {
+            "techniques": [
+              { "id": "t1", "categoryId": "default", "power": 40 },
+              { "id": "t2", "categoryId": "default", "power": 50 },
+              { "id": "t3", "categoryId": "default", "power": 60 },
+              { "id": "t4", "categoryId": "default", "power": 70 },
+              { "id": "t5", "categoryId": "default", "power": 80 }
+            ],
+            "combatants": [
+              {
+                "id": "c",
+                "stats": { "health": 100, "attack": 50, "defense": 40, "speed": 60 },
+                "techniqueIds": [ "t1" ]
+              }
+            ]
+          }
+        }
+        """);
+
+        var o1 = ContentPackLoader.LoadJson("""
+        {
+          "id": "o1",
+          "dependencies": [ { "id": "base" } ],
+          "ruleset": {
+            "combatants": [
+              {
+                "id": "c",
+                "mode": "patch",
+                "baseStats": { "attack": 40 },
+                "addTechniquePoolIds": [ "t3" ]
+              }
+            ]
+          }
+        }
+        """);
+
+        var o2Neutral = ContentPackLoader.LoadJson("""
+        {
+          "id": "o2",
+          "dependencies": [ { "id": "o1" } ],
+          "ruleset": {
+            "combatants": [
+              {
+                "id": "c",
+                "mode": "patch",
+                "displayName": "Renamed C"
+              }
+            ]
+          }
+        }
+        """);
+
+        var o3 = ContentPackLoader.LoadJson("""
+        {
+          "id": "o3",
+          "dependencies": [ { "id": "o2" } ],
+          "ruleset": {
+            "combatants": [
+              {
+                "id": "c",
+                "mode": "patch",
+                "stats": { "health": 200 },
+                "baseStats": { "speed": 90 },
+                "addTechniqueIds": [ "t2" ],
+                "removeTechniquePoolIds": [ "t1" ],
+                "addTechniquePoolIds": [ "t4" ]
+              }
+            ]
+          }
+        }
+        """);
+
+        var o4 = ContentPackLoader.LoadJson("""
+        {
+          "id": "o4",
+          "dependencies": [ { "id": "o3" } ],
+          "ruleset": {
+            "combatants": [
+              {
+                "id": "c",
+                "mode": "patch",
+                "stats": { "defense": 75 },
+                "addTechniqueIds": [ "t5" ]
+              }
+            ]
+          }
+        }
+        """);
+
+        var altBranchOverlay = ContentPackLoader.LoadJson("""
+        {
+          "id": "alt",
+          "dependencies": [ { "id": "o1" } ],
+          "ruleset": {
+            "combatants": [
+              {
+                "id": "c",
+                "mode": "patch",
+                "stats": { "health": 150 },
+                "addTechniqueIds": [ "t5" ]
+              }
+            ]
+          }
+        }
+        """);
+
+        var flat = ContentPackComposer.ComposeStrict("flat", basePack, o1, o2Neutral, o3, o4);
+        var s1 = ContentPackComposer.ComposeStrict("o1", basePack, o1);
+        var s2 = ContentPackComposer.ComposeStrict("o2", s1, o2Neutral);
+        var s3 = ContentPackComposer.ComposeStrict("o3", s2, o3);
+        var s4 = ContentPackComposer.ComposeStrict("s4", s3, o4);
+
+        // Reusing s1 in another independent branch must not see o3's deferred deltas.
+        var altBranch = ContentPackComposer.ComposeStrict("alt-branch", s1, altBranchOverlay);
+
+        var flatHero = flat.Ruleset.GetCombatantArchetype("c");
+        var stagedHero = s4.Ruleset.GetCombatantArchetype("c");
+        Assert.Equal("Renamed C", stagedHero.DisplayName);
+        Assert.Equal(200, stagedHero.BaseStats["health"]);
+        Assert.Equal(40, stagedHero.BaseStats["attack"]);
+        Assert.Equal(75, stagedHero.BaseStats["defense"]);
+        Assert.Equal(90, stagedHero.BaseStats["speed"]);
+        Assert.Equal(flatHero.BaseStats["health"], stagedHero.BaseStats["health"]);
+        Assert.Equal(flatHero.BaseStats["attack"], stagedHero.BaseStats["attack"]);
+        Assert.Equal(flatHero.BaseStats["defense"], stagedHero.BaseStats["defense"]);
+        Assert.Equal(flatHero.BaseStats["speed"], stagedHero.BaseStats["speed"]);
+        Assert.Equal(["t1", "t2", "t5"], stagedHero.TechniqueIds);
+        Assert.Equal(["t2", "t5", "t3", "t4"], stagedHero.TechniquePoolIds);
+        Assert.Equal(flatHero.TechniquePoolIds, stagedHero.TechniquePoolIds);
+
+        var altHero = altBranch.Ruleset.GetCombatantArchetype("c");
+        Assert.Equal(150, altHero.BaseStats["health"]);
+        Assert.Equal(40, altHero.BaseStats["attack"]);
+        Assert.Equal(60, altHero.BaseStats["speed"]);
+        Assert.Equal(["t1", "t5", "t3"], altHero.TechniquePoolIds);
+    }
+
+    [Fact]
+    public void Staged_explicit_technique_pool_replacement_decouples_pool_while_keeping_implicit_base_stats_in_sync()
+    {
+        var basePack = ContentPackLoader.LoadJson("""
+        {
+          "id": "base",
+          "ruleset": {
+            "techniques": [
+              { "id": "t1", "categoryId": "default", "power": 40 },
+              { "id": "t2", "categoryId": "default", "power": 50 },
+              { "id": "t3", "categoryId": "default", "power": 60 }
+            ],
+            "combatants": [
+              {
+                "id": "c",
+                "stats": { "health": 100, "attack": 50, "defense": 40, "speed": 60 },
+                "techniqueIds": [ "t1" ]
+              }
+            ]
+          }
+        }
+        """);
+
+        var o1 = ContentPackLoader.LoadJson("""
+        {
+          "id": "o1",
+          "dependencies": [ { "id": "base" } ],
+          "ruleset": {
+            "combatants": [
+              {
+                "id": "c",
+                "mode": "patch",
+                "baseStats": { "attack": 40 },
+                "addTechniquePoolIds": [ "t3" ]
+              }
+            ]
+          }
+        }
+        """);
+
+        var o2ReplacePool = ContentPackLoader.LoadJson("""
+        {
+          "id": "o2",
+          "dependencies": [ { "id": "o1" } ],
+          "ruleset": {
+            "combatants": [
+              {
+                "id": "c",
+                "mode": "patch",
+                "techniquePoolIds": [ "t3" ]
+              }
+            ]
+          }
+        }
+        """);
+
+        var o3 = ContentPackLoader.LoadJson("""
+        {
+          "id": "o3",
+          "dependencies": [ { "id": "o2" } ],
+          "ruleset": {
+            "combatants": [
+              {
+                "id": "c",
+                "mode": "patch",
+                "stats": { "health": 200 },
+                "addTechniqueIds": [ "t2" ]
+              }
+            ]
+          }
+        }
+        """);
+
+        var flat = ContentPackComposer.ComposeStrict("flat", basePack, o1, o2ReplacePool, o3);
+        var s1 = ContentPackComposer.ComposeStrict("o1", basePack, o1);
+        var s2 = ContentPackComposer.ComposeStrict("o2", s1, o2ReplacePool);
+        var staged = ContentPackComposer.ComposeStrict("staged", s2, o3);
+
+        var flatHero = flat.Ruleset.GetCombatantArchetype("c");
+        var stagedHero = staged.Ruleset.GetCombatantArchetype("c");
+
+        Assert.Equal(["t1", "t2"], stagedHero.TechniqueIds);
+        Assert.Equal(["t3"], stagedHero.TechniquePoolIds);
+        Assert.Equal(flatHero.TechniquePoolIds, stagedHero.TechniquePoolIds);
+        Assert.Equal(200, stagedHero.BaseStats["health"]);
+        Assert.Equal(40, stagedHero.BaseStats["attack"]);
+        Assert.Equal(flatHero.BaseStats["health"], stagedHero.BaseStats["health"]);
+        Assert.Equal(flatHero.BaseStats["attack"], stagedHero.BaseStats["attack"]);
+    }
+
+    [Fact]
+    public void Staged_full_combatant_replacement_resets_carried_implicit_deferred_patches()
+    {
+        var basePack = ContentPackLoader.LoadJson("""
+        {
+          "id": "base",
+          "ruleset": {
+            "techniques": [
+              { "id": "t1", "categoryId": "default", "power": 40 },
+              { "id": "t2", "categoryId": "default", "power": 50 },
+              { "id": "t3", "categoryId": "default", "power": 60 }
+            ],
+            "combatants": [
+              {
+                "id": "c",
+                "stats": { "health": 100, "attack": 50, "defense": 40, "speed": 60 },
+                "techniqueIds": [ "t1" ]
+              }
+            ]
+          }
+        }
+        """);
+
+        var o1 = ContentPackLoader.LoadJson("""
+        {
+          "id": "o1",
+          "dependencies": [ { "id": "base" } ],
+          "ruleset": {
+            "combatants": [
+              {
+                "id": "c",
+                "mode": "patch",
+                "baseStats": { "attack": 40 },
+                "addTechniquePoolIds": [ "t3" ]
+              }
+            ]
+          }
+        }
+        """);
+
+        var o2ReplaceCombatant = ContentPackLoader.LoadJson("""
+        {
+          "id": "o2",
+          "dependencies": [ { "id": "o1" } ],
+          "ruleset": {
+            "combatants": [
+              {
+                "id": "c",
+                "mode": "replace",
+                "stats": { "health": 120, "attack": 80, "defense": 70, "speed": 90 },
+                "techniqueIds": [ "t1" ]
+              }
+            ]
+          }
+        }
+        """);
+
+        var o3 = ContentPackLoader.LoadJson("""
+        {
+          "id": "o3",
+          "dependencies": [ { "id": "o2" } ],
+          "ruleset": {
+            "combatants": [
+              {
+                "id": "c",
+                "mode": "patch",
+                "stats": { "health": 250 },
+                "addTechniqueIds": [ "t2" ]
+              }
+            ]
+          }
+        }
+        """);
+
+        var flat = ContentPackComposer.ComposeStrict("flat", basePack, o1, o2ReplaceCombatant, o3);
+        var s1 = ContentPackComposer.ComposeStrict("o1", basePack, o1);
+        var s2 = ContentPackComposer.ComposeStrict("o2", s1, o2ReplaceCombatant);
+        var staged = ContentPackComposer.ComposeStrict("staged", s2, o3);
+
+        var flatHero = flat.Ruleset.GetCombatantArchetype("c");
+        var stagedHero = staged.Ruleset.GetCombatantArchetype("c");
+
+        Assert.Equal(250, stagedHero.BaseStats["health"]);
+        Assert.Equal(80, stagedHero.BaseStats["attack"]);
+        Assert.Equal(["t1", "t2"], stagedHero.TechniquePoolIds);
+        Assert.Equal(flatHero.BaseStats["health"], stagedHero.BaseStats["health"]);
+        Assert.Equal(flatHero.BaseStats["attack"], stagedHero.BaseStats["attack"]);
+        Assert.Equal(flatHero.TechniquePoolIds, stagedHero.TechniquePoolIds);
+    }
+
+    [Fact]
+    public void Explicit_base_stats_and_technique_pool_reusing_same_reference_are_not_treated_as_implicit()
+    {
+        var sharedStats = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["health"] = 100,
+            ["attack"] = 50,
+            ["defense"] = 40,
+            ["speed"] = 60,
+        };
+        var sharedTechniques = new[] { "t1" };
+
+        var explicitArchetype = new CombatantArchetypeDefinition(
+            "c",
+            "C",
+            [],
+            sharedStats,
+            sharedTechniques,
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase))
+        {
+            BaseStats = sharedStats,
+            TechniquePoolIds = sharedTechniques,
+        };
+
+        var implicitArchetype = new CombatantArchetypeDefinition(
+            "c-implicit",
+            "C Implicit",
+            [],
+            sharedStats,
+            sharedTechniques,
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+
+        Assert.True(explicitArchetype.HasExplicitBaseStats);
+        Assert.True(explicitArchetype.HasExplicitTechniquePoolIds);
+        Assert.False(implicitArchetype.HasExplicitBaseStats);
+        Assert.False(implicitArchetype.HasExplicitTechniquePoolIds);
+
+        var basePack = new ContentPackDefinition(
+            "base",
+            new RulesetDefinition(
+                "base",
+                [],
+                new AffinityChart(),
+                techniques:
+                [
+                    new TechniqueDefinition("t1") { Power = 40 },
+                    new TechniqueDefinition("t2") { Power = 50 },
+                    new TechniqueDefinition("t3") { Power = 60 },
+                ],
+                combatantArchetypes: [explicitArchetype]),
+            new PresentationDefinition([], [], []),
+            "hash-base");
+
+        var o1 = ContentPackLoader.LoadJson("""
+        {
+          "id": "o1",
+          "dependencies": [ { "id": "base" } ],
+          "ruleset": {
+            "combatants": [
+              {
+                "id": "c",
+                "mode": "patch",
+                "baseStats": { "attack": 40 },
+                "addTechniquePoolIds": [ "t3" ]
+              }
+            ]
+          }
+        }
+        """);
+
+        var o2 = ContentPackLoader.LoadJson("""
+        {
+          "id": "o2",
+          "dependencies": [ { "id": "o1" } ],
+          "ruleset": {
+            "combatants": [
+              {
+                "id": "c",
+                "mode": "patch",
+                "stats": { "health": 200 },
+                "addTechniqueIds": [ "t2" ]
+              }
+            ]
+          }
+        }
+        """);
+
+        var flat = ContentPackComposer.ComposeStrict("flat", basePack, o1, o2);
+        var s1 = ContentPackComposer.ComposeStrict("o1", basePack, o1);
+        var staged = ContentPackComposer.ComposeStrict("staged", s1, o2);
+
+        foreach (var composed in new[] { flat, staged })
+        {
+            var hero = composed.Ruleset.GetCombatantArchetype("c");
+            Assert.Equal(200, hero.Stats["health"]);
+            Assert.Equal(100, hero.BaseStats["health"]);
+            Assert.Equal(40, hero.BaseStats["attack"]);
+            Assert.Equal(["t1", "t2"], hero.TechniqueIds);
+            Assert.Equal(["t1", "t3"], hero.TechniquePoolIds);
+        }
+    }
+
+    [Fact]
+    public void Staged_composition_matches_flat_permutations_with_case_insensitive_combatant_ids()
+    {
+        var basePack = ContentPackLoader.LoadJson("""
+        {
+          "id": "base",
+          "ruleset": {
+            "techniques": [
+              { "id": "t1", "categoryId": "default", "power": 40 },
+              { "id": "t2", "categoryId": "default", "power": 50 },
+              { "id": "t3", "categoryId": "default", "power": 60 }
+            ],
+            "combatants": [
+              {
+                "id": "Hero",
+                "stats": { "health": 100, "attack": 50, "defense": 40, "speed": 60 },
+                "techniqueIds": [ "t1" ]
+              }
+            ]
+          }
+        }
+        """);
+
+        var o1 = ContentPackLoader.LoadJson("""
+        {
+          "id": "a-pool-and-base",
+          "dependencies": [ { "id": "base" } ],
+          "ruleset": {
+            "combatants": [
+              {
+                "id": "hero",
+                "mode": "patch",
+                "baseStats": { "attack": 40 },
+                "addTechniquePoolIds": [ "t3" ]
+              }
+            ]
+          }
+        }
+        """);
+
+        var o2 = ContentPackLoader.LoadJson("""
+        {
+          "id": "z-loadout-and-stats",
+          "dependencies": [ { "id": "base" } ],
+          "ruleset": {
+            "combatants": [
+              {
+                "id": "HERO",
+                "mode": "patch",
+                "stats": { "health": 200 },
+                "addTechniqueIds": [ "t2" ]
+              }
+            ]
+          }
+        }
+        """);
+
+        ContentPackDefinition[][] permutations =
+        [
+            [basePack, o1, o2],
+            [basePack, o2, o1],
+            [o1, basePack, o2],
+            [o1, o2, basePack],
+            [o2, basePack, o1],
+            [o2, o1, basePack],
+        ];
+
+        var baseline = ContentPackComposer.ComposeStrict("final", permutations[0]);
+        var baselineHero = baseline.Ruleset.GetCombatantArchetype("Hero");
+
+        foreach (var permutation in permutations.Skip(1))
+        {
+            var composed = ContentPackComposer.ComposeStrict("final", permutation);
+            var hero = composed.Ruleset.GetCombatantArchetype("Hero");
+            Assert.Equal(baseline.ContentHash, composed.ContentHash);
+            Assert.Equal(baselineHero.BaseStats["health"], hero.BaseStats["health"]);
+            Assert.Equal(baselineHero.BaseStats["attack"], hero.BaseStats["attack"]);
+            Assert.Equal(baselineHero.TechniquePoolIds, hero.TechniquePoolIds);
+        }
+
+        // Stage o1 first, then o2; and stage o2 first, then o1.
+        var stagedO1First = ContentPackComposer.ComposeStrict(
+            "final",
+            ContentPackComposer.ComposeStrict("base", basePack, o1),
+            o2);
+        var stagedO2First = ContentPackComposer.ComposeStrict(
+            "final",
+            ContentPackComposer.ComposeStrict("base", basePack, o2),
+            o1);
+
+        foreach (var staged in new[] { stagedO1First, stagedO2First })
+        {
+            var hero = staged.Ruleset.GetCombatantArchetype("Hero");
+            Assert.Equal(200, hero.BaseStats["health"]);
+            Assert.Equal(40, hero.BaseStats["attack"]);
+            Assert.Equal(["t1", "t2", "t3"], hero.TechniquePoolIds);
+        }
+    }
+
+    [Fact]
+    public void Replacing_ruleset_on_composed_pack_clears_carried_implicit_combatant_state()
+    {
+        var basePack = ContentPackLoader.LoadJson("""
+        {
+          "id": "base",
+          "ruleset": {
+            "techniques": [
+              { "id": "t1", "categoryId": "default", "power": 40 },
+              { "id": "t2", "categoryId": "default", "power": 50 },
+              { "id": "t3", "categoryId": "default", "power": 60 }
+            ],
+            "combatants": [
+              {
+                "id": "c",
+                "stats": { "health": 100, "attack": 50, "defense": 40, "speed": 60 },
+                "techniqueIds": [ "t1" ]
+              }
+            ]
+          }
+        }
+        """);
+
+        var o1 = ContentPackLoader.LoadJson("""
+        {
+          "id": "o1",
+          "dependencies": [ { "id": "base" } ],
+          "ruleset": {
+            "combatants": [
+              {
+                "id": "c",
+                "mode": "patch",
+                "baseStats": { "attack": 40 },
+                "addTechniquePoolIds": [ "t3" ]
+              }
+            ]
+          }
+        }
+        """);
+
+        var o2 = ContentPackLoader.LoadJson("""
+        {
+          "id": "o2",
+          "dependencies": [ { "id": "o1" } ],
+          "ruleset": {
+            "combatants": [
+              {
+                "id": "c",
+                "mode": "patch",
+                "stats": { "health": 200 },
+                "addTechniqueIds": [ "t2" ]
+              }
+            ]
+          }
+        }
+        """);
+
+        var stage1 = ContentPackComposer.ComposeStrict("o1", basePack, o1);
+        var originalCombatant = stage1.Ruleset.GetCombatantArchetype("c");
+
+        // Cloning metadata without replacing Ruleset keeps deferred implicit state intact.
+        var retagged = stage1 with { Version = "1.1.0" };
+        var fromRetagged = ContentPackComposer.ComposeStrict("from-retagged", retagged, o2);
+        var retaggedHero = fromRetagged.Ruleset.GetCombatantArchetype("c");
+        Assert.Equal(200, retaggedHero.BaseStats["health"]);
+        Assert.Equal(40, retaggedHero.BaseStats["attack"]);
+        Assert.Equal(["t1", "t2", "t3"], retaggedHero.TechniquePoolIds);
+
+        // Replacing Ruleset via record 'with' drops stale carried state so explicit edits survive.
+        var explicitEdit = originalCombatant with
+        {
+            BaseStats = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["health"] = 999,
+                ["attack"] = 1,
+                ["defense"] = 40,
+                ["speed"] = 60,
+            },
+            TechniquePoolIds = ["t3"],
+        };
+        var editedRuleset = new RulesetDefinition(
+            stage1.Ruleset.Id,
+            stage1.Ruleset.Affinities,
+            stage1.Ruleset.AffinityChart,
+            stage1.Ruleset.StatSchema,
+            stage1.Ruleset.DamageModel,
+            stage1.Ruleset.StatDerivation,
+            stage1.Ruleset.StatProfiles,
+            stage1.Ruleset.TraitSlots,
+            stage1.Ruleset.Tokens,
+            stage1.Ruleset.Traits,
+            stage1.Ruleset.Techniques,
+            [explicitEdit],
+            stage1.Ruleset.ResourceExhaustion,
+            stage1.Ruleset.SwitchOutCleanup);
+        var editedPack = stage1 with { Ruleset = editedRuleset };
+
+        var composedAfterEdit = ContentPackComposer.ComposeStrict("after-edit", editedPack, o2);
+        var editedHero = composedAfterEdit.Ruleset.GetCombatantArchetype("c");
+        Assert.Equal(200, editedHero.Stats["health"]);
+        Assert.Equal(999, editedHero.BaseStats["health"]);
+        Assert.Equal(1, editedHero.BaseStats["attack"]);
+        Assert.Equal(["t1", "t2"], editedHero.TechniqueIds);
+        Assert.Equal(["t3"], editedHero.TechniquePoolIds);
+    }
 }

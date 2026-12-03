@@ -21,6 +21,8 @@ public sealed record CombatantArchetypeDefinition(
         init => baseStats = value;
     }
 
+    public bool HasExplicitBaseStats => baseStats is not null;
+
     public IReadOnlyList<CombatantPresetDefinition> Presets { get; init; } = [];
 
     public IReadOnlyList<string> TechniquePoolIds
@@ -28,6 +30,8 @@ public sealed record CombatantArchetypeDefinition(
         get => techniquePoolIds ?? TechniqueIds;
         init => techniquePoolIds = value;
     }
+
+    public bool HasExplicitTechniquePoolIds => techniquePoolIds is not null;
 
     public int GetMaxHealth(string healthStatId)
     {

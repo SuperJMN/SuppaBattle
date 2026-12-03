@@ -167,16 +167,24 @@ preceding pack in topological order without duplicating the full entity:
   (upsert by preset `id`). A preset added by `addPresets` in the same patch
   cannot also be targeted by `patchPresets` or `removePresetIds`.
 - **Implicit combatant defaults**: when a base combatant omits `techniquePoolIds`
-  or `baseStats`, those fields stay derived from `techniqueIds` and `stats`
-  across patches within a composition: incremental `addTechniquePoolIds` /
+  or `baseStats`, explicit-vs-implicit presence is tracked via declared metadata
+  (`CombatantArchetypeDefinition.HasExplicitBaseStats` /
+  `HasExplicitTechniquePoolIds`) rather than reference identity, and those
+  fields stay derived from `techniqueIds` and `stats` across both flat and
+  staged compositions: incremental `addTechniquePoolIds` /
   `removeTechniquePoolIds` or `baseStats` patches are applied as deltas on top
   of the composed `techniqueIds` / `stats`, so independent loadout/pool or
   `stats`/`baseStats` overlays compose identically regardless of pack-id
-  ordering. An explicit full `techniquePoolIds` replacement decouples the pool
-  from `techniqueIds` for subsequent patches. Once a staged composition has
-  already materialized a pool or `baseStats` delta onto a composed pack, those
-  fields are explicit for later composition stages, so independent loadout/pool
-  or `stats`/`baseStats` overlays should be composed in the same stage.
+  ordering or staging boundaries. Composed packs carry forward any deferred
+  `baseStats` and `techniquePoolIds` deltas in memory alongside the materialized
+  combatant values so intermediate composed packs remain directly playable while
+  later composition stages continue replaying those deltas until an explicit
+  full `techniquePoolIds` replacement decouples the pool or a full combatant
+  replacement resets the combatant. Because this deferred-delta metadata is
+  in-memory composition state (not part of the JSON format or `ContentHash`),
+  packs reconstructed outside `ContentPackComposer` or cloned with a replaced
+  `Ruleset` fall back to `HasExplicitBaseStats` /
+  `HasExplicitTechniquePoolIds`.
 
 ## Host Loading
 

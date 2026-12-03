@@ -656,6 +656,56 @@ public sealed record RulesetPatchSet
     }
 }
 
+internal sealed record CombatantImplicitPatchState
+{
+    private readonly IReadOnlyList<MapPatch<int>> deferredBaseStatsPatches = [];
+    private readonly IReadOnlyList<StringListPatch> deferredTechniquePoolPatches = [];
+
+    public bool HasExplicitBaseStats { get; init; }
+
+    public bool HasExplicitTechniquePoolIds { get; init; }
+
+    public IReadOnlyList<MapPatch<int>> DeferredBaseStatsPatches
+    {
+        get => deferredBaseStatsPatches;
+        init => deferredBaseStatsPatches = value?.ToArray() ?? [];
+    }
+
+    public IReadOnlyList<StringListPatch> DeferredTechniquePoolPatches
+    {
+        get => deferredTechniquePoolPatches;
+        init => deferredTechniquePoolPatches = value?.ToArray() ?? [];
+    }
+
+    public bool Equals(CombatantImplicitPatchState? other)
+    {
+        if (ReferenceEquals(this, other))
+        {
+            return true;
+        }
+
+        if (other is null)
+        {
+            return false;
+        }
+
+        return HasExplicitBaseStats == other.HasExplicitBaseStats &&
+               HasExplicitTechniquePoolIds == other.HasExplicitTechniquePoolIds &&
+               DeferredBaseStatsPatches.SequenceEqual(other.DeferredBaseStatsPatches) &&
+               DeferredTechniquePoolPatches.SequenceEqual(other.DeferredTechniquePoolPatches);
+    }
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(HasExplicitBaseStats);
+        hash.Add(HasExplicitTechniquePoolIds);
+        PatchEquality.AddSequenceHash(ref hash, DeferredBaseStatsPatches, EqualityComparer<MapPatch<int>>.Default);
+        PatchEquality.AddSequenceHash(ref hash, DeferredTechniquePoolPatches, EqualityComparer<StringListPatch>.Default);
+        return hash.ToHashCode();
+    }
+}
+
 internal static class PatchEquality
 {
     public static bool NullableSequenceEquals<T>(
