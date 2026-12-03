@@ -22,6 +22,7 @@
     <ProjectReference Include="..\..\src\SuppaBattle.Core\SuppaBattle.Core.csproj" />
     <ProjectReference Include="..\..\src\SuppaBattle.Content\SuppaBattle.Content.csproj" />
     <ProjectReference Include="..\..\src\SuppaBattle.Presentation\SuppaBattle.Presentation.csproj" />
+    <ProjectReference Include="..\..\src\SuppaBattle.Scripting\SuppaBattle.Scripting.csproj" />
   </ItemGroup>
 
 </Project>

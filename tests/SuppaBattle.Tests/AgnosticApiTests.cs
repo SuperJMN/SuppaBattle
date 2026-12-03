@@ -3,6 +3,7 @@ using System.Diagnostics;
 using SuppaBattle.Content;
 using SuppaBattle.Core;
 using SuppaBattle.Presentation;
+using SuppaBattle.Scripting;
 
 namespace SuppaBattle.Tests;
 
@@ -30,6 +31,7 @@ public sealed class AgnosticApiTests
             typeof(BattleEngine).Assembly,
             typeof(ContentPackLoader).Assembly,
             typeof(AnimationDefinition).Assembly,
+            typeof(LuaScriptRuntime).Assembly,
         };
 
         var publicNames = assemblies

@@ -268,8 +268,12 @@ Rules:
   tokens) and on `onTokenExpired`, but not in the off-field `endRound` pass.
 - The script language and sandbox are owned by the optional
   `ICustomEffectRuntime` adapter supplied by the host; Core never executes
-  script text. Replays of scripted battles must pass an equivalent fresh runtime
-  to `BattleReplayRunner.Run`.
+  script text. Replays of scripted battles must pass an equivalent runtime
+  to `BattleReplayRunner.Run`. The bundled Lua adapter
+  (`SuppaBattle.Scripting.LuaScriptRuntime`, see `SCRIPTING.md`) keeps no state
+  between invocations, so one instance can be reused across battles and
+  replays. Its instruction budget and call depth are part of replay behavior:
+  record the same `LuaScriptRuntimeOptions` with a replay.
 
 ## Replay Identity
 

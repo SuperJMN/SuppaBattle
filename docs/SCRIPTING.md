@@ -1,0 +1,204 @@
+# Lua Script Hooks
+
+`SuppaBattle.Scripting` provides `LuaScriptRuntime`, a deterministic, sandboxed
+`ICustomEffectRuntime` that runs the pack scripts declared in `scripts` (see
+[Versioning](VERSIONING.md#pack-scripts)) when `invokeScript` atoms or
+`ruleset.scriptHooks` resolve. Declarative atoms, guards and formulas remain
+the preferred authoring path; use scripts only for long-tail mechanics.
+
+## Runtime
+
+- Interpreter: [LuaCSharp](https://github.com/nuskey8/Lua-CSharp) 0.5.8
+  (MIT), a pure C# Lua 5.2 interpreter with no `Reflection.Emit` and no native
+  binaries. The adapter writes every binding by hand (it does not use the
+  `[LuaObject]` source generator) and is marked `IsAotCompatible`. A NativeAOT
+  publish of a host that uses it produces no trim or AOT warnings.
+- Construction: `new LuaScriptRuntime(pack.Scripts, options)` or
+  `LuaScriptRuntime.FromPack(composedPack, options)`. Scripts compile once.
+  Construction fails on a blank or duplicate id (case-insensitive), on a script
+  with no resolved source (`ArgumentException`), and on a syntax error
+  (`LuaScriptException` with `Kind = Compile`).
+- One runtime may be shared by live battles, cloned AI lookahead states and
+  replays. Calls are serialized. Each invocation re-runs the compiled chunk in a
+  fresh environment, so globals, upvalues and library edits never survive from
+  one hook to the next.
+
+## Script Shape
+
+A script chunk returns a table of hook functions. The engine calls
+`hooks[hook](ctx)` and ignores what the hook returns.
+
+```lua
+local hooks = {}
+
+function hooks.absorb(ctx)
+  if ctx.damage.amount >= 20 then
+    ctx.damage.scale(0.5, "shell.halved")
+  end
+end
+
+return hooks
+```
+
+Script ids match case-insensitively. A hook name matches exactly first, then
+by a unique case-insensitive match. Several case-insensitive matches count as
+`UnknownHook`.
+
+## Sandbox
+
+Available globals: `assert`, `error`, `getmetatable`, `ipairs`, `next`,
+`pairs`, `pcall`, `rawequal`, `rawget`, `rawlen`, `rawset`, `select`,
+`setmetatable`, `tonumber`, `tostring`, `type`, `xpcall`, `_G` and `_VERSION`.
+
+| Library | Available |
+| --- | --- |
+| `string` | `byte`, `char`, `find` (plain mode only: `string.find(s, text, init, true)`), `format`, `len`, `lower`, `rep`, `reverse`, `sub`, `upper` (`lower`/`upper` change ASCII letters only, like Lua's C locale) |
+| `table` | `concat`, `insert`, `pack`, `remove`, `sort`, `unpack` |
+| `math` | `abs`, `ceil`, `deg`, `floor`, `fmod`, `frexp`, `ldexp` (exact; integral exponent required), `max`, `min`, `modf`, `rad`, `sqrt`, `huge`, `pi`, `random` |
+| `bit32` | all functions |
+
+Not available: `io`, `os`, `debug`, `package`, `require`, `dofile`, `loadfile`,
+`load`, `print`, `collectgarbage`, `coroutine`, `string.dump`, Lua patterns
+(`string.match`, `string.gmatch`, `string.gsub`, and `string.find` without the
+plain flag), `math.randomseed`, and the transcendental `math` functions, whose
+results depend on the platform's libm. Patterns are excluded because LuaCSharp's
+backtracking matcher cannot be interrupted, so one call could stall far past the
+budget. Calling any of these raises a Lua error.
+
+Determinism rules:
+
+- `math.random(m)` and `math.random(m, n)` draw exactly once through
+  `IBattleOperations.RollRandom`, so the draw comes from the engine's
+  `IRandomSource`. `math.random()` without bounds raises an error.
+- `tostring` and `string.format("%s")` show tables, functions and other
+  reference values as their type name (for example `table`), never as a
+  process-specific address. A `__tostring` metamethod is still honored.
+- `getmetatable("")` returns `false`, so scripts cannot reach the shared string
+  library.
+- Table iteration order is deterministic for a given sequence of table
+  operations (array part first, then hash entries in slot order). It does not
+  depend on hash codes. Snapshot maps are filled in canonical key order.
+- Each outermost invocation runs under the invariant culture, so number
+  formatting does not depend on the device locale.
+- The `^` operator delegates to `Math.Pow`. Use multiplication for values that
+  must match across platforms.
+
+## Limits and Errors
+
+`LuaScriptRuntimeOptions`:
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `InstructionBudget` | `100000` | Instructions per outermost hook invocation. The budget covers re-running the chunk, every hook that the invocation triggers re-entrantly through `ctx.ops`, and host string or table work, charged before the work runs. The rate is one instruction per 16 characters or array slots scanned or produced. A plain `find` charges subject length × needle length, `table.concat` its exact output length, `table.unpack` the number of values it returns, and `table.sort` n × ⌈log₂ n⌉ comparisons (multiplied by element string lengths when there is no comparator). VM instructions are charged in deterministic blocks of `LuaScriptRuntime.InstructionCheckInterval` (64), and a trailing partial block is not charged. The counter resets at each outermost invocation, so accounting does not depend on earlier battles or lookahead runs. |
+| `MaxCallDepth` | `128` | Lua call depth, host callbacks and metamethods included. Bounds recursion deterministically, before the platform stack limit. |
+| `MaxStringLength` | `65536` | Maximum length of any string returned by a `string` library function (including results that only pass an existing string through, such as `string.sub(s, 1)`) or by `table.concat`, which is checked before its result is built. The `..` operator is not limited. |
+
+Failures surface to the caller of the engine as `LuaScriptException`, which
+carries `Kind`, `ScriptId` and `HookName`:
+
+| Kind | Raised when |
+| --- | --- |
+| `Compile` | The source has a syntax error (at construction). |
+| `Runtime` | A Lua error is raised, a removed function is called, an argument is invalid, or the engine rejects an operation. |
+| `InstructionBudgetExceeded` | The script call chain ran past `InstructionBudget`. The error names the hook that was running when the budget ran out. |
+| `UnknownScript` | The invoked script id is not loaded. |
+| `UnknownHook` | The hook is missing or ambiguous. |
+| `InvalidModule` | The chunk does not return a table. |
+
+- Budget aborts use cancellation, which `pcall` and `xpcall` re-throw. A
+  runaway loop therefore cannot swallow its own abort.
+- If a hook triggered through `ctx.ops` (a nested hook) fails for any reason,
+  the whole script call chain aborts. Outer `pcall` frames cannot swallow that
+  failure either.
+- Engine argument errors raised directly by an operation (for example an
+  unknown combatant id) are ordinary Lua errors, and `pcall` can catch them.
+  Operations are not transactional: if an operation fails part-way, `pcall`
+  sees the state as it was left.
+- Any other exception raised by the engine or the random source inside an
+  operation (for example an engine defect or `OutOfMemoryException`) aborts
+  the whole chain. It reaches the caller unchanged, not as `LuaScriptException`.
+- `BattleEngine.ExecuteRound` works on a clone, so an aborted round leaves the
+  caller's `BattleState` untouched. The runtime stays usable after an abort.
+
+Known limits:
+
+- Memory is not metered. The `..` operator is a VM instruction, so a few dozen
+  doublings can reach gigabytes within the budget. On a phone that can kill the
+  host process. An `OutOfMemoryException` raised inside the interpreter (not in
+  an operation) can also be caught by `pcall`. Only run packs whose scripts you
+  trust not to allocate maliciously. Deterministic memory metering is tracked in
+  #43.
+- Numbers cross the boundary as `double`. A `decimal` property read into Lua and
+  written back is rounded to about 15 significant digits. The rounding is
+  deterministic.
+
+## `ctx` Reference
+
+`ctx` and every view below are read-only proxies. Writing to one raises
+`attempt to modify read-only view`. Functions accept both `view.fn(...)` and
+`view:fn(...)`. Ids are matched case-insensitively by the engine. Enum
+arguments accept names such as `"traitActivated"` or `"trait-activated"`.
+
+Live fields: `phase` (for example `"beforeDirectDamage"`), `stage`
+(`"standard"` or `"scopeModifier"`), `scriptId`, `hook`, `userId`, `targetId`,
+`incomingCombatantId`, `techniqueId`, `sourceOwnerId`, `sourceSideId`,
+`sourceTokenId`, `sourceTraitId`, `sourceSlotId`, `isSwitchAction`,
+`isContinuationRelease`, `actionHit`, `damageDealt`, `hitNumber`,
+`eventTokenId`, `damageOrigin` (`{ attackerId, categoryId, sourceTags }` or
+`nil`) and `roundNumber`.
+
+State readers return fresh snapshot tables. Editing a snapshot does not change
+battle state.
+
+| Function | Returns |
+| --- | --- |
+| `ctx.combatant(id)` | `{ id, archetypeId, displayName, sideId, health, maxHealth, isDefeated, isActive, affinities, techniques, stats, effectiveStats, statStages, traits, resources, techniqueLocks, tokens, properties, pendingTechniqueId, lastTechniqueId }`, or `nil` |
+| `ctx.combatants()` / `ctx.sides()` | Array of ids in state order |
+| `ctx.side(id)` | `{ id, activeCombatantId, tokens, properties }`, or `nil` |
+| `ctx.field()` | `{ roundNumber, tokens, properties }` |
+| `ctx.getProperty(target, key)` | Property value (case-insensitive key), or `nil` |
+| `ctx.definitionProperties(kind, id)` | Static `properties` of a `technique`, `trait`, `token`, `archetype` or `statProfile`, or `nil` |
+| `ctx.suppressTraits(combatantId?, slotId?, traitTag?)`, `ctx.isTraitSuppressed(combatantId, traitId, slotId?)` | Same as `IProposalContext` |
+
+Each token in a snapshot has the shape
+`{ id, stacks, duration, sourceOwnerId, roundsActive, properties }`.
+
+Targets are written as `{ combatant = id }`, `{ side = id }`, `"field"` or
+`{ field = true }`. Add `token = id` to address a token's properties.
+
+`ctx.ops` mirrors `IBattleOperations`:
+
+- `dealDamage(id, amount, sourceId?, origin?)`, `heal`, `defeat`
+- `applyToken(target, tokenId, stacks?, duration?, sourceOwnerId?, sourceId?)`,
+  `clearToken`, `clearTokensByTag`, `transferTokens`
+- `modifyStatStage`, `resetStatStages`, `transferStatStages`, `copyStatStages`,
+  `stealPositiveStatStages`, `forceSwitch(id, policy?, sourceId?)`
+- `setTraitSlot`, `clearTraitSlot`, `swapTraitSlot`, `setAffinities(id, {...})`,
+  `addAffinity`, `clearAffinity`, `modifyResource`, `setTechniqueLock`,
+  `clearTechniqueLock`, `setPendingTechnique`
+- `setProperty(target, key, value)` (value is a number, string or boolean),
+  `clearProperty`
+- `rollRandom(exclusiveMax)`,
+  `emitEvent(kind, subjectId, targetId?, sourceId?, detailId?, value?)`
+
+Where the engine expects an integer, a non-integral number raises an error.
+
+Proposal views mirror the public interception seam. Each is `nil` outside the
+phase where it applies:
+
+- `ctx.actionPlan`: `priority`, `actionStat`, `reverseActionOrder`,
+  `modifyPriority`, `setPriority`, `scaleActionStat`, `setActionStat`,
+  `setReverseActionOrder`.
+- `ctx.actionExecution`: `isBlocked`, `blockDetailId`, `accuracyMultiplier`,
+  `chanceMultiplier`, `hitCount`, `criticalStage`, `resourceCost`,
+  `effectiveBasePower`, technique affinity and stat-override fields;
+  `blockAction`, `scaleAccuracy`, `scaleChance`, `setHitCount`,
+  `modifyCriticalStage`, `modifyResourceCost`, `setResourceCost`,
+  `setBasePower`, `overrideTechniqueAffinity`, `overrideOffenseStat`,
+  `overrideDefenseStat`, `bypassTokenTag`.
+- `ctx.damage`: `amount`, `canCancel`, `isCancelled`, `cancelDetailId`,
+  `origin`; `scale`, `setAmount`, `preserveHealthFloor`, `cancel`.
+- `ctx.statStage`: `statId`, `delta`, `isCancelled`, `cancelDetailId`;
+  `scaleDelta`, `setDelta`, `cancel`.
+- `ctx.tokenApplication`: `tokenId`, `target`, `isCancelled`,
+  `cancelDetailId`; `cancel`.

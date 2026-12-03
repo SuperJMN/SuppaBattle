@@ -12,6 +12,8 @@ phases, and presentation assets.
 - `SuppaBattle.Content`: JSON content-pack loader, pack composition, strict
   composed-pack validation, and stable content hashing.
 - `SuppaBattle.Presentation`: declarative animation and asset definitions.
+- `SuppaBattle.Scripting`: optional deterministic, sandboxed Lua runtime
+  (`LuaScriptRuntime`) for pack-declared script hooks.
 - `SuppaBattle.Tests`: acceptance tests for the public content surface.
 
 ## Documentation
@@ -26,6 +28,8 @@ phases, and presentation assets.
 - [Decision Log](docs/DECISIONS.md): durable compatibility and design decisions.
 - [Versioning](docs/VERSIONING.md): pack versions, dependencies, content hashes,
   replay identity, schema-versioning status, and agent checklist.
+- [Lua Script Hooks](docs/SCRIPTING.md): sandbox, limits, and the `ctx` API of
+  the optional Lua script runtime.
 
 ## Pluggable Packs
 
@@ -128,8 +132,10 @@ The current implementation supports:
   battle-event sync, camera-shake, camera-zoom, token-overlay, and
   particle-emission steps, plus standard actor/layout anchors.
 
-No external code is executed by content packs. Mechanics that need new behavior
-should become new native atoms or guard/formula primitives, not scripts.
+Core never executes script text. Packs may opt into script hooks that run only
+when the host supplies an `ICustomEffectRuntime`, such as the sandboxed Lua
+runtime in `SuppaBattle.Scripting`. Mechanics that need new behavior should
+still prefer new native atoms or guard/formula primitives.
 
 ## Validation
 

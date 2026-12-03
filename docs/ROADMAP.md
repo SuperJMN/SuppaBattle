@@ -453,8 +453,13 @@ Implemented:
   through an optional `ICustomEffectRuntime` passed to `BattleEngine` /
   `BattleReplayRunner` (no-ops without one). Validation reports
   `unresolved-script-source`, `missing-script`, `invalid-script`, and
-  `invalid-script-hook`. The deterministic sandboxed runtime adapter and public
-  scripted reference examples remain planned Phase B work.
+  `invalid-script-hook`. `SuppaBattle.Scripting` provides `LuaScriptRuntime`, a
+  deterministic sandboxed Lua 5.2 adapter (pure C# LuaCSharp interpreter,
+  AOT-compatible) with per-hook instruction budgets, engine-routed
+  `math.random`, stateless per-invocation environments, read-only state
+  snapshots, proposal views, and `IBattleOperations` bindings (see
+  `docs/SCRIPTING.md`). Public scripted reference examples remain planned
+  Phase B work.
 - `SuppaBattle.Arena` versions a self-contained local compatibility pack for
   repeatable host-level playback checks.
 - `SuppaBattle.Arena` desktop smoke tests cover local pack asset resolution,
