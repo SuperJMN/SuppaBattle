@@ -47,6 +47,10 @@ internal static class GuardEvaluator
             GuardKind.UserSharesTechniqueAffinity => UserSharesTechniqueAffinity(context),
             GuardKind.ActorTookDamageThisTurn => ActorTookDamageThisTurn(guard.Actor, guard.CategoryId, context),
             GuardKind.LastTechniqueIs => LastTechniqueIs(guard.Actor, guard.TechniqueId, context),
+            GuardKind.DamageHasSourceTag => DamageHasSourceTag(guard.Tag, context),
+            GuardKind.ProposedStatIs => ProposedStatIs(guard.StatId, context),
+            GuardKind.EventTokenIs => EventTokenIs(guard.TokenId, context),
+            GuardKind.EventTokenHasTag => EventTokenHasTag(guard.Tag, context),
             _ => false,
         };
     }
@@ -333,6 +337,40 @@ internal static class GuardEvaluator
         return actor?.LastTechniqueId is not null &&
                string.Equals(actor.LastTechniqueId, techniqueId.Trim(), StringComparison.OrdinalIgnoreCase);
     }
+
+    private static bool DamageHasSourceTag(string? tag, RuleExecutionContext context)
+    {
+        if (string.IsNullOrWhiteSpace(tag) || context.DamageOrigin is null)
+        {
+            return false;
+        }
+
+        return context.DamageOrigin.HasSourceTag(tag.Trim());
+    }
+
+    private static bool ProposedStatIs(string? statId, RuleExecutionContext context)
+    {
+        return !string.IsNullOrWhiteSpace(statId) &&
+               context.ProposedStatId is not null &&
+               string.Equals(context.ProposedStatId, statId.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool EventTokenIs(string? tokenId, RuleExecutionContext context)
+    {
+        return !string.IsNullOrWhiteSpace(tokenId) &&
+               context.EventTokenId is not null &&
+               string.Equals(context.EventTokenId, tokenId.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool EventTokenHasTag(string? tag, RuleExecutionContext context)
+    {
+        if (string.IsNullOrWhiteSpace(tag) || context.EventTokenDefinition is null)
+        {
+            return false;
+        }
+
+        return context.EventTokenDefinition.Tags.Contains(tag.Trim(), StringComparer.OrdinalIgnoreCase);
+    }
 }
 
 internal static class FormulaEvaluator
@@ -365,6 +403,8 @@ internal static class FormulaEvaluator
             FormulaKind.Ceiling => decimal.Ceiling(EvaluateOrZero(formula.Operand, context)),
             FormulaKind.DamageDealt => context.DamageDealt,
             FormulaKind.LastDamageReceived => EvaluateLastDamageReceived(formula, context),
+            FormulaKind.ProposedDamage => context.DamageValue,
+            FormulaKind.ProposedStatStageDelta => context.ProposedStatStageDelta,
             FormulaKind.WeightedRandom => EvaluateWeightedRandom(formula, context),
             FormulaKind.Property => EvaluateProperty(formula, context),
             FormulaKind.TechniqueProperty => EvaluateTechniqueProperty(formula, context),

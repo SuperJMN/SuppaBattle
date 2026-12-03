@@ -319,6 +319,7 @@ public static class ContentPackComposer
             TickWhileBenched = patch.TickWhileBenched ?? current.TickWhileBenched,
             ClearOnSwitchOut = patch.ClearOnSwitchOut ?? current.ClearOnSwitchOut,
             MaxStacks = patch.MaxStacks.IsSet ? patch.MaxStacks.Value : current.MaxStacks,
+            ExclusiveTag = patch.ExclusiveTag.IsSet ? patch.ExclusiveTag.Value?.Trim() : current.ExclusiveTag,
         };
     }
 

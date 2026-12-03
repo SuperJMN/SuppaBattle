@@ -260,6 +260,8 @@ public sealed record TokenPatchDefinition(string Id)
 
     public OptionalPatch<int?> MaxStacks { get; init; }
 
+    public OptionalPatch<string?> ExclusiveTag { get; init; }
+
     public bool IsEmpty =>
         Scope is null &&
         Tags.IsEmpty &&
@@ -268,7 +270,8 @@ public sealed record TokenPatchDefinition(string Id)
         Properties.IsEmpty &&
         TickWhileBenched is null &&
         ClearOnSwitchOut is null &&
-        !MaxStacks.IsSet;
+        !MaxStacks.IsSet &&
+        !ExclusiveTag.IsSet;
 }
 
 public sealed record TraitPatchDefinition(string Id)

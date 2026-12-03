@@ -2,8 +2,11 @@ namespace SuppaBattle.Core;
 
 internal sealed class BattleOperations : IBattleOperations
 {
+    private const int MaxInterceptionDepth = 16;
+
     private readonly Action<EffectPhase, RuleExecutionContext, bool, CombatantEffectScope> applyPhaseEffects;
     private RuleExecutionContext? activeContext;
+    private int interceptionDepth;
 
     public BattleOperations(
         BattleRuntime runtime,
@@ -30,19 +33,41 @@ internal sealed class BattleOperations : IBattleOperations
         return new ContextScope(this, previous);
     }
 
-    public int DealDamage(string combatantId, int amount, string? sourceId = null, DamageOrigin? origin = null)
+    internal bool TryEnterInterceptionScope(out InterceptionScope scope)
     {
-        return DealDamageCore(combatantId, amount, sourceId, origin, accumulationGroup: null);
+        if (interceptionDepth >= MaxInterceptionDepth)
+        {
+            scope = default;
+            return false;
+        }
+
+        interceptionDepth++;
+        scope = new InterceptionScope(this);
+        return true;
     }
 
-    internal DamageSequence BeginDamageSequence() => new(this);
+    public int DealDamage(string combatantId, int amount, string? sourceId = null, DamageOrigin? origin = null)
+    {
+        return DealDamageCore(
+            combatantId,
+            amount,
+            sourceId,
+            origin,
+            accumulationGroup: null,
+            runDirectDamageInterception: true,
+            causeTechnique: activeContext?.SourceTechnique);
+    }
+
+    internal DamageSequence BeginDamageSequence(TechniqueDefinition? causeTechnique = null) => new(this, causeTechnique);
 
     private int DealDamageCore(
         string combatantId,
         int amount,
         string? sourceId,
         DamageOrigin? origin,
-        object? accumulationGroup)
+        object? accumulationGroup,
+        bool runDirectDamageInterception,
+        TechniqueDefinition? causeTechnique)
     {
         var target = Runtime.State.GetCombatant(RulesetDefinition.RequireId(combatantId, nameof(combatantId)));
         var effectiveOrigin = ResolveDamageOrigin(origin);
@@ -51,7 +76,21 @@ internal sealed class BattleOperations : IBattleOperations
             return 0;
         }
 
-        var applied = target.ApplyDamage(amount);
+        var effectiveAmount = amount;
+        if (runDirectDamageInterception && effectiveAmount > 0)
+        {
+            if (!TryInterceptDirectDamage(target, effectiveOrigin, causeTechnique, ref effectiveAmount))
+            {
+                return 0;
+            }
+
+            if (target.IsDefeated || effectiveAmount <= 0)
+            {
+                return 0;
+            }
+        }
+
+        var applied = target.ApplyDamage(effectiveAmount);
         if (applied > 0)
         {
             Runtime.RecordDamageReceived(target.Id, effectiveOrigin, applied, accumulationGroup);
@@ -61,6 +100,7 @@ internal sealed class BattleOperations : IBattleOperations
         if (target.IsDefeated)
         {
             EmitEvent(BattleEventKind.CombatantDefeated, target.Id, sourceId: sourceId);
+            FireOnFaint(target, effectiveOrigin, applied, causeTechnique);
         }
 
         return applied;
@@ -109,16 +149,24 @@ internal sealed class BattleOperations : IBattleOperations
             return false;
         }
 
+        var lethalDamage = Math.Max(0, target.CurrentHealth);
         target.Defeat();
         EmitEvent(BattleEventKind.CombatantDefeated, target.Id, sourceId: sourceId);
+        FireOnFaint(target, ResolveDefeatOrigin(target), lethalDamage, activeContext?.SourceTechnique);
         return true;
     }
 
     internal void DefeatUnconditionally(string combatantId, string? sourceId = null)
     {
         var target = Runtime.State.GetCombatant(RulesetDefinition.RequireId(combatantId, nameof(combatantId)));
+        var wasDefeated = target.IsDefeated;
+        var lethalDamage = Math.Max(0, target.CurrentHealth);
         target.Defeat();
         EmitEvent(BattleEventKind.CombatantDefeated, target.Id, sourceId: sourceId);
+        if (!wasDefeated)
+        {
+            FireOnFaint(target, ResolveDefeatOrigin(target), lethalDamage, activeContext?.SourceTechnique);
+        }
     }
 
     public bool ApplyToken(
@@ -151,7 +199,10 @@ internal sealed class BattleOperations : IBattleOperations
         {
             case BattleTargetScope.Combatant:
                 var combatant = Runtime.State.GetCombatant(target.TargetId!);
-                if (IsTokenApplicationBlocked(normalizedTokenId, TokenApplicationTarget.Combatant(combatant), normalizedSourceOwnerId, sourceId))
+                var combatantTarget = TokenApplicationTarget.Combatant(combatant);
+                if (IsBlockedByExclusiveTag(combatant.Tokens, definition, combatantTarget, normalizedTokenId, sourceId) ||
+                    IsTokenApplicationBlocked(normalizedTokenId, definition, combatantTarget, normalizedSourceOwnerId, sourceId) ||
+                    IsBlockedByExclusiveTag(combatant.Tokens, definition, combatantTarget, normalizedTokenId, sourceId))
                 {
                     return false;
                 }
@@ -163,7 +214,10 @@ internal sealed class BattleOperations : IBattleOperations
 
             case BattleTargetScope.Side:
                 var side = Runtime.State.GetSide(target.TargetId!);
-                if (IsTokenApplicationBlocked(normalizedTokenId, TokenApplicationTarget.Side(side), normalizedSourceOwnerId, sourceId))
+                var sideTarget = TokenApplicationTarget.Side(side);
+                if (IsBlockedByExclusiveTag(side.Tokens, definition, sideTarget, normalizedTokenId, sourceId) ||
+                    IsTokenApplicationBlocked(normalizedTokenId, definition, sideTarget, normalizedSourceOwnerId, sourceId) ||
+                    IsBlockedByExclusiveTag(side.Tokens, definition, sideTarget, normalizedTokenId, sourceId))
                 {
                     return false;
                 }
@@ -174,7 +228,10 @@ internal sealed class BattleOperations : IBattleOperations
 
             case BattleTargetScope.Field:
                 var fieldSubjectId = activeContext?.User.Id ?? normalizedSourceOwnerId;
-                if (IsTokenApplicationBlocked(normalizedTokenId, TokenApplicationTarget.Field(fieldSubjectId), normalizedSourceOwnerId, sourceId))
+                var fieldTarget = TokenApplicationTarget.Field(fieldSubjectId);
+                if (IsBlockedByExclusiveTag(Runtime.State.FieldTokens, definition, fieldTarget, normalizedTokenId, sourceId) ||
+                    IsTokenApplicationBlocked(normalizedTokenId, definition, fieldTarget, normalizedSourceOwnerId, sourceId) ||
+                    IsBlockedByExclusiveTag(Runtime.State.FieldTokens, definition, fieldTarget, normalizedTokenId, sourceId))
                 {
                     return false;
                 }
@@ -246,21 +303,41 @@ internal sealed class BattleOperations : IBattleOperations
             .Where(t => Runtime.Ruleset.FindToken(t.Id)?.Tags.Contains(normalizedTag, StringComparer.OrdinalIgnoreCase) == true)
             .ToArray();
 
+        var transferred = 0;
+        var destinationTarget = TokenApplicationTarget.Combatant(destination);
         foreach (var token in transferable)
         {
-            StateToken.AddOrStack(destination.Tokens, token.Clone(), Runtime.Ruleset.FindToken(token.Id)?.MaxStacks);
+            var definition = Runtime.Ruleset.FindToken(token.Id);
+            if (IsBlockedByExclusiveTag(destination.Tokens, definition, destinationTarget, token.Id, sourceId: "transfer"))
+            {
+                continue;
+            }
+
+            StateToken.AddOrStack(destination.Tokens, token.Clone(), definition?.MaxStacks);
             source.Tokens.Remove(token);
+            transferred++;
         }
 
-        return transferable.Length;
+        return transferred;
     }
 
     public int ModifyStatStage(string combatantId, string statId, int delta, string? sourceId = null)
     {
         var target = Runtime.State.GetCombatant(RulesetDefinition.RequireId(combatantId, nameof(combatantId)));
         var normalizedStatId = RulesetDefinition.RequireId(statId, nameof(statId));
+        if (delta == 0)
+        {
+            return 0;
+        }
+
+        var effectiveDelta = delta;
+        if (!TryInterceptStatStageChange(target, normalizedStatId, ref effectiveDelta) || effectiveDelta == 0)
+        {
+            return 0;
+        }
+
         var before = target.GetStatStage(normalizedStatId);
-        var after = target.ChangeStatStage(normalizedStatId, delta);
+        var after = target.ChangeStatStage(normalizedStatId, effectiveDelta);
         var actualDelta = after - before;
         if (actualDelta != 0)
         {
@@ -630,18 +707,265 @@ internal sealed class BattleOperations : IBattleOperations
         };
     }
 
-    private bool IsTokenApplicationBlocked(
-        string tokenId,
+    private bool TryInterceptDirectDamage(
+        CombatantState target,
+        DamageOrigin origin,
+        TechniqueDefinition? causeTechnique,
+        ref int amount)
+    {
+        if (!TryEnterInterceptionScope(out var scope))
+        {
+            return true;
+        }
+
+        using (scope)
+        {
+            var causer = (origin.AttackerId is not null ? ResolveOptionalCombatant(origin.AttackerId) : null)
+                         ?? ResolveMutationCauser(target);
+            var action = new PlannedAction(
+                new TurnChoice(TurnChoiceKind.UseTechnique, causer.Id, causeTechnique?.Id, target.Id),
+                causer.Id,
+                causeTechnique,
+                Sequence: 0,
+                Priority: 0,
+                ActionStat: 0,
+                IsContinuationRelease: false);
+
+            var proposalContext = new RuleExecutionContext(
+                this,
+                action,
+                causer,
+                Target: target,
+                Incoming: null,
+                SourceOwnerId: null,
+                SourceSideId: null,
+                SourceToken: null)
+            {
+                DamageValue = amount,
+                DamageOrigin = origin,
+                CurrentPhase = EffectPhase.BeforeDirectDamage,
+            };
+
+            applyPhaseEffects(EffectPhase.BeforeDirectDamage, proposalContext, false, CombatantEffectScope.EligibleWithOptIns);
+            if (proposalContext.ProposalCancelled)
+            {
+                return false;
+            }
+
+            amount = Math.Max(0, BattleEngine.FloorToInt32(proposalContext.DamageValue));
+            return amount > 0;
+        }
+    }
+
+    private bool TryInterceptStatStageChange(
+        CombatantState target,
+        string statId,
+        ref int delta)
+    {
+        if (!TryEnterInterceptionScope(out var scope))
+        {
+            return true;
+        }
+
+        using (scope)
+        {
+            var causer = ResolveMutationCauser(target);
+            var causeTechnique = activeContext?.SourceTechnique;
+            var action = new PlannedAction(
+                new TurnChoice(TurnChoiceKind.UseTechnique, causer.Id, causeTechnique?.Id, target.Id),
+                causer.Id,
+                causeTechnique,
+                Sequence: 0,
+                Priority: 0,
+                ActionStat: 0,
+                IsContinuationRelease: false);
+
+            var proposalContext = new RuleExecutionContext(
+                this,
+                action,
+                causer,
+                Target: target,
+                Incoming: null,
+                SourceOwnerId: null,
+                SourceSideId: null,
+                SourceToken: null)
+            {
+                ProposedStatId = statId,
+                ProposedStatStageDelta = delta,
+                CurrentPhase = EffectPhase.BeforeStatStageChange,
+            };
+
+            applyPhaseEffects(EffectPhase.BeforeStatStageChange, proposalContext, false, CombatantEffectScope.EligibleWithOptIns);
+            if (proposalContext.ProposalCancelled)
+            {
+                return false;
+            }
+
+            delta = proposalContext.ProposedStatStageDelta;
+            return delta != 0;
+        }
+    }
+
+    private void FireOnFaint(
+        CombatantState fainted,
+        DamageOrigin origin,
+        int lethalDamage,
+        TechniqueDefinition? causeTechnique)
+    {
+        if (!TryEnterInterceptionScope(out var scope))
+        {
+            return;
+        }
+
+        using (scope)
+        {
+            var attacker = origin.AttackerId is not null
+                ? ResolveOptionalCombatant(origin.AttackerId) ?? fainted
+                : fainted;
+
+            var action = new PlannedAction(
+                new TurnChoice(TurnChoiceKind.UseTechnique, attacker.Id, causeTechnique?.Id, fainted.Id),
+                attacker.Id,
+                causeTechnique,
+                Sequence: 0,
+                Priority: 0,
+                ActionStat: 0,
+                IsContinuationRelease: false);
+
+            var faintContext = new RuleExecutionContext(
+                this,
+                action,
+                attacker,
+                Target: fainted,
+                Incoming: null,
+                SourceOwnerId: null,
+                SourceSideId: null,
+                SourceToken: null)
+            {
+                DamageOrigin = origin,
+                DamageValue = lethalDamage,
+                DamageDealt = lethalDamage,
+                CurrentPhase = EffectPhase.OnFaint,
+            };
+
+            applyPhaseEffects(EffectPhase.OnFaint, faintContext, false, CombatantEffectScope.EligibleWithOptIns);
+        }
+    }
+
+    private DamageOrigin ResolveDefeatOrigin(CombatantState target)
+    {
+        if (activeContext is null)
+        {
+            return DamageOrigin.None;
+        }
+
+        if (activeContext.SourceTechnique is not null)
+        {
+            return new DamageOrigin(activeContext.User.Id);
+        }
+
+        var attackerId = activeContext.SourceToken is not null
+            ? ResolveOptionalCombatant(activeContext.SourceToken.SourceOwnerId)?.Id ??
+              ResolveOptionalCombatant(activeContext.SourceOwnerId)?.Id
+            : ResolveOptionalCombatant(activeContext.SourceOwnerId)?.Id;
+        return new DamageOrigin(attackerId ?? target.Id);
+    }
+
+    private CombatantState ResolveMutationCauser(CombatantState fallbackTarget)
+    {
+        if (activeContext is null)
+        {
+            return fallbackTarget;
+        }
+
+        if (activeContext.SourceTechnique is not null)
+        {
+            return activeContext.User;
+        }
+
+        if (activeContext.SourceToken?.SourceOwnerId is not null &&
+            ResolveOptionalCombatant(activeContext.SourceToken.SourceOwnerId) is { } tokenSource)
+        {
+            return tokenSource;
+        }
+
+        if (activeContext.SourceOwnerId is not null &&
+            ResolveOptionalCombatant(activeContext.SourceOwnerId) is { } sourceOwner)
+        {
+            return sourceOwner;
+        }
+
+        return activeContext.User;
+    }
+
+    private CombatantState? ResolveOptionalCombatant(string? combatantId)
+    {
+        if (string.IsNullOrWhiteSpace(combatantId))
+        {
+            return null;
+        }
+
+        var trimmed = combatantId.Trim();
+        return Runtime.State.Combatants.FirstOrDefault(c => string.Equals(c.Id, trimmed, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private bool IsBlockedByExclusiveTag(
+        IReadOnlyList<StateToken> existingTokens,
+        TokenDefinition? incomingDefinition,
         TokenApplicationTarget target,
-        string? sourceOwnerId,
+        string normalizedTokenId,
         string? sourceId)
     {
-        var token = Runtime.Ruleset.FindToken(tokenId);
-        if (token is null || token.Tags.Count == 0)
+        if (incomingDefinition is null)
         {
             return false;
         }
 
+        var incomingExclusiveTag = string.IsNullOrWhiteSpace(incomingDefinition.ExclusiveTag)
+            ? null
+            : incomingDefinition.ExclusiveTag.Trim();
+
+        foreach (var existing in existingTokens)
+        {
+            var existingDef = Runtime.Ruleset.FindToken(existing.Id);
+            if (existingDef is null)
+            {
+                continue;
+            }
+
+            var existingExclusiveTag = string.IsNullOrWhiteSpace(existingDef.ExclusiveTag)
+                ? null
+                : existingDef.ExclusiveTag.Trim();
+
+            var incomingConflictsWithExisting = incomingExclusiveTag is not null &&
+                (existingDef.Tags.Contains(incomingExclusiveTag, StringComparer.OrdinalIgnoreCase) ||
+                 (existingExclusiveTag is not null &&
+                  string.Equals(existingExclusiveTag, incomingExclusiveTag, StringComparison.OrdinalIgnoreCase)));
+
+            var existingConflictsWithIncoming = existingExclusiveTag is not null &&
+                incomingDefinition.Tags.Contains(existingExclusiveTag, StringComparer.OrdinalIgnoreCase);
+
+            if (incomingConflictsWithExisting || existingConflictsWithIncoming)
+            {
+                EmitEvent(
+                    BattleEventKind.TokenApplicationBlocked,
+                    target.SubjectId,
+                    sourceId: sourceId,
+                    detailId: normalizedTokenId);
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool IsTokenApplicationBlocked(
+        string tokenId,
+        TokenDefinition? token,
+        TokenApplicationTarget target,
+        string? sourceOwnerId,
+        string? sourceId)
+    {
         var blockerContext = ResolveBlockerContext(target, sourceOwnerId);
         if (blockerContext is null)
         {
@@ -650,42 +974,95 @@ internal sealed class BattleOperations : IBattleOperations
 
         var recipient = ResolveTokenApplicationRecipient(blockerContext, target);
 
-        foreach (var (blocker, blockerOwnerId, blockerSideId, blockerToken, blockerTraitId, blockerSlotId, _) in
-                 CollectTokenApplicationBlockers(target))
+        // Evaluate pure, deterministic legacy BlockTokenApplication blockers first so
+        // stateful BeforeTokenApply interceptors (e.g. consumable wards) are not wasted
+        // when a legacy blocker already rejects the token.
+        if (token is not null && token.Tags.Count > 0)
         {
-            if (string.IsNullOrWhiteSpace(blocker.TokenTag) ||
-                token.Tags.Contains(blocker.TokenTag, StringComparer.OrdinalIgnoreCase) != true)
+            foreach (var (blocker, blockerOwnerId, blockerSideId, blockerToken, blockerTraitId, blockerSlotId, _) in
+                     CollectLegacyTokenApplicationBlockers(target))
             {
-                continue;
+                if (string.IsNullOrWhiteSpace(blocker.TokenTag) ||
+                    token.Tags.Contains(blocker.TokenTag, StringComparer.OrdinalIgnoreCase) != true)
+                {
+                    continue;
+                }
+
+                var enriched = blockerContext with
+                {
+                    Target = recipient,
+                    SourceOwnerId = blockerOwnerId,
+                    SourceSideId = blockerSideId,
+                    SourceToken = blockerToken,
+                    SourceTraitId = blockerTraitId,
+                    SourceSlotId = blockerSlotId,
+                    SourceTechnique = null,
+                };
+
+                if (blocker.Guard is not null && !GuardEvaluator.Evaluate(blocker.Guard, enriched))
+                {
+                    continue;
+                }
+
+                if (!BlockTargetMatches(blocker.Target, enriched, target))
+                {
+                    continue;
+                }
+
+                EmitEvent(
+                    BattleEventKind.TokenApplicationBlocked,
+                    target.SubjectId,
+                    sourceId: sourceId,
+                    detailId: tokenId);
+                return true;
             }
+        }
 
-            var enriched = blockerContext with
+        if (TryEnterInterceptionScope(out var scope))
+        {
+            using (scope)
             {
-                Target = recipient,
-                SourceOwnerId = blockerOwnerId,
-                SourceSideId = blockerSideId,
-                SourceToken = blockerToken,
-                SourceTraitId = blockerTraitId,
-                SourceSlotId = blockerSlotId,
-                SourceTechnique = null,
-            };
+                var proposalTarget = target.IsField ? null : recipient;
+                var causer = activeContext is not null
+                    ? ResolveMutationCauser(proposalTarget ?? blockerContext.User)
+                    : (sourceOwnerId is not null ? ResolveOptionalCombatant(sourceOwnerId) : null) ?? blockerContext.User;
+                var causeTechnique = activeContext?.SourceTechnique;
+                var proposalAction = new PlannedAction(
+                    new TurnChoice(TurnChoiceKind.UseTechnique, causer.Id, causeTechnique?.Id, proposalTarget?.Id),
+                    causer.Id,
+                    causeTechnique,
+                    Sequence: 0,
+                    Priority: 0,
+                    ActionStat: 0,
+                    IsContinuationRelease: false);
 
-            if (blocker.Guard is not null && !GuardEvaluator.Evaluate(blocker.Guard, enriched))
-            {
-                continue;
+                var proposalContext = new RuleExecutionContext(
+                    this,
+                    proposalAction,
+                    causer,
+                    Target: proposalTarget,
+                    Incoming: null,
+                    SourceOwnerId: null,
+                    SourceSideId: null,
+                    SourceToken: null)
+                {
+                    EventTokenId = tokenId,
+                    EventTokenDefinition = token,
+                    ProposedTokenTarget = target,
+                    CurrentPhase = EffectPhase.BeforeTokenApply,
+                };
+
+                applyPhaseEffects(EffectPhase.BeforeTokenApply, proposalContext, false, CombatantEffectScope.EligibleWithOptIns);
+                if (proposalContext.ProposalCancelled)
+                {
+                    EmitEvent(
+                        BattleEventKind.TokenApplicationBlocked,
+                        target.SubjectId,
+                        sourceId: sourceId,
+                        detailId: tokenId);
+                    return true;
+                }
             }
-
-            if (!BlockTargetMatches(blocker.Target, enriched, target))
-            {
-                continue;
-            }
-
-            EmitEvent(
-                BattleEventKind.TokenApplicationBlocked,
-                target.SubjectId,
-                sourceId: sourceId,
-                detailId: tokenId);
-            return true;
         }
 
         return false;
@@ -750,7 +1127,7 @@ internal sealed class BattleOperations : IBattleOperations
         return context.Target;
     }
 
-    private IReadOnlyList<ResolvedEffectAtom> CollectTokenApplicationBlockers(TokenApplicationTarget target)
+    private IReadOnlyList<ResolvedEffectAtom> CollectLegacyTokenApplicationBlockers(TokenApplicationTarget target)
     {
         var blockers = new List<ResolvedEffectAtom>();
 
@@ -783,6 +1160,7 @@ internal sealed class BattleOperations : IBattleOperations
             blockers.AddRange(trait.Effects
                 .Where(effect =>
                     effect.Kind == AtomKind.BlockTokenApplication &&
+                    effect.Phase != EffectPhase.BeforeTokenApply &&
                     CombatantEligibility.CanTriggerRecipientInterception(combatant, effect))
                 .Select(effect => new ResolvedEffectAtom(effect, combatant.Id, combatant.SideId, null, trait.Id, trait.SlotId)));
         }
@@ -798,6 +1176,7 @@ internal sealed class BattleOperations : IBattleOperations
             blockers.AddRange(definition.Effects
                 .Where(effect =>
                     effect.Kind == AtomKind.BlockTokenApplication &&
+                    effect.Phase != EffectPhase.BeforeTokenApply &&
                     CombatantEligibility.CanTriggerRecipientInterception(combatant, effect))
                 .Select(effect => new ResolvedEffectAtom(effect, combatant.Id, combatant.SideId, token, null, null)));
         }
@@ -814,7 +1193,9 @@ internal sealed class BattleOperations : IBattleOperations
             }
 
             blockers.AddRange(definition.Effects
-                .Where(effect => effect.Kind == AtomKind.BlockTokenApplication)
+                .Where(effect =>
+                    effect.Kind == AtomKind.BlockTokenApplication &&
+                    effect.Phase != EffectPhase.BeforeTokenApply)
                 .Select(effect => new ResolvedEffectAtom(effect, null, side.Id, token, null, null)));
         }
     }
@@ -830,12 +1211,14 @@ internal sealed class BattleOperations : IBattleOperations
             }
 
             blockers.AddRange(definition.Effects
-                .Where(effect => effect.Kind == AtomKind.BlockTokenApplication)
+                .Where(effect =>
+                    effect.Kind == AtomKind.BlockTokenApplication &&
+                    effect.Phase != EffectPhase.BeforeTokenApply)
                 .Select(effect => new ResolvedEffectAtom(effect, null, null, token, null, null)));
         }
     }
 
-    private static bool BlockTargetMatches(
+    internal static bool BlockTargetMatches(
         ActorSelector selector,
         RuleExecutionContext context,
         TokenApplicationTarget target)
@@ -867,15 +1250,42 @@ internal sealed class BattleOperations : IBattleOperations
     internal sealed class DamageSequence
     {
         private readonly BattleOperations operations;
+        private readonly TechniqueDefinition? causeTechnique;
 
-        public DamageSequence(BattleOperations operations)
+        public DamageSequence(BattleOperations operations, TechniqueDefinition? causeTechnique)
         {
             this.operations = operations;
+            this.causeTechnique = causeTechnique;
         }
 
         public int DealDamage(string combatantId, int amount, string? sourceId = null, DamageOrigin? origin = null)
         {
-            return operations.DealDamageCore(combatantId, amount, sourceId, origin, accumulationGroup: this);
+            return operations.DealDamageCore(
+                combatantId,
+                amount,
+                sourceId,
+                origin,
+                accumulationGroup: this,
+                runDirectDamageInterception: false,
+                causeTechnique: causeTechnique);
+        }
+    }
+
+    internal readonly struct InterceptionScope : IDisposable
+    {
+        private readonly BattleOperations? operations;
+
+        public InterceptionScope(BattleOperations operations)
+        {
+            this.operations = operations;
+        }
+
+        public void Dispose()
+        {
+            if (operations is not null)
+            {
+                operations.interceptionDepth--;
+            }
         }
     }
 

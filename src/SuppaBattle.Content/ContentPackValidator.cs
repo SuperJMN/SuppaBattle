@@ -56,6 +56,7 @@ public static class ContentPackValidator
 
         ValidateAiHints(pack.Ruleset, issues);
         ValidatePatchAiHints(pack.Patches, issues);
+        ValidateInterceptionAuthoringGuidance(pack.Ruleset, issues);
         return new ContentPackValidationResult(issues);
     }
 
@@ -383,6 +384,15 @@ public static class ContentPackValidator
                     "invalid-token-max-stacks",
                     $"{path}.maxStacks",
                     $"Token patch '{patch.Id}' sets 'maxStacks' to {patch.MaxStacks.Value}; maxStacks must be at least 1 when specified.",
+                    issues);
+            }
+
+            if (patch.ExclusiveTag.IsSet && patch.ExclusiveTag.Value is not null && string.IsNullOrWhiteSpace(patch.ExclusiveTag.Value))
+            {
+                AddError(
+                    "malformed-patch",
+                    $"{path}.exclusiveTag",
+                    $"Token patch '{patch.Id}' cannot set a blank 'exclusiveTag' (use null to clear).",
                     issues);
             }
 
@@ -864,6 +874,7 @@ public static class ContentPackValidator
             }
 
             ValidatePropertyAtom(effect, effectPath, issues);
+            ValidateInterceptionAndSourceTagAtom(effect, effectPath, issues);
             ValidateFormulaStructure(effect.Amount, $"{effectPath}.amount", issues);
             ValidateFormulaStructure(effect.ChancePercent, $"{effectPath}.chancePercent", issues);
             ValidateGuardStructure(effect.Guard, $"{effectPath}.guard", issues);
@@ -1521,6 +1532,15 @@ public static class ContentPackValidator
                     issues);
             }
 
+            if (token.ExclusiveTag is not null && string.IsNullOrWhiteSpace(token.ExclusiveTag))
+            {
+                AddError(
+                    "invalid-token-exclusive-tag",
+                    $"ruleset.tokens.{token.Id}.exclusiveTag",
+                    $"Token '{token.Id}' cannot specify a blank 'exclusiveTag'.",
+                    issues);
+            }
+
             ValidatePropertyBag(token.Properties, $"ruleset.tokens.{token.Id}.properties", $"Token '{token.Id}'", issues);
 
             ValidateEffects(
@@ -1590,6 +1610,43 @@ public static class ContentPackValidator
                 $"ruleset.techniques.{technique.Id}.effects",
                 effectContext,
                 issues);
+        }
+    }
+
+    private static void ValidateInterceptionAuthoringGuidance(
+        RulesetDefinition ruleset,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        foreach (var token in ruleset.Tokens)
+        {
+            if (!string.IsNullOrWhiteSpace(token.ExclusiveTag) && token.MaxStacks is > 1)
+            {
+                AddWarning(
+                    "exclusive-token-max-stacks",
+                    $"ruleset.tokens.{token.Id}.maxStacks",
+                    $"Token '{token.Id}' declares both 'exclusiveTag' and 'maxStacks' > 1; same-id re-application is blocked by 'exclusiveTag'.",
+                    issues);
+            }
+        }
+
+        foreach (var technique in ruleset.Techniques)
+        {
+            for (var index = 0; index < technique.Effects.Count; index++)
+            {
+                var phase = technique.Effects[index].Phase;
+                if (phase is EffectPhase.BeforeDirectDamage or
+                    EffectPhase.BeforeStatStageChange or
+                    EffectPhase.BeforeTokenApply or
+                    EffectPhase.OnFaint or
+                    EffectPhase.OnTokenExpired)
+                {
+                    AddWarning(
+                        "unused-technique-effect-phase",
+                        $"ruleset.techniques.{technique.Id}.effects[{index}].phase",
+                        $"Technique '{technique.Id}' declares an effect on phase '{phase}', which is evaluated only on traits and tokens.",
+                        issues);
+                }
+            }
         }
     }
 
@@ -2309,6 +2366,7 @@ public static class ContentPackValidator
         }
 
         ValidatePropertyAtom(effect, path, issues);
+        ValidateInterceptionAndSourceTagAtom(effect, path, issues);
         ValidateFormula(effect.Amount, $"{path}.amount", effectContext.FormulaContext, issues);
         ValidateFormula(effect.ChancePercent, $"{path}.chancePercent", effectContext.FormulaContext, issues);
         ValidateGuard(effect.Guard, $"{path}.guard", effectContext, issues);
@@ -2399,6 +2457,97 @@ public static class ContentPackValidator
                 $"{path}.key",
                 $"Effect kind '{effect.Kind}' does not support property fields.",
                 issues);
+        }
+    }
+
+    private static void ValidateInterceptionAndSourceTagAtom(
+        EffectAtom effect,
+        string path,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        if (effect.Kind == AtomKind.CancelProposal)
+        {
+            if (effect.Phase is not (EffectPhase.BeforeDirectDamage or EffectPhase.BeforeStatStageChange or EffectPhase.BeforeTokenApply))
+            {
+                AddError(
+                    "invalid-proposal-atom-phase",
+                    $"{path}.phase",
+                    $"CancelProposal effect requires a Before* interception phase, not '{effect.Phase}'.",
+                    issues);
+            }
+
+            if (effect.Amount is not null)
+            {
+                AddError(
+                    "invalid-proposal-atom",
+                    $"{path}.amount",
+                    "CancelProposal effect does not support 'amount'.",
+                    issues);
+            }
+
+            if (effect.TokenId is not null)
+            {
+                AddError(
+                    "invalid-proposal-atom",
+                    $"{path}.tokenId",
+                    "CancelProposal effect does not support 'tokenId'.",
+                    issues);
+            }
+        }
+        else if (effect.Kind == AtomKind.ModifyStatStageDelta)
+        {
+            if (effect.Phase != EffectPhase.BeforeStatStageChange)
+            {
+                AddError(
+                    "invalid-proposal-atom-phase",
+                    $"{path}.phase",
+                    $"ModifyStatStageDelta effect requires phase 'BeforeStatStageChange', not '{effect.Phase}'.",
+                    issues);
+            }
+
+            if (effect.Amount is null)
+            {
+                AddError(
+                    "invalid-proposal-atom",
+                    $"{path}.amount",
+                    "ModifyStatStageDelta effect requires an 'amount' formula.",
+                    issues);
+            }
+
+            if (effect.TokenId is not null)
+            {
+                AddError(
+                    "invalid-proposal-atom",
+                    $"{path}.tokenId",
+                    "ModifyStatStageDelta effect does not support 'tokenId'.",
+                    issues);
+            }
+        }
+
+        if (effect.SourceTags.Count > 0)
+        {
+            if (effect.Kind is not (AtomKind.DealDamage or AtomKind.DamageAndFailAction))
+            {
+                AddError(
+                    "invalid-source-tags",
+                    $"{path}.sourceTags",
+                    $"Effect kind '{effect.Kind}' does not support 'sourceTags'.",
+                    issues);
+            }
+            else
+            {
+                for (var index = 0; index < effect.SourceTags.Count; index++)
+                {
+                    if (string.IsNullOrWhiteSpace(effect.SourceTags[index]))
+                    {
+                        AddError(
+                            "invalid-source-tag",
+                            $"{path}.sourceTags[{index}]",
+                            "Damage 'sourceTags' cannot contain a blank tag.",
+                            issues);
+                    }
+                }
+            }
         }
     }
 
@@ -2795,6 +2944,54 @@ public static class ContentPackValidator
                 }
 
                 break;
+
+            case GuardKind.DamageHasSourceTag:
+                if (string.IsNullOrWhiteSpace(guard.Tag))
+                {
+                    AddError(
+                        "invalid-source-tag",
+                        $"{path}.tag",
+                        "Guard kind 'DamageHasSourceTag' requires a non-empty 'tag'.",
+                        issues);
+                }
+
+                break;
+
+            case GuardKind.ProposedStatIs:
+                if (string.IsNullOrWhiteSpace(guard.StatId))
+                {
+                    AddError(
+                        "invalid-stat-id",
+                        $"{path}.statId",
+                        "Guard kind 'ProposedStatIs' requires a non-empty 'statId'.",
+                        issues);
+                }
+
+                break;
+
+            case GuardKind.EventTokenIs:
+                if (string.IsNullOrWhiteSpace(guard.TokenId))
+                {
+                    AddError(
+                        "invalid-token-id",
+                        $"{path}.tokenId",
+                        "Guard kind 'EventTokenIs' requires a non-empty 'tokenId'.",
+                        issues);
+                }
+
+                break;
+
+            case GuardKind.EventTokenHasTag:
+                if (string.IsNullOrWhiteSpace(guard.Tag))
+                {
+                    AddError(
+                        "invalid-token-tag",
+                        $"{path}.tag",
+                        "Guard kind 'EventTokenHasTag' requires a non-empty 'tag'.",
+                        issues);
+                }
+
+                break;
         }
     }
 
@@ -2893,15 +3090,26 @@ public static class ContentPackValidator
 
         ValidateGuardNodeStructure(guard, path, issues);
 
-        if ((guard.Kind is GuardKind.ActorHasToken or GuardKind.ActorReceivedTokenThisAction or GuardKind.PropertyEquals) &&
+        if ((guard.Kind is GuardKind.ActorHasToken or GuardKind.ActorReceivedTokenThisAction or GuardKind.PropertyEquals or GuardKind.EventTokenIs) &&
             !string.IsNullOrWhiteSpace(guard.TokenId))
         {
             RequireKnown(
                 context.FormulaContext.TokenIds,
-                guard.TokenId,
+                guard.TokenId.Trim(),
                 "missing-token",
                 $"{path}.tokenId",
                 $"Guard references missing token '{guard.TokenId}'.",
+                issues);
+        }
+
+        if (guard.Kind == GuardKind.ProposedStatIs && !string.IsNullOrWhiteSpace(guard.StatId))
+        {
+            RequireKnown(
+                context.FormulaContext.StageStatIds,
+                guard.StatId.Trim(),
+                "missing-stat",
+                $"{path}.statId",
+                $"Guard references unknown stat '{guard.StatId}'.",
                 issues);
         }
 

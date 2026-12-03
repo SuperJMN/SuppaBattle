@@ -207,6 +207,34 @@ public sealed class GuardExpression
             Actor = FormulaExpression.RequireCombatantSelector(actor, nameof(actor)),
             TechniqueId = RulesetDefinition.RequireId(techniqueId, nameof(techniqueId)),
         };
+
+    public static GuardExpression DamageHasSourceTag(string tag) =>
+        new()
+        {
+            Kind = GuardKind.DamageHasSourceTag,
+            Tag = RulesetDefinition.RequireId(tag, nameof(tag)),
+        };
+
+    public static GuardExpression ProposedStatIs(string statId) =>
+        new()
+        {
+            Kind = GuardKind.ProposedStatIs,
+            StatId = RulesetDefinition.RequireId(statId, nameof(statId)),
+        };
+
+    public static GuardExpression EventTokenIs(string tokenId) =>
+        new()
+        {
+            Kind = GuardKind.EventTokenIs,
+            TokenId = RulesetDefinition.RequireId(tokenId, nameof(tokenId)),
+        };
+
+    public static GuardExpression EventTokenHasTag(string tag) =>
+        new()
+        {
+            Kind = GuardKind.EventTokenHasTag,
+            Tag = RulesetDefinition.RequireId(tag, nameof(tag)),
+        };
 }
 
 public enum FormulaComparisonOperator
@@ -256,6 +284,10 @@ public enum GuardKind
     UserSharesTechniqueAffinity,
     ActorTookDamageThisTurn,
     LastTechniqueIs,
+    DamageHasSourceTag,
+    ProposedStatIs,
+    EventTokenIs,
+    EventTokenHasTag,
 }
 
 public sealed class FormulaExpression
@@ -448,6 +480,10 @@ public sealed class FormulaExpression
             CategoryId = categoryId is null ? null : RulesetDefinition.RequireId(categoryId, nameof(categoryId)),
         };
 
+    public static FormulaExpression ProposedDamage() => new() { Kind = FormulaKind.ProposedDamage };
+
+    public static FormulaExpression ProposedStatStageDelta() => new() { Kind = FormulaKind.ProposedStatStageDelta };
+
     public static bool IsCombatantSelector(ActorSelector selector) => selector is
         ActorSelector.User or
         ActorSelector.Target or
@@ -584,4 +620,6 @@ public enum FormulaKind
     TokenRoundsActive,
     BasePower,
     LastDamageReceived,
+    ProposedDamage,
+    ProposedStatStageDelta,
 }

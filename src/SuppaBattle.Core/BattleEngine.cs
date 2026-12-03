@@ -58,7 +58,9 @@ public sealed class BattleEngine
             AtomKind.SetTechniqueLock or
             AtomKind.ClearTechniqueLock or
             AtomKind.SetProperty or
-            AtomKind.ClearProperty => true,
+            AtomKind.ClearProperty or
+            AtomKind.CancelProposal or
+            AtomKind.ModifyStatStageDelta => true,
             _ => false,
         };
     }
@@ -85,7 +87,7 @@ public sealed class BattleEngine
         }
 
         ApplyEndRoundEffects(operations);
-        TickTokens(working);
+        TickTokens(operations);
         working.AdvanceRound();
         return new TurnResult(working, operations.Events, operations.Calculations);
     }
@@ -360,7 +362,7 @@ public sealed class BattleEngine
         ApplyEffects(EffectPhase.DetermineHitCount, context, includeTechnique: true);
 
         var damageOrigin = new DamageOrigin(user.Id, NormalizeOptionalOriginId(technique.CategoryId));
-        var damageSequence = operations.BeginDamageSequence();
+        var damageSequence = operations.BeginDamageSequence(technique);
         for (var hit = 1; hit <= Math.Clamp(context.HitCount, 1, MaximumHitCount); hit++)
         {
             if (target.IsDefeated)
@@ -670,8 +672,17 @@ public sealed class BattleEngine
         bool includeTechnique,
         CombatantEffectScope combatantScope = CombatantEffectScope.EligibleWithOptIns)
     {
-        var effects = CollectEffects(phase, context, includeTechnique, combatantScope);
-        ApplyResolvedEffects(effects, context);
+        var previousPhase = context.CurrentPhase;
+        context.CurrentPhase = phase;
+        try
+        {
+            var effects = CollectEffects(phase, context, includeTechnique, combatantScope);
+            ApplyResolvedEffects(effects, context);
+        }
+        finally
+        {
+            context.CurrentPhase = previousPhase;
+        }
     }
 
     private void ApplyResolvedEffects(IReadOnlyList<ResolvedEffectAtom> effects, RuleExecutionContext context)
@@ -681,7 +692,7 @@ public sealed class BattleEngine
         {
             foreach (var (atom, sourceOwnerId, sourceSideId, sourceToken, sourceTraitId, sourceSlotId, sourceTechnique) in effects)
             {
-                if (atom.Kind == AtomKind.BlockTokenApplication)
+                if (atom.Kind == AtomKind.BlockTokenApplication && context.CurrentPhase != EffectPhase.BeforeTokenApply)
                 {
                     continue;
                 }
@@ -723,6 +734,14 @@ public sealed class BattleEngine
                 context.CriticalStage = enriched.CriticalStage;
                 context.AccuracyMultiplier = enriched.AccuracyMultiplier;
                 context.StatStageChanges = enriched.StatStageChanges;
+                context.ProposedStatStageDelta = enriched.ProposedStatStageDelta;
+                if (enriched.ProposalCancelled)
+                {
+                    context.ProposalCancelled = true;
+                    context.ProposalCancelDetailId = enriched.ProposalCancelDetailId;
+                    return;
+                }
+
                 if (enriched.ActionBlocked)
                 {
                     context.ActionBlocked = true;
@@ -931,7 +950,8 @@ public sealed class BattleEngine
                 ClearTokensByTag(atom, context);
                 break;
             case AtomKind.BlockTokenApplication:
-                throw new UnreachableException("Passive BlockTokenApplication atoms are skipped before ApplyAtom and evaluated during token application.");
+                ApplyBlockTokenApplication(atom, context);
+                break;
             case AtomKind.SetTechniqueLock:
                 SetTechniqueLock(atom, context);
                 break;
@@ -943,6 +963,12 @@ public sealed class BattleEngine
                 break;
             case AtomKind.ClearProperty:
                 ApplyClearProperty(atom, context);
+                break;
+            case AtomKind.CancelProposal:
+                ApplyCancelProposal(atom, context);
+                break;
+            case AtomKind.ModifyStatStageDelta:
+                ApplyStatStageDeltaModifier(atom, context);
                 break;
             default:
                 throw new NotSupportedException($"Atom kind '{atom.Kind}' is not supported by {nameof(BattleEngine)}.");
@@ -1085,25 +1111,108 @@ public sealed class BattleEngine
         }
 
         var damage = FloorToInt32(FormulaEvaluator.Evaluate(atom.Amount, context));
-        var origin = CreateDirectDamageOrigin(context, target);
+        var origin = CreateDirectDamageOrigin(atom, context, target);
         context.Operations.DealDamage(target.Id, damage, atom.TokenId ?? SourceId(context), origin);
     }
 
-    private static DamageOrigin CreateDirectDamageOrigin(RuleExecutionContext context, CombatantState target)
+    private static DamageOrigin CreateDirectDamageOrigin(EffectAtom atom, RuleExecutionContext context, CombatantState target)
     {
+        var sourceTags = NormalizeRuntimeSourceTags(atom.SourceTags);
         if (context.SourceTechnique is { } technique)
         {
             var categoryId = string.Equals(target.Id, context.User.Id, StringComparison.OrdinalIgnoreCase)
                 ? null
                 : NormalizeOptionalOriginId(technique.CategoryId);
-            return new DamageOrigin(context.User.Id, categoryId);
+            return new DamageOrigin(context.User.Id, categoryId, sourceTags);
         }
 
         var attackerId = context.SourceToken is not null
             ? ResolveOptionalCombatantId(context.Runtime.State, context.SourceToken.SourceOwnerId) ??
               ResolveOptionalCombatantId(context.Runtime.State, context.SourceOwnerId)
             : ResolveOptionalCombatantId(context.Runtime.State, context.SourceOwnerId);
-        return new DamageOrigin(attackerId);
+        return new DamageOrigin(attackerId, categoryId: null, sourceTags);
+    }
+
+    private static IReadOnlyList<string>? NormalizeRuntimeSourceTags(IReadOnlyList<string> sourceTags)
+    {
+        if (sourceTags.Count == 0)
+        {
+            return null;
+        }
+
+        List<string>? normalized = null;
+        for (var index = 0; index < sourceTags.Count; index++)
+        {
+            var tag = sourceTags[index];
+            if (string.IsNullOrWhiteSpace(tag))
+            {
+                continue;
+            }
+
+            normalized ??= new List<string>(sourceTags.Count);
+            normalized.Add(tag.Trim());
+        }
+
+        return normalized;
+    }
+
+    private static void ApplyCancelProposal(EffectAtom atom, RuleExecutionContext context)
+    {
+        if (context.CurrentPhase is not (EffectPhase.BeforeDirectDamage or EffectPhase.BeforeStatStageChange or EffectPhase.BeforeTokenApply))
+        {
+            return;
+        }
+
+        context.ProposalCancelled = true;
+        context.ProposalCancelDetailId = atom.DetailId;
+        if (context.CurrentPhase == EffectPhase.BeforeDirectDamage)
+        {
+            context.DamageValue = 0m;
+        }
+        else if (context.CurrentPhase == EffectPhase.BeforeStatStageChange)
+        {
+            context.ProposedStatStageDelta = 0;
+        }
+    }
+
+    private static void ApplyStatStageDeltaModifier(EffectAtom atom, RuleExecutionContext context)
+    {
+        if (context.CurrentPhase != EffectPhase.BeforeStatStageChange || atom.Amount is null || context.ProposedStatStageDelta == 0)
+        {
+            return;
+        }
+
+        var factor = FormulaEvaluator.Evaluate(atom.Amount, context);
+        var scaled = decimal.Truncate(FormulaEvaluator.SafeMultiply(context.ProposedStatStageDelta, factor));
+        context.ProposedStatStageDelta = scaled >= int.MaxValue
+            ? int.MaxValue
+            : scaled <= int.MinValue
+                ? int.MinValue
+                : (int)scaled;
+    }
+
+    private static void ApplyBlockTokenApplication(EffectAtom atom, RuleExecutionContext context)
+    {
+        if (context.CurrentPhase != EffectPhase.BeforeTokenApply ||
+            context.ProposedTokenTarget is null ||
+            context.EventTokenDefinition is null ||
+            string.IsNullOrWhiteSpace(atom.TokenTag))
+        {
+            return;
+        }
+
+        if (!context.EventTokenDefinition.Tags.Contains(atom.TokenTag.Trim(), StringComparer.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        if (!BattleOperations.BlockTargetMatches(atom.Target, context, context.ProposedTokenTarget))
+        {
+            return;
+        }
+
+        context.ProposalCancelled = true;
+        context.ProposalCancelDetailId = atom.DetailId ?? atom.TokenTag.Trim();
     }
 
     private static string? NormalizeOptionalOriginId(string? value)
@@ -1134,7 +1243,7 @@ public sealed class BattleEngine
         context.Operations.Heal(target.Id, amount, atom.TokenId ?? SourceId(context));
     }
 
-    private static int FloorToInt32(decimal value)
+    internal static int FloorToInt32(decimal value)
     {
         var floored = decimal.Floor(value);
         if (floored >= int.MaxValue)
@@ -1405,6 +1514,7 @@ public sealed class BattleEngine
             }
 
             var context = CreateEndRoundContext(operations, combatant, offFieldSequence++);
+            context.CurrentPhase = EffectPhase.EndRound;
             var effects = new List<ResolvedEffectAtom>();
             CollectCombatantEffects(effects, combatant, EffectPhase.EndRound, context, CombatantEffectScope.EligibleWithOptIns);
             if (effects.Count > 0)
@@ -1435,8 +1545,14 @@ public sealed class BattleEngine
             SourceToken: null);
     }
 
-    private void TickTokens(BattleState state)
+    private void TickTokens(BattleOperations operations)
     {
+        var state = operations.State;
+        var ticked = new List<(StateToken Token, CombatantState? Combatant, BattleSideState? Side)>();
+
+        // Pass 1: Snapshot and tick all eligible tokens up front so OnTokenExpired callbacks
+        // see a consistent post-tick state and newly applied tokens survive their first round
+        // regardless of combatant/side/field container order.
         foreach (var combatant in state.Combatants)
         {
             foreach (var token in combatant.Tokens.ToArray())
@@ -1447,22 +1563,190 @@ public sealed class BattleEngine
                 }
 
                 token.Tick();
+                ticked.Add((token, combatant, null));
+            }
+        }
+
+        foreach (var side in state.Sides)
+        {
+            foreach (var token in side.Tokens.ToArray())
+            {
+                token.Tick();
+                ticked.Add((token, null, side));
+            }
+        }
+
+        foreach (var token in state.FieldTokens.ToArray())
+        {
+            token.Tick();
+            ticked.Add((token, null, null));
+        }
+
+        // Pass 2: Fire OnTokenExpired right before removing each snapshotted expired token.
+        foreach (var (token, combatant, side) in ticked)
+        {
+            if (!token.HasExpired)
+            {
+                continue;
+            }
+
+            if (combatant is not null)
+            {
+                if (!combatant.Tokens.Contains(token))
+                {
+                    continue;
+                }
+
+                if (!combatant.IsDefeated)
+                {
+                    FireOnTokenExpired(operations, token, combatant, side: null);
+                }
+
                 if (token.HasExpired)
                 {
                     combatant.Tokens.Remove(token);
                 }
             }
-        }
-
-        foreach (var tokenList in state.Sides.Select(s => s.Tokens).Append(state.FieldTokens))
-        {
-            foreach (var token in tokenList.ToArray())
+            else if (side is not null)
             {
-                token.Tick();
+                if (!side.Tokens.Contains(token))
+                {
+                    continue;
+                }
+
+                FireOnTokenExpired(operations, token, combatant: null, side: side);
                 if (token.HasExpired)
                 {
-                    tokenList.Remove(token);
+                    side.Tokens.Remove(token);
                 }
+            }
+            else
+            {
+                if (!state.FieldTokens.Contains(token))
+                {
+                    continue;
+                }
+
+                FireOnTokenExpired(operations, token, combatant: null, side: null);
+                if (token.HasExpired)
+                {
+                    state.FieldTokens.Remove(token);
+                }
+            }
+        }
+    }
+
+    private void FireOnTokenExpired(
+        BattleOperations operations,
+        StateToken expiringToken,
+        CombatantState? combatant,
+        BattleSideState? side)
+    {
+        if (!operations.TryEnterInterceptionScope(out var scope))
+        {
+            return;
+        }
+
+        using (scope)
+        {
+            var state = operations.State;
+            var definition = ruleset.FindToken(expiringToken.Id);
+
+            CombatantState? user;
+            CombatantState? target;
+            string? sourceOwnerId;
+            string? sourceSideId;
+
+            if (combatant is not null)
+            {
+                user = combatant;
+                target = combatant;
+                sourceOwnerId = combatant.Id;
+                sourceSideId = combatant.SideId;
+            }
+            else if (side is not null)
+            {
+                var active = state.GetCombatant(side.ActiveCombatantId);
+                target = active;
+                user = ResolveOptionalCombatantId(state, expiringToken.SourceOwnerId) is { } tokenSourceId
+                    ? state.GetCombatant(tokenSourceId)
+                    : active;
+                sourceOwnerId = null;
+                sourceSideId = side.Id;
+            }
+            else
+            {
+                target = null;
+                user = ResolveOptionalCombatantId(state, expiringToken.SourceOwnerId) is { } tokenSourceId
+                    ? state.GetCombatant(tokenSourceId)
+                    : state.Sides.FirstOrDefault() is { } firstSide
+                        ? state.GetCombatant(firstSide.ActiveCombatantId)
+                        : state.Combatants.FirstOrDefault();
+                sourceOwnerId = null;
+                sourceSideId = null;
+            }
+
+            if (user is null)
+            {
+                return;
+            }
+
+            var action = new PlannedAction(
+                new TurnChoice(TurnChoiceKind.UseTechnique, user.Id, TargetId: target?.Id),
+                user.Id,
+                Technique: null,
+                Sequence: 0,
+                Priority: 0,
+                ActionStat: 0,
+                IsContinuationRelease: false);
+
+            var context = new RuleExecutionContext(
+                operations,
+                action,
+                user,
+                target,
+                Incoming: null,
+                SourceOwnerId: null,
+                SourceSideId: null,
+                SourceToken: expiringToken)
+            {
+                EventTokenId = expiringToken.Id,
+                EventTokenDefinition = definition,
+                CurrentPhase = EffectPhase.OnTokenExpired,
+            };
+
+            var effects = new List<ResolvedEffectAtom>();
+
+            // 1. Run only the expiring token's own OnTokenExpired effects (never unrelated tokens).
+            if (definition is not null)
+            {
+                effects.AddRange(definition.Effects
+                    .Where(x => x.Phase == EffectPhase.OnTokenExpired)
+                    .Select(x => new ResolvedEffectAtom(x, sourceOwnerId, sourceSideId, expiringToken, null, null)));
+            }
+
+            // 2. Run eligible combatant traits observing OnTokenExpired.
+            foreach (var observer in state.Combatants)
+            {
+                foreach (var traitId in observer.TraitsBySlot.Values)
+                {
+                    var trait = ruleset.FindTrait(traitId);
+                    if (trait is null)
+                    {
+                        continue;
+                    }
+
+                    effects.AddRange(trait.Effects
+                        .Where(x =>
+                            x.Phase == EffectPhase.OnTokenExpired &&
+                            CombatantEligibility.CanTriggerEffect(state, observer, EffectPhase.OnTokenExpired, context, x, CombatantEffectScope.EligibleWithOptIns))
+                        .Select(x => new ResolvedEffectAtom(x, observer.Id, observer.SideId, null, trait.Id, trait.SlotId)));
+                }
+            }
+
+            if (effects.Count > 0)
+            {
+                ApplyResolvedEffects(effects, context);
             }
         }
     }
@@ -1534,6 +1818,24 @@ internal sealed record RuleExecutionContext(
     public List<AppliedToken> AppliedTokens { get; set; } = [];
 
     public List<StatStageChange> StatStageChanges { get; set; } = [];
+
+    public EffectPhase? CurrentPhase { get; set; }
+
+    public bool ProposalCancelled { get; set; }
+
+    public string? ProposalCancelDetailId { get; set; }
+
+    public DamageOrigin? DamageOrigin { get; set; }
+
+    public string? ProposedStatId { get; set; }
+
+    public int ProposedStatStageDelta { get; set; }
+
+    public string? EventTokenId { get; set; }
+
+    public TokenDefinition? EventTokenDefinition { get; set; }
+
+    public TokenApplicationTarget? ProposedTokenTarget { get; set; }
 }
 
 internal sealed record AppliedToken(string ActorId, string TokenId);

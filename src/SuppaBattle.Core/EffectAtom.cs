@@ -2,6 +2,8 @@ namespace SuppaBattle.Core;
 
 public sealed class EffectAtom
 {
+    private readonly IReadOnlyList<string> sourceTags = [];
+
     public EffectPhase Phase { get; init; }
 
     public AtomKind Kind { get; init; }
@@ -38,6 +40,12 @@ public sealed class EffectAtom
 
     public ForceSwitchReplacementPolicy ReplacementPolicy { get; init; } = ForceSwitchReplacementPolicy.FirstLiving;
 
+    public IReadOnlyList<string> SourceTags
+    {
+        get => sourceTags;
+        init => sourceTags = value is null ? [] : value.ToArray();
+    }
+
     public bool TriggerWhileBenched { get; private set; }
 
     public bool TriggerWhileDefeated { get; private set; }
@@ -60,7 +68,11 @@ public sealed class EffectAtom
         };
     }
 
-    public static EffectAtom DealDamage(EffectPhase phase, ActorSelector target, FormulaExpression amount)
+    public static EffectAtom DealDamage(
+        EffectPhase phase,
+        ActorSelector target,
+        FormulaExpression amount,
+        IEnumerable<string>? sourceTags = null)
     {
         return new EffectAtom
         {
@@ -68,6 +80,7 @@ public sealed class EffectAtom
             Kind = AtomKind.DealDamage,
             Target = target,
             Amount = amount,
+            SourceTags = NormalizeSourceTags(sourceTags),
         };
     }
 
@@ -82,7 +95,12 @@ public sealed class EffectAtom
         };
     }
 
-    public static EffectAtom DamageAndFailAction(EffectPhase phase, ActorSelector target, FormulaExpression amount, string detailId)
+    public static EffectAtom DamageAndFailAction(
+        EffectPhase phase,
+        ActorSelector target,
+        FormulaExpression amount,
+        string detailId,
+        IEnumerable<string>? sourceTags = null)
     {
         return new EffectAtom
         {
@@ -91,6 +109,7 @@ public sealed class EffectAtom
             Target = target,
             Amount = amount,
             DetailId = detailId,
+            SourceTags = NormalizeSourceTags(sourceTags),
         };
     }
 
@@ -335,6 +354,52 @@ public sealed class EffectAtom
         };
     }
 
+    public static EffectAtom CancelProposal(EffectPhase phase, string? detailId = null)
+    {
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.CancelProposal,
+            DetailId = detailId is null ? null : RulesetDefinition.RequireId(detailId, nameof(detailId)),
+        };
+    }
+
+    public static EffectAtom ModifyStatStageDelta(
+        EffectPhase phase,
+        FormulaExpression amount,
+        string? detailId = null)
+    {
+        ArgumentNullException.ThrowIfNull(amount);
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.ModifyStatStageDelta,
+            Amount = amount,
+            DetailId = detailId is null ? null : RulesetDefinition.RequireId(detailId, nameof(detailId)),
+        };
+    }
+
+    private static IReadOnlyList<string> NormalizeSourceTags(IEnumerable<string>? sourceTags)
+    {
+        if (sourceTags is null)
+        {
+            return [];
+        }
+
+        var normalized = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var tag in sourceTags)
+        {
+            var id = RulesetDefinition.RequireId(tag, nameof(sourceTags));
+            if (seen.Add(id))
+            {
+                normalized.Add(id);
+            }
+        }
+
+        return normalized.Count == 0 ? [] : normalized.ToArray();
+    }
+
     public EffectAtom When(GuardExpression guard)
     {
         Guard = guard;
@@ -372,6 +437,11 @@ public enum EffectPhase
     SwitchIn,
     SwitchOut,
     EndRound,
+    BeforeDirectDamage,
+    BeforeStatStageChange,
+    BeforeTokenApply,
+    OnFaint,
+    OnTokenExpired,
 }
 
 public enum AtomKind
@@ -404,6 +474,8 @@ public enum AtomKind
     ClearTechniqueLock,
     SetProperty,
     ClearProperty,
+    CancelProposal,
+    ModifyStatStageDelta,
 }
 
 public enum ForceSwitchReplacementPolicy

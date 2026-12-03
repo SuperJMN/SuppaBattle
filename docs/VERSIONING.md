@@ -143,8 +143,8 @@ preceding pack in topological order without duplicating the full entity:
   `bypassAccuracyCheck`, `tickWhileBenched`, `clearOnSwitchOut`, preset
   `displayName`) override when present and are preserved when omitted.
 - **Nullable scalar fields** (`affinityId`, `baseResource`, `portraitAssetId`,
-  token `maxStacks`, and preset `statProfileId` / `level`) accept explicit
-  `null` to clear the value on the base entity.
+  token `maxStacks` / `exclusiveTag`, and preset `statProfileId` / `level`)
+  accept explicit `null` to clear the value on the base entity.
 - **Map fields** (`displayNames`, `descriptions`, `traitsBySlot`, `stats`,
   `baseStats`, `affinityOverrides`, `properties`, `aiHints.weights`, and preset
   `individualValues` / `effortValues` / `traitsBySlot`) merge key-by-key

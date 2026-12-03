@@ -124,6 +124,7 @@ public static class ContentPackLoader
         "tickWhileBenched",
         "clearOnSwitchOut",
         "maxStacks",
+        "exclusiveTag",
     };
 
     private static readonly HashSet<string> TokenPatchOnlyProperties = new(StringComparer.Ordinal)
@@ -545,6 +546,12 @@ public static class ContentPackLoader
             throw new ContentValidationException($"Token patch '{id}' property 'maxStacks' must be at least 1 when specified.");
         }
 
+        var exclusiveTag = ReadOptionalPatchNullableString(element, "exclusiveTag", $"Token patch '{id}'");
+        if (exclusiveTag.IsSet && exclusiveTag.Value is not null)
+        {
+            exclusiveTag = OptionalPatch<string?>.Set(exclusiveTag.Value.Trim());
+        }
+
         return new TokenPatchDefinition(id)
         {
             Scope = ReadOptionalPatchEnum<TokenScope>(element, "scope", $"Token patch '{id}'"),
@@ -555,6 +562,7 @@ public static class ContentPackLoader
             TickWhileBenched = ReadOptionalPatchBool(element, "tickWhileBenched", $"Token patch '{id}'"),
             ClearOnSwitchOut = ReadOptionalPatchBool(element, "clearOnSwitchOut", $"Token patch '{id}'"),
             MaxStacks = maxStacks,
+            ExclusiveTag = exclusiveTag,
         };
     }
 
@@ -1408,6 +1416,7 @@ public static class ContentPackLoader
             TickWhileBenched = OptionalBool(element, "tickWhileBenched", false),
             ClearOnSwitchOut = OptionalBool(element, "clearOnSwitchOut", false),
             MaxStacks = ReadOptionalPositiveNullableInt(element, "maxStacks", $"Token '{id}'"),
+            ExclusiveTag = ReadOptionalNonWhitespaceString(element, "exclusiveTag", $"Token '{id}'"),
         };
     }
 
@@ -1596,6 +1605,7 @@ public static class ContentPackLoader
         string? propertyKey = null;
         PropertyValue? propertyValue = null;
         string? tokenId;
+        IReadOnlyList<string> sourceTags = [];
 
         if (kind == AtomKind.SetProperty)
         {
@@ -1648,12 +1658,52 @@ public static class ContentPackLoader
                 throw new ContentValidationException("ClearProperty effect does not support 'value', 'valueFormula', or 'amount'.");
             }
         }
+        else if (kind == AtomKind.CancelProposal)
+        {
+            if (phase is not (EffectPhase.BeforeDirectDamage or EffectPhase.BeforeStatStageChange or EffectPhase.BeforeTokenApply))
+            {
+                throw new ContentValidationException(
+                    $"CancelProposal effect requires a Before* interception phase (BeforeDirectDamage, BeforeStatStageChange, or BeforeTokenApply), not '{phase}'.");
+            }
+
+            if (element.TryGetProperty("amount", out var cancelAmount) && cancelAmount.ValueKind != JsonValueKind.Null)
+            {
+                throw new ContentValidationException("CancelProposal effect does not support 'amount'.");
+            }
+
+            if (element.TryGetProperty("tokenId", out var cancelTokenId) && cancelTokenId.ValueKind != JsonValueKind.Null)
+            {
+                throw new ContentValidationException("CancelProposal effect does not support 'tokenId'.");
+            }
+
+            tokenId = null;
+        }
+        else if (kind == AtomKind.ModifyStatStageDelta)
+        {
+            if (phase != EffectPhase.BeforeStatStageChange)
+            {
+                throw new ContentValidationException(
+                    $"ModifyStatStageDelta effect requires phase 'BeforeStatStageChange', not '{phase}'.");
+            }
+
+            if (element.TryGetProperty("tokenId", out var modifyTokenId) && modifyTokenId.ValueKind != JsonValueKind.Null)
+            {
+                throw new ContentValidationException("ModifyStatStageDelta effect does not support 'tokenId'.");
+            }
+
+            amount = RequiredFormula(element, "amount", "ModifyStatStageDelta effect");
+            tokenId = null;
+        }
         else
         {
             amount = element.TryGetProperty("amount", out var amountElement)
                 ? LoadFormula(amountElement)
                 : null;
             tokenId = OptionalString(element, "tokenId");
+            if (kind is AtomKind.DealDamage or AtomKind.DamageAndFailAction)
+            {
+                sourceTags = ReadOptionalSourceTags(element, $"{kind} effect");
+            }
         }
 
         var atom = new EffectAtom
@@ -1676,6 +1726,7 @@ public static class ContentPackLoader
             ReplacementPolicy = OptionalString(element, "replacementPolicy") is { } replacementPolicy
                 ? ParseEnum<ForceSwitchReplacementPolicy>(replacementPolicy)
                 : ForceSwitchReplacementPolicy.FirstLiving,
+            SourceTags = sourceTags,
         };
 
         if (element.TryGetProperty("when", out var guard) || element.TryGetProperty("guard", out guard))
@@ -1699,6 +1750,46 @@ public static class ContentPackLoader
         }
 
         return atom;
+    }
+
+    private static IReadOnlyList<string> ReadOptionalSourceTags(JsonElement element, string context)
+    {
+        if (!element.TryGetProperty("sourceTags", out var value) || value.ValueKind == JsonValueKind.Null)
+        {
+            return [];
+        }
+
+        if (value.ValueKind != JsonValueKind.Array)
+        {
+            throw new ContentValidationException($"{context} property 'sourceTags' must be an array of non-empty strings.");
+        }
+
+        var result = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var index = 0;
+        foreach (var item in value.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.String)
+            {
+                throw new ContentValidationException($"{context} property 'sourceTags[{index}]' must be a string.");
+            }
+
+            var text = item.GetString();
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                throw new ContentValidationException($"{context} property 'sourceTags[{index}]' cannot be empty or whitespace.");
+            }
+
+            var trimmed = text.Trim();
+            if (seen.Add(trimmed))
+            {
+                result.Add(trimmed);
+            }
+
+            index++;
+        }
+
+        return result.Count == 0 ? [] : result.ToArray();
     }
 
     private static GuardExpression LoadGuard(JsonElement element)
@@ -1780,6 +1871,14 @@ public static class ContentPackLoader
             "lasttechniqueis" => GuardExpression.LastTechniqueIs(
                 ReadRequiredCombatantSelector(element, "LastTechniqueIs guard"),
                 RequiredNonWhitespaceString(element, "techniqueId")),
+            "damagehassourcetag" => GuardExpression.DamageHasSourceTag(
+                RequiredNonWhitespaceString(element, "tag")),
+            "proposedstatis" => GuardExpression.ProposedStatIs(
+                RequiredNonWhitespaceString(element, "statId")),
+            "eventtokenis" => GuardExpression.EventTokenIs(
+                RequiredNonWhitespaceString(element, "tokenId")),
+            "eventtokenhastag" => GuardExpression.EventTokenHasTag(
+                RequiredNonWhitespaceString(element, "tag")),
             _ => throw new ContentValidationException($"Guard kind '{RequiredString(element, "kind")}' is not supported."),
         };
     }
@@ -1924,6 +2023,8 @@ public static class ContentPackLoader
             "lastdamagereceived" => FormulaExpression.LastDamageReceived(
                 ReadRequiredCombatantSelector(element, "LastDamageReceived formula"),
                 ReadOptionalNonWhitespaceString(element, "categoryId", "LastDamageReceived formula")),
+            "proposeddamage" => FormulaExpression.ProposedDamage(),
+            "proposedstatstagedelta" => FormulaExpression.ProposedStatStageDelta(),
             "weightedrandom" => FormulaExpression.WeightedRandom(
                 OptionalArray(element, "choices").Select(LoadWeightedFormulaChoice).ToArray()),
             "property" => LoadPropertyFormula(element),
