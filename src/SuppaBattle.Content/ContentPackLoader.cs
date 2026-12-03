@@ -123,6 +123,7 @@ public static class ContentPackLoader
         "removeProperties",
         "tickWhileBenched",
         "clearOnSwitchOut",
+        "maxStacks",
     };
 
     private static readonly HashSet<string> TokenPatchOnlyProperties = new(StringComparer.Ordinal)
@@ -538,6 +539,11 @@ public static class ContentPackLoader
     {
         var id = RequiredNonWhitespaceString(element, "id");
         ValidateAllowedPatchProperties(element, $"Token patch '{id}'", TokenPatchAllowedProperties);
+        var maxStacks = ReadOptionalPatchNullableInt(element, "maxStacks", $"Token patch '{id}'");
+        if (maxStacks.IsSet && maxStacks.Value is < 1)
+        {
+            throw new ContentValidationException($"Token patch '{id}' property 'maxStacks' must be at least 1 when specified.");
+        }
 
         return new TokenPatchDefinition(id)
         {
@@ -548,6 +554,7 @@ public static class ContentPackLoader
             Properties = ReadPropertyMapPatch(element, "properties", "removeProperties", $"Token patch '{id}'"),
             TickWhileBenched = ReadOptionalPatchBool(element, "tickWhileBenched", $"Token patch '{id}'"),
             ClearOnSwitchOut = ReadOptionalPatchBool(element, "clearOnSwitchOut", $"Token patch '{id}'"),
+            MaxStacks = maxStacks,
         };
     }
 
@@ -1397,6 +1404,7 @@ public static class ContentPackLoader
             Properties = ReadOptionalNullablePropertyMap(element, "properties", $"Token '{id}'"),
             TickWhileBenched = OptionalBool(element, "tickWhileBenched", false),
             ClearOnSwitchOut = OptionalBool(element, "clearOnSwitchOut", false),
+            MaxStacks = ReadOptionalPositiveNullableInt(element, "maxStacks", $"Token '{id}'"),
         };
     }
 
@@ -1815,18 +1823,48 @@ public static class ContentPackLoader
         {
             "constant" => FormulaExpression.Constant(OptionalDecimal(element, "value", 0m)),
             "maxhealth" => FormulaExpression.MaxHealth(ParseEnum<ActorSelector>(RequiredString(element, "actor"))),
+            "currenthealth" => FormulaExpression.CurrentHealth(ReadRequiredCombatantSelector(element, "CurrentHealth formula")),
+            "missinghealth" => FormulaExpression.MissingHealth(ReadRequiredCombatantSelector(element, "MissingHealth formula")),
+            "level" => FormulaExpression.Level(ReadRequiredCombatantSelector(element, "Level formula")),
+            "stat" => LoadStatFormula(element),
+            "statstage" => FormulaExpression.StatStage(
+                ReadRequiredCombatantSelector(element, "StatStage formula"),
+                RequiredNonWhitespaceString(element, "statId")),
+            "statstagesum" => LoadStatStageSumFormula(element),
+            "affinitymultiplier" => FormulaExpression.AffinityMultiplier(
+                RequiredNonWhitespaceString(element, "affinityId"),
+                ReadRequiredCombatantSelector(element, "AffinityMultiplier formula")),
             "tokenstacks" => FormulaExpression.TokenStacks(
                 ParseEnum<ActorSelector>(RequiredString(element, "actor")),
                 RequiredString(element, "tokenId")),
+            "tokenroundsactive" => FormulaExpression.TokenRoundsActive(
+                ParseEnum<ActorSelector>(RequiredString(element, "actor")),
+                RequiredNonWhitespaceString(element, "tokenId")),
+            "basepower" => FormulaExpression.BasePower(),
+            "add" => FormulaExpression.Add(
+                RequiredFormula(element, "left", "Add formula"),
+                RequiredFormula(element, "right", "Add formula")),
+            "subtract" => FormulaExpression.Subtract(
+                RequiredFormula(element, "left", "Subtract formula"),
+                RequiredFormula(element, "right", "Subtract formula")),
+            "multiply" => FormulaExpression.Multiply(
+                RequiredFormula(element, "left", "Multiply formula"),
+                RequiredFormula(element, "right", "Multiply formula")),
             "divide" => FormulaExpression.Divide(
-                LoadFormula(element.GetProperty("left")),
-                LoadFormula(element.GetProperty("right"))),
+                RequiredFormula(element, "left", "Divide formula"),
+                RequiredFormula(element, "right", "Divide formula")),
             "pow" => FormulaExpression.Pow(
-                LoadFormula(element.GetProperty("left")),
-                LoadFormula(element.GetProperty("right"))),
+                RequiredFormula(element, "left", "Pow formula"),
+                RequiredFormula(element, "right", "Pow formula")),
             "max" => FormulaExpression.Max(
-                LoadFormula(element.GetProperty("left")),
-                LoadFormula(element.GetProperty("right"))),
+                RequiredFormula(element, "left", "Max formula"),
+                RequiredFormula(element, "right", "Max formula")),
+            "min" => FormulaExpression.Min(
+                RequiredFormula(element, "left", "Min formula"),
+                RequiredFormula(element, "right", "Min formula")),
+            "clamp" => LoadClampFormula(element),
+            "floor" => FormulaExpression.Floor(RequiredFormula(element, "value", "Floor formula")),
+            "ceiling" => FormulaExpression.Ceiling(RequiredFormula(element, "value", "Ceiling formula")),
             "damagedealt" => FormulaExpression.DamageDealt(),
             "weightedrandom" => FormulaExpression.WeightedRandom(
                 OptionalArray(element, "choices").Select(LoadWeightedFormulaChoice).ToArray()),
@@ -1835,6 +1873,97 @@ public static class ContentPackLoader
             "traitproperty" => LoadTraitPropertyFormula(element),
             _ => throw new ContentValidationException($"Formula kind '{kind}' is not supported."),
         };
+    }
+
+    private static FormulaExpression LoadStatFormula(JsonElement element)
+    {
+        var actor = ReadRequiredCombatantSelector(element, "Stat formula");
+        var statId = RequiredNonWhitespaceString(element, "statId");
+        var effective = ReadOptionalNullableStrictBool(element, "effective", "Stat formula", fallback: true);
+        return FormulaExpression.Stat(actor, statId, effective);
+    }
+
+    private static FormulaExpression LoadStatStageSumFormula(JsonElement element)
+    {
+        var actor = ReadRequiredCombatantSelector(element, "StatStageSum formula");
+        var positiveOnly = ReadOptionalNullableStrictBool(element, "positiveOnly", "StatStageSum formula", fallback: false);
+        var negativeOnly = ReadOptionalNullableStrictBool(element, "negativeOnly", "StatStageSum formula", fallback: false);
+        if (positiveOnly && negativeOnly)
+        {
+            throw new ContentValidationException("StatStageSum formula cannot set both 'positiveOnly' and 'negativeOnly' to true.");
+        }
+
+        return FormulaExpression.StatStageSum(actor, positiveOnly, negativeOnly);
+    }
+
+    private static bool ReadOptionalNullableStrictBool(JsonElement element, string property, string context, bool fallback)
+    {
+        if (!element.TryGetProperty(property, out var value) || value.ValueKind == JsonValueKind.Null)
+        {
+            return fallback;
+        }
+
+        if (value.ValueKind is not JsonValueKind.True and not JsonValueKind.False)
+        {
+            throw new ContentValidationException($"{context} property '{property}' must be a boolean or null.");
+        }
+
+        return value.GetBoolean();
+    }
+
+    private static FormulaExpression LoadClampFormula(JsonElement element)
+    {
+        var value = RequiredFormula(element, "value", "Clamp formula");
+        var min = RequiredFormula(element, "min", "Clamp formula");
+        var max = RequiredFormula(element, "max", "Clamp formula");
+        if (min.Kind == FormulaKind.Constant && max.Kind == FormulaKind.Constant && min.Value > max.Value)
+        {
+            throw new ContentValidationException($"Clamp formula minimum bound ({min.Value}) cannot exceed maximum bound ({max.Value}).");
+        }
+
+        return FormulaExpression.Clamp(value, min, max);
+    }
+
+    private static FormulaExpression RequiredFormula(JsonElement element, string property, string context)
+    {
+        if (!element.TryGetProperty(property, out var value) || value.ValueKind == JsonValueKind.Null)
+        {
+            throw new ContentValidationException($"{context} requires '{property}'.");
+        }
+
+        return LoadFormula(value);
+    }
+
+    private static ActorSelector ReadRequiredCombatantSelector(JsonElement element, string context)
+    {
+        var selector = ParseEnum<ActorSelector>(RequiredString(element, "actor"));
+        if (!FormulaExpression.IsCombatantSelector(selector))
+        {
+            throw new ContentValidationException(
+                $"{context} requires a combatant actor selector, but '{selector}' is not a combatant selector.");
+        }
+
+        return selector;
+    }
+
+    private static int? ReadOptionalPositiveNullableInt(JsonElement element, string property, string context)
+    {
+        if (!element.TryGetProperty(property, out var value) || value.ValueKind == JsonValueKind.Null)
+        {
+            return null;
+        }
+
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var parsed))
+        {
+            throw new ContentValidationException($"{context} property '{property}' must be an integer or null.");
+        }
+
+        if (parsed < 1)
+        {
+            throw new ContentValidationException($"{context} property '{property}' must be at least 1.");
+        }
+
+        return parsed;
     }
 
     private static FormulaExpression LoadPropertyFormula(JsonElement element)

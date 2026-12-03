@@ -318,6 +318,7 @@ public static class ContentPackComposer
             Properties = ApplyPropertyMapPatch(current.Properties, patch.Properties),
             TickWhileBenched = patch.TickWhileBenched ?? current.TickWhileBenched,
             ClearOnSwitchOut = patch.ClearOnSwitchOut ?? current.ClearOnSwitchOut,
+            MaxStacks = patch.MaxStacks.IsSet ? patch.MaxStacks.Value : current.MaxStacks,
         };
     }
 

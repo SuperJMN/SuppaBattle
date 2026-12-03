@@ -236,16 +236,23 @@ public sealed class StateToken
 
     public bool HasExpired => Duration is { } duration && RoundsActive >= duration;
 
-    internal static StateToken AddOrStack(List<StateToken> list, StateToken token)
+    internal static StateToken AddOrStack(List<StateToken> list, StateToken token, int? maxStacks = null)
     {
+        int? effectiveCap = maxStacks is { } cap ? Math.Max(1, cap) : null;
         var existing = list.FirstOrDefault(x => string.Equals(x.Id, token.Id, StringComparison.OrdinalIgnoreCase));
         if (existing is null)
         {
+            if (effectiveCap is { } initialCap)
+            {
+                token.Stacks = Math.Min(token.Stacks, initialCap);
+            }
+
             list.Add(token);
             return token;
         }
 
-        existing.Stacks += token.Stacks;
+        var combinedStacks = (long)existing.Stacks + token.Stacks;
+        existing.Stacks = (int)Math.Clamp(combinedStacks, 1L, effectiveCap ?? int.MaxValue);
         if (token.Duration is not null)
         {
             existing.Duration = token.Duration;

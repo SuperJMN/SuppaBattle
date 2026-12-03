@@ -95,7 +95,7 @@ public sealed class CombatantState
 
     public int ChangeStatStage(string statId, int delta)
     {
-        var next = ClampStatStage(GetStatStage(statId) + delta);
+        var next = (int)Math.Clamp((long)GetStatStage(statId) + delta, MinStatStage, MaxStatStage);
         if (next == 0)
         {
             statStages.Remove(statId);

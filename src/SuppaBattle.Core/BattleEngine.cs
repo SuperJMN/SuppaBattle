@@ -4,6 +4,8 @@ namespace SuppaBattle.Core;
 
 public sealed class BattleEngine
 {
+    private const int MaximumHitCount = 100;
+
     private readonly RulesetDefinition ruleset;
     private readonly IRandomSource random;
 
@@ -335,7 +337,7 @@ public sealed class BattleEngine
         var technique = action.Technique!;
         ApplyEffects(EffectPhase.DetermineHitCount, context, includeTechnique: true);
 
-        for (var hit = 1; hit <= Math.Max(1, context.HitCount); hit++)
+        for (var hit = 1; hit <= Math.Clamp(context.HitCount, 1, MaximumHitCount); hit++)
         {
             if (target.IsDefeated)
             {
@@ -361,7 +363,7 @@ public sealed class BattleEngine
             context.DamageValue = finalDamage;
             context.DamageModifiers = modifiers;
             ApplyEffects(EffectPhase.ModifyDamage, context, includeTechnique: true);
-            finalDamage = Math.Max(0, (int)Math.Floor(context.DamageValue));
+            finalDamage = Math.Max(0, FloorToInt32(context.DamageValue));
 
             if (!ignoreUnfavorableStagesOnCrit)
             {
@@ -968,7 +970,7 @@ public sealed class BattleEngine
             case AtomKind.ModifyPriority:
                 if (atom.Amount is not null)
                 {
-                    context.Priority += (int)Math.Floor(FormulaEvaluator.Evaluate(atom.Amount, context));
+                    context.Priority = SaturatingAddInt32(context.Priority, FloorToInt32(FormulaEvaluator.Evaluate(atom.Amount, context)));
                 }
                 break;
             case AtomKind.ModifyActionStat:
@@ -987,13 +989,13 @@ public sealed class BattleEngine
             case AtomKind.SetHitCount:
                 if (atom.Amount is not null)
                 {
-                    context.HitCount = Math.Max(1, (int)Math.Floor(FormulaEvaluator.Evaluate(atom.Amount, context)));
+                    context.HitCount = Math.Clamp(FloorToInt32(FormulaEvaluator.Evaluate(atom.Amount, context)), 1, MaximumHitCount);
                 }
                 break;
             case AtomKind.ModifyCriticalStage:
                 if (atom.Amount is not null)
                 {
-                    context.CriticalStage += (int)Math.Floor(FormulaEvaluator.Evaluate(atom.Amount, context));
+                    context.CriticalStage = SaturatingAddInt32(context.CriticalStage, FloorToInt32(FormulaEvaluator.Evaluate(atom.Amount, context)));
                 }
                 break;
             case AtomKind.ModifyStatStage:
@@ -1042,8 +1044,8 @@ public sealed class BattleEngine
             accuracy /= AccuracyStageMultiplier(target.GetStatStage("evasion"));
         }
 
-        accuracy *= Math.Max(0m, accuracyMultiplier);
-        return Math.Clamp((int)Math.Floor(accuracy), 0, 100);
+        accuracy = FormulaEvaluator.SafeMultiply(accuracy, Math.Max(0m, accuracyMultiplier));
+        return Math.Clamp(FloorToInt32(accuracy), 0, 100);
     }
 
     private static decimal AccuracyStageMultiplier(int stage)
@@ -1067,7 +1069,7 @@ public sealed class BattleEngine
         }
 
         var before = target.GetStatStage(atom.StatId);
-        var after = target.ChangeStatStage(atom.StatId, (int)Math.Floor(FormulaEvaluator.Evaluate(atom.Amount, context)));
+        var after = target.ChangeStatStage(atom.StatId, FloorToInt32(FormulaEvaluator.Evaluate(atom.Amount, context)));
         var delta = after - before;
         if (delta != 0)
         {
@@ -1096,7 +1098,7 @@ public sealed class BattleEngine
 
         var factor = FormulaEvaluator.Evaluate(atom.Amount, context);
         var before = context.DamageValue;
-        var modified = Math.Floor(before * factor);
+        var modified = decimal.Floor(FormulaEvaluator.SafeMultiply(before, factor));
         if (factor > 0)
         {
             modified = Math.Max(1, modified);
@@ -1118,13 +1120,13 @@ public sealed class BattleEngine
         }
 
         var factor = FormulaEvaluator.Evaluate(atom.Amount, context);
-        var modified = Math.Floor(context.ActionStat * factor);
+        var modified = decimal.Floor(FormulaEvaluator.SafeMultiply(context.ActionStat, factor));
         if (factor > 0)
         {
             modified = Math.Max(1, modified);
         }
 
-        context.ActionStat = Math.Max(0, (int)modified);
+        context.ActionStat = Math.Max(0, FloorToInt32(modified));
     }
 
     private static void ApplyAccuracyModifier(EffectAtom atom, RuleExecutionContext context)
@@ -1134,7 +1136,9 @@ public sealed class BattleEngine
             return;
         }
 
-        context.AccuracyMultiplier *= Math.Max(0m, FormulaEvaluator.Evaluate(atom.Amount, context));
+        context.AccuracyMultiplier = FormulaEvaluator.SafeMultiply(
+            context.AccuracyMultiplier,
+            Math.Max(0m, FormulaEvaluator.Evaluate(atom.Amount, context)));
     }
 
     private void ApplyHealthFloor(EffectAtom atom, RuleExecutionContext context)
@@ -1145,7 +1149,7 @@ public sealed class BattleEngine
             return;
         }
 
-        var floor = Math.Max(0, (int)Math.Floor(FormulaEvaluator.Evaluate(atom.Amount, context)));
+        var floor = Math.Max(0, FloorToInt32(FormulaEvaluator.Evaluate(atom.Amount, context)));
         var maximumDamage = Math.Max(0, target.CurrentHealth - floor);
         if (context.DamageValue <= maximumDamage)
         {
@@ -1169,7 +1173,7 @@ public sealed class BattleEngine
             return;
         }
 
-        var damage = (int)Math.Floor(FormulaEvaluator.Evaluate(atom.Amount, context));
+        var damage = FloorToInt32(FormulaEvaluator.Evaluate(atom.Amount, context));
         context.Runtime.ApplyDamage(target.Id, damage, atom.TokenId ?? SourceId(context));
     }
 
@@ -1181,8 +1185,29 @@ public sealed class BattleEngine
             return;
         }
 
-        var amount = (int)Math.Floor(FormulaEvaluator.Evaluate(atom.Amount, context));
+        var amount = FloorToInt32(FormulaEvaluator.Evaluate(atom.Amount, context));
         context.Runtime.ApplyHealing(target.Id, amount, atom.TokenId ?? SourceId(context));
+    }
+
+    private static int FloorToInt32(decimal value)
+    {
+        var floored = decimal.Floor(value);
+        if (floored >= int.MaxValue)
+        {
+            return int.MaxValue;
+        }
+
+        if (floored <= int.MinValue)
+        {
+            return int.MinValue;
+        }
+
+        return (int)floored;
+    }
+
+    private static int SaturatingAddInt32(int current, int delta)
+    {
+        return (int)Math.Clamp((long)current + delta, int.MinValue, int.MaxValue);
     }
 
     private void ClearToken(EffectAtom atom, RuleExecutionContext context)
@@ -1246,7 +1271,7 @@ public sealed class BattleEngine
                         return;
                     }
 
-                    StateToken.AddOrStack(combatant.Tokens, token);
+                    StateToken.AddOrStack(combatant.Tokens, token, definition?.MaxStacks);
                     context.AppliedTokens.Add(new AppliedToken(combatant.Id, atom.TokenId));
                     context.Runtime.AddMessage(BattleEventKind.TokenApplied, combatant.Id, null, SourceId(context), atom.TokenId);
                 }
@@ -1258,7 +1283,7 @@ public sealed class BattleEngine
                     return;
                 }
 
-                StateToken.AddOrStack(side.Tokens, token);
+                StateToken.AddOrStack(side.Tokens, token, definition?.MaxStacks);
                 context.Runtime.AddMessage(BattleEventKind.TokenApplied, side.ActiveCombatantId, null, SourceId(context), atom.TokenId);
                 break;
             case TokenScope.Field:
@@ -1268,7 +1293,7 @@ public sealed class BattleEngine
                     return;
                 }
 
-                StateToken.AddOrStack(context.Runtime.State.FieldTokens, token);
+                StateToken.AddOrStack(context.Runtime.State.FieldTokens, token, definition?.MaxStacks);
                 context.Runtime.AddMessage(BattleEventKind.TokenApplied, context.User.Id, null, SourceId(context), atom.TokenId);
                 break;
         }
@@ -1643,7 +1668,7 @@ public sealed class BattleEngine
 
         foreach (var token in transferable)
         {
-            StateToken.AddOrStack(incoming.Tokens, token.Clone());
+            StateToken.AddOrStack(incoming.Tokens, token.Clone(), ruleset.FindToken(token.Id)?.MaxStacks);
             context.User.Tokens.Remove(token);
         }
     }

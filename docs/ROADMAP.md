@@ -58,11 +58,12 @@ Current reference-pack gap snapshot:
   compatibility still needs selectors and rules for all-opponents, all-allies,
   random/previous/fainted targets, spread damage, and multi-combatant formats.
 - `P3 / Status and field policy`: common statuses, terrain, weather, screens,
-  hazards, guards, token-application blockers, and opt-in non-damaging affinity
+  hazards (including affinity-scaled hazards and `maxStacks`-capped layers),
+  guards, token-application blockers, and opt-in non-damaging affinity
   immunity (`checkAffinityImmunity`) exist, while exclusivity, broader status
   immunity policy, substitute-like action blockers, reflection/redirection,
-  side-screen bypass rules, affinity-scaled hazards, forced-switch blockers,
-  and richer drag policies remain the main battle-semantics gaps.
+  side-screen bypass rules, forced-switch blockers, and richer drag policies
+  remain the main battle-semantics gaps.
 - `P3 / Traits and equipment`: current traits/items can already cover several
   passive and equipment behaviors, but catalog-wide parity should keep
   data-only traits documented until a generic atom, guard, formula, phase, or
@@ -248,8 +249,7 @@ Remaining:
 - `High`: first-class continuation and replacement hooks are still needed for
   richer charge/release bypasses, delayed effects, interruption/cancel policies,
   faint replacement policies, forced-switch blockers, and richer drag effects.
-- `High`: affinity-scaled hazards, source-specific bypasses, and multi-target
-  spread rules remain gaps.
+- `High`: source-specific bypasses and multi-target spread rules remain gaps.
 - `Medium`: richer ability/item catalogs should be driven by private pack data
   and should add native primitives only when data composition is not
   enough.

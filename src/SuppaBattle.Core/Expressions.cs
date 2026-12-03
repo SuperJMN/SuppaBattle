@@ -179,6 +179,16 @@ public sealed class FormulaExpression
 
     public string? TokenId { get; init; }
 
+    public string? StatId { get; init; }
+
+    public string? AffinityId { get; init; }
+
+    public bool Effective { get; init; } = true;
+
+    public bool PositiveOnly { get; init; }
+
+    public bool NegativeOnly { get; init; }
+
     public string? PropertyKey { get; init; }
 
     public FormulaExpression? Fallback { get; init; }
@@ -187,14 +197,108 @@ public sealed class FormulaExpression
 
     public FormulaExpression? Right { get; init; }
 
+    public FormulaExpression? Operand { get; init; }
+
+    public FormulaExpression? MinBound { get; init; }
+
+    public FormulaExpression? MaxBound { get; init; }
+
     public IReadOnlyList<WeightedFormulaChoice> Choices { get; init; } = [];
 
     public static FormulaExpression Constant(decimal value) => new() { Kind = FormulaKind.Constant, Value = value };
 
     public static FormulaExpression MaxHealth(ActorSelector actor) => new() { Kind = FormulaKind.MaxHealth, Actor = actor };
 
+    public static FormulaExpression CurrentHealth(ActorSelector actor) =>
+        new() { Kind = FormulaKind.CurrentHealth, Actor = RequireCombatantSelector(actor, nameof(actor)) };
+
+    public static FormulaExpression MissingHealth(ActorSelector actor) =>
+        new() { Kind = FormulaKind.MissingHealth, Actor = RequireCombatantSelector(actor, nameof(actor)) };
+
+    public static FormulaExpression Level(ActorSelector actor) =>
+        new() { Kind = FormulaKind.Level, Actor = RequireCombatantSelector(actor, nameof(actor)) };
+
+    public static FormulaExpression Stat(ActorSelector actor, string statId, bool effective = true) =>
+        new()
+        {
+            Kind = FormulaKind.Stat,
+            Actor = RequireCombatantSelector(actor, nameof(actor)),
+            StatId = RulesetDefinition.RequireId(statId, nameof(statId)),
+            Effective = effective,
+        };
+
+    public static FormulaExpression StatStage(ActorSelector actor, string statId) =>
+        new()
+        {
+            Kind = FormulaKind.StatStage,
+            Actor = RequireCombatantSelector(actor, nameof(actor)),
+            StatId = RulesetDefinition.RequireId(statId, nameof(statId)),
+        };
+
+    public static FormulaExpression StatStageSum(ActorSelector actor, bool positiveOnly = false, bool negativeOnly = false)
+    {
+        if (positiveOnly && negativeOnly)
+        {
+            throw new ArgumentException("StatStageSum cannot set both positiveOnly and negativeOnly to true.", nameof(positiveOnly));
+        }
+
+        return new FormulaExpression
+        {
+            Kind = FormulaKind.StatStageSum,
+            Actor = RequireCombatantSelector(actor, nameof(actor)),
+            PositiveOnly = positiveOnly,
+            NegativeOnly = negativeOnly,
+        };
+    }
+
+    public static FormulaExpression AffinityMultiplier(string affinityId, ActorSelector actor) =>
+        new()
+        {
+            Kind = FormulaKind.AffinityMultiplier,
+            AffinityId = RulesetDefinition.RequireId(affinityId, nameof(affinityId)),
+            Actor = RequireCombatantSelector(actor, nameof(actor)),
+        };
+
     public static FormulaExpression TokenStacks(ActorSelector actor, string tokenId) =>
         new() { Kind = FormulaKind.TokenStacks, Actor = actor, TokenId = tokenId };
+
+    public static FormulaExpression TokenRoundsActive(ActorSelector actor, string tokenId)
+    {
+        if (!Enum.IsDefined(actor))
+        {
+            throw new ArgumentOutOfRangeException(nameof(actor), actor, "Actor selector is not defined.");
+        }
+
+        return new FormulaExpression
+        {
+            Kind = FormulaKind.TokenRoundsActive,
+            Actor = actor,
+            TokenId = RulesetDefinition.RequireId(tokenId, nameof(tokenId)),
+        };
+    }
+
+    public static FormulaExpression BasePower() => new() { Kind = FormulaKind.BasePower };
+
+    public static FormulaExpression Add(FormulaExpression left, FormulaExpression right)
+    {
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
+        return new FormulaExpression { Kind = FormulaKind.Add, Left = left, Right = right };
+    }
+
+    public static FormulaExpression Subtract(FormulaExpression left, FormulaExpression right)
+    {
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
+        return new FormulaExpression { Kind = FormulaKind.Subtract, Left = left, Right = right };
+    }
+
+    public static FormulaExpression Multiply(FormulaExpression left, FormulaExpression right)
+    {
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
+        return new FormulaExpression { Kind = FormulaKind.Multiply, Left = left, Right = right };
+    }
 
     public static FormulaExpression Divide(FormulaExpression left, FormulaExpression right) =>
         new() { Kind = FormulaKind.Divide, Left = left, Right = right };
@@ -205,7 +309,63 @@ public sealed class FormulaExpression
     public static FormulaExpression Max(FormulaExpression left, FormulaExpression right) =>
         new() { Kind = FormulaKind.Max, Left = left, Right = right };
 
+    public static FormulaExpression Min(FormulaExpression left, FormulaExpression right)
+    {
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
+        return new FormulaExpression { Kind = FormulaKind.Min, Left = left, Right = right };
+    }
+
+    public static FormulaExpression Clamp(FormulaExpression value, FormulaExpression min, FormulaExpression max)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(min);
+        ArgumentNullException.ThrowIfNull(max);
+        if (min.Kind == FormulaKind.Constant && max.Kind == FormulaKind.Constant && min.Value > max.Value)
+        {
+            throw new ArgumentException($"Clamp minimum bound ({min.Value}) cannot exceed maximum bound ({max.Value}).", nameof(min));
+        }
+
+        return new FormulaExpression
+        {
+            Kind = FormulaKind.Clamp,
+            Operand = value,
+            MinBound = min,
+            MaxBound = max,
+        };
+    }
+
+    public static FormulaExpression Floor(FormulaExpression value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        return new FormulaExpression { Kind = FormulaKind.Floor, Operand = value };
+    }
+
+    public static FormulaExpression Ceiling(FormulaExpression value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        return new FormulaExpression { Kind = FormulaKind.Ceiling, Operand = value };
+    }
+
     public static FormulaExpression DamageDealt() => new() { Kind = FormulaKind.DamageDealt };
+
+    public static bool IsCombatantSelector(ActorSelector selector) => selector is
+        ActorSelector.User or
+        ActorSelector.Target or
+        ActorSelector.Incoming or
+        ActorSelector.SourceOwner or
+        ActorSelector.TokenSource or
+        ActorSelector.OpponentActive;
+
+    private static ActorSelector RequireCombatantSelector(ActorSelector selector, string paramName)
+    {
+        if (!IsCombatantSelector(selector))
+        {
+            throw new ArgumentException($"Selector '{selector}' does not refer to a combatant.", paramName);
+        }
+
+        return selector;
+    }
 
     public static FormulaExpression WeightedRandom(params WeightedFormulaChoice[] choices)
     {
@@ -308,4 +468,20 @@ public enum FormulaKind
     Property,
     TechniqueProperty,
     TraitProperty,
+    Add,
+    Subtract,
+    Multiply,
+    Min,
+    Clamp,
+    Floor,
+    Ceiling,
+    CurrentHealth,
+    MissingHealth,
+    Level,
+    Stat,
+    StatStage,
+    StatStageSum,
+    AffinityMultiplier,
+    TokenRoundsActive,
+    BasePower,
 }

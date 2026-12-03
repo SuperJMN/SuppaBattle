@@ -259,11 +259,27 @@ internal static class FormulaEvaluator
         return formula.Kind switch
         {
             FormulaKind.Constant => formula.Value,
-            FormulaKind.MaxHealth => ResolveActor(formula.Actor, context)?.MaxHealth(context.Runtime.Ruleset.StatSchema.Health) ?? 0,
+            FormulaKind.MaxHealth => ResolveActor(formula.Actor, context)?.MaxHealth(context.Runtime.Ruleset.StatSchema.Health) ?? 0m,
+            FormulaKind.CurrentHealth => ResolveActor(formula.Actor, context)?.CurrentHealth ?? 0m,
+            FormulaKind.MissingHealth => EvaluateMissingHealth(formula, context),
+            FormulaKind.Level => EvaluateLevel(formula, context),
+            FormulaKind.Stat => EvaluateStat(formula, context),
+            FormulaKind.StatStage => EvaluateStatStage(formula, context),
+            FormulaKind.StatStageSum => EvaluateStatStageSum(formula, context),
+            FormulaKind.AffinityMultiplier => EvaluateAffinityMultiplier(formula, context),
             FormulaKind.TokenStacks => CountTokenStacks(formula.Actor, formula.TokenId, context),
-            FormulaKind.Divide => Evaluate(formula.Left!, context) / Math.Max(0.0001m, Evaluate(formula.Right!, context)),
-            FormulaKind.Pow => (decimal)Math.Pow((double)Evaluate(formula.Left!, context), (double)Evaluate(formula.Right!, context)),
-            FormulaKind.Max => Math.Max(Evaluate(formula.Left!, context), Evaluate(formula.Right!, context)),
+            FormulaKind.TokenRoundsActive => CountTokenRoundsActive(formula.Actor, formula.TokenId, context),
+            FormulaKind.BasePower => context.Action.Technique?.Power ?? 0m,
+            FormulaKind.Add => SafeAdd(EvaluateOrZero(formula.Left, context), EvaluateOrZero(formula.Right, context)),
+            FormulaKind.Subtract => SafeSubtract(EvaluateOrZero(formula.Left, context), EvaluateOrZero(formula.Right, context)),
+            FormulaKind.Multiply => SafeMultiply(EvaluateOrZero(formula.Left, context), EvaluateOrZero(formula.Right, context)),
+            FormulaKind.Divide => SafeDivide(EvaluateOrZero(formula.Left, context), EvaluateOrZero(formula.Right, context)),
+            FormulaKind.Pow => SafePow(EvaluateOrZero(formula.Left, context), EvaluateOrZero(formula.Right, context)),
+            FormulaKind.Max => Math.Max(EvaluateOrZero(formula.Left, context), EvaluateOrZero(formula.Right, context)),
+            FormulaKind.Min => Math.Min(EvaluateOrZero(formula.Left, context), EvaluateOrZero(formula.Right, context)),
+            FormulaKind.Clamp => EvaluateClamp(formula, context),
+            FormulaKind.Floor => decimal.Floor(EvaluateOrZero(formula.Operand, context)),
+            FormulaKind.Ceiling => decimal.Ceiling(EvaluateOrZero(formula.Operand, context)),
             FormulaKind.DamageDealt => context.DamageDealt,
             FormulaKind.WeightedRandom => EvaluateWeightedRandom(formula, context),
             FormulaKind.Property => EvaluateProperty(formula, context),
@@ -271,6 +287,207 @@ internal static class FormulaEvaluator
             FormulaKind.TraitProperty => EvaluateTraitProperty(formula, context),
             _ => 0m,
         };
+    }
+
+    private static decimal EvaluateOrZero(FormulaExpression? formula, RuleExecutionContext context) =>
+        formula is null ? 0m : Evaluate(formula, context);
+
+    private static decimal EvaluateClamp(FormulaExpression formula, RuleExecutionContext context)
+    {
+        var value = EvaluateOrZero(formula.Operand, context);
+        var min = EvaluateOrZero(formula.MinBound, context);
+        var max = EvaluateOrZero(formula.MaxBound, context);
+        return Math.Min(Math.Max(value, min), max);
+    }
+
+    private static decimal EvaluateMissingHealth(FormulaExpression formula, RuleExecutionContext context)
+    {
+        var actor = ResolveActor(formula.Actor, context);
+        if (actor is null)
+        {
+            return 0m;
+        }
+
+        var maxHealth = actor.MaxHealth(context.Runtime.Ruleset.StatSchema.Health);
+        return Math.Max(0, maxHealth - actor.CurrentHealth);
+    }
+
+    private static decimal EvaluateLevel(FormulaExpression formula, RuleExecutionContext context)
+    {
+        var actor = ResolveActor(formula.Actor, context);
+        if (actor is null)
+        {
+            return 0m;
+        }
+
+        var ruleset = context.Runtime.Ruleset;
+        if (!string.IsNullOrWhiteSpace(ruleset.DamageModel.LevelStatId))
+        {
+            var level = actor.GetStat(ruleset.DamageModel.LevelStatId);
+            if (level > 0)
+            {
+                return level;
+            }
+        }
+
+        if (ruleset.StatDerivation is { } derivation && !string.IsNullOrWhiteSpace(derivation.LevelStatId))
+        {
+            var derivedLevel = actor.GetStat(derivation.LevelStatId);
+            if (derivedLevel > 0)
+            {
+                return derivedLevel;
+            }
+        }
+
+        return Math.Max(1, ruleset.DamageModel.DefaultLevel);
+    }
+
+    private static decimal EvaluateStat(FormulaExpression formula, RuleExecutionContext context)
+    {
+        if (string.IsNullOrWhiteSpace(formula.StatId))
+        {
+            return 0m;
+        }
+
+        var actor = ResolveActor(formula.Actor, context);
+        if (actor is null)
+        {
+            return 0m;
+        }
+
+        var statId = formula.StatId.Trim();
+        return formula.Effective ? actor.GetEffectiveStat(statId) : actor.GetStat(statId);
+    }
+
+    private static decimal EvaluateStatStage(FormulaExpression formula, RuleExecutionContext context)
+    {
+        if (string.IsNullOrWhiteSpace(formula.StatId))
+        {
+            return 0m;
+        }
+
+        var actor = ResolveActor(formula.Actor, context);
+        return actor?.GetStatStage(formula.StatId.Trim()) ?? 0m;
+    }
+
+    private static decimal EvaluateStatStageSum(FormulaExpression formula, RuleExecutionContext context)
+    {
+        var actor = ResolveActor(formula.Actor, context);
+        if (actor is null || (formula.PositiveOnly && formula.NegativeOnly))
+        {
+            return 0m;
+        }
+
+        var sum = 0m;
+        foreach (var stage in actor.StatStages.Values)
+        {
+            if (formula.PositiveOnly && stage <= 0)
+            {
+                continue;
+            }
+
+            if (formula.NegativeOnly && stage >= 0)
+            {
+                continue;
+            }
+
+            sum += stage;
+        }
+
+        return sum;
+    }
+
+    private static decimal EvaluateAffinityMultiplier(FormulaExpression formula, RuleExecutionContext context)
+    {
+        if (string.IsNullOrWhiteSpace(formula.AffinityId))
+        {
+            return 0m;
+        }
+
+        var actor = ResolveActor(formula.Actor, context);
+        if (actor is null)
+        {
+            return 0m;
+        }
+
+        return context.Runtime.Ruleset.GetAffinityMultiplier(formula.AffinityId.Trim(), actor.AffinityIds);
+    }
+
+    internal static decimal SafeAdd(decimal left, decimal right)
+    {
+        try
+        {
+            return left + right;
+        }
+        catch (OverflowException)
+        {
+            return left >= 0m ? decimal.MaxValue : decimal.MinValue;
+        }
+    }
+
+    internal static decimal SafeSubtract(decimal left, decimal right)
+    {
+        try
+        {
+            return left - right;
+        }
+        catch (OverflowException)
+        {
+            return left >= 0m ? decimal.MaxValue : decimal.MinValue;
+        }
+    }
+
+    internal static decimal SafeMultiply(decimal left, decimal right)
+    {
+        try
+        {
+            return left * right;
+        }
+        catch (OverflowException)
+        {
+            return (left < 0m) ^ (right < 0m) ? decimal.MinValue : decimal.MaxValue;
+        }
+    }
+
+    private static decimal SafeDivide(decimal left, decimal right)
+    {
+        var denominator = Math.Max(0.0001m, right);
+        try
+        {
+            return left / denominator;
+        }
+        catch (OverflowException)
+        {
+            return left < 0m ? decimal.MinValue : decimal.MaxValue;
+        }
+    }
+
+    private static decimal SafePow(decimal left, decimal right)
+    {
+        var result = Math.Pow((double)left, (double)right);
+        if (double.IsNaN(result))
+        {
+            return 0m;
+        }
+
+        if (double.IsPositiveInfinity(result))
+        {
+            return decimal.MaxValue;
+        }
+
+        if (double.IsNegativeInfinity(result))
+        {
+            return decimal.MinValue;
+        }
+
+        try
+        {
+            return (decimal)result;
+        }
+        catch (OverflowException)
+        {
+            return result >= 0d ? decimal.MaxValue : decimal.MinValue;
+        }
     }
 
     private static decimal EvaluateProperty(FormulaExpression formula, RuleExecutionContext context)
@@ -337,21 +554,22 @@ internal static class FormulaEvaluator
 
     private static int CountTokenStacks(ActorSelector selector, string? tokenId, RuleExecutionContext context)
     {
-        if (tokenId is null)
+        if (string.IsNullOrWhiteSpace(tokenId))
         {
             return 0;
         }
 
-        return selector switch
+        return PropertyResolver.ResolveToken(selector, tokenId.Trim(), context)?.Stacks ?? 0;
+    }
+
+    private static int CountTokenRoundsActive(ActorSelector selector, string? tokenId, RuleExecutionContext context)
+    {
+        if (string.IsNullOrWhiteSpace(tokenId))
         {
-            ActorSelector.UserSide => context.Runtime.State.GetSide(context.User.SideId).Tokens
-                .FirstOrDefault(token => string.Equals(token.Id, tokenId, StringComparison.OrdinalIgnoreCase))?.Stacks ?? 0,
-            ActorSelector.TargetSide when context.Target is not null => context.Runtime.State.GetSide(context.Target.SideId).Tokens
-                .FirstOrDefault(token => string.Equals(token.Id, tokenId, StringComparison.OrdinalIgnoreCase))?.Stacks ?? 0,
-            ActorSelector.Field => context.Runtime.State.FieldTokens
-                .FirstOrDefault(token => string.Equals(token.Id, tokenId, StringComparison.OrdinalIgnoreCase))?.Stacks ?? 0,
-            _ => ResolveActor(selector, context)?.GetToken(tokenId)?.Stacks ?? 0,
-        };
+            return 0;
+        }
+
+        return PropertyResolver.ResolveToken(selector, tokenId.Trim(), context)?.RoundsActive ?? 0;
     }
 
     private static CombatantState? ResolveActor(ActorSelector selector, RuleExecutionContext context) =>
@@ -497,7 +715,7 @@ internal static class PropertyResolver
         }
     }
 
-    private static StateToken? ResolveToken(ActorSelector selector, string tokenId, RuleExecutionContext context)
+    internal static StateToken? ResolveToken(ActorSelector selector, string tokenId, RuleExecutionContext context)
     {
         return selector switch
         {

@@ -149,14 +149,77 @@ public static class ContentPackValidator
         var statProfileIds = ruleset.StatProfiles.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var assetIds = pack.Presentation.Assets.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+        var formulaContext = BuildFormulaValidationContext(ruleset, tokenIds, affinityIds);
+
         ValidateAffinityChart(ruleset, affinityIds, issues);
         ValidateDamageModel(ruleset, issues);
         ValidateResourceExhaustion(ruleset, techniqueIds, issues);
         ValidateStatProfiles(ruleset, issues);
-        ValidateTraits(ruleset, traitSlotIds, tokenIds, techniqueIds, issues);
-        ValidateTechniques(ruleset, affinityIds, traitSlotIds, tokenIds, techniqueIds, issues);
+        ValidateTraits(ruleset, traitSlotIds, formulaContext, techniqueIds, issues);
+        ValidateTechniques(ruleset, affinityIds, traitSlotIds, formulaContext, techniqueIds, issues);
         ValidateCombatants(ruleset, affinityIds, traitSlotIds, traitIds, traitsById, techniqueIds, statProfileIds, assetIds, issues);
         ValidatePresentation(pack.Presentation, assetIds, tokenIds, traitIds, affinityIds, issues);
+    }
+
+    private static FormulaValidationContext BuildFormulaValidationContext(
+        RulesetDefinition ruleset,
+        ISet<string> tokenIds,
+        ISet<string> affinityIds)
+    {
+        var statIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ruleset.StatSchema.Health,
+            ruleset.StatSchema.Action,
+        };
+
+        foreach (var statId in ruleset.StatSchema.OffenseByCategory.Values)
+        {
+            statIds.Add(statId);
+        }
+
+        foreach (var statId in ruleset.StatSchema.DefenseByCategory.Values)
+        {
+            statIds.Add(statId);
+        }
+
+        if (!string.IsNullOrWhiteSpace(ruleset.DamageModel.LevelStatId))
+        {
+            statIds.Add(ruleset.DamageModel.LevelStatId);
+        }
+
+        if (!string.IsNullOrWhiteSpace(ruleset.StatDerivation?.LevelStatId))
+        {
+            statIds.Add(ruleset.StatDerivation.LevelStatId);
+        }
+
+        foreach (var combatant in ruleset.CombatantArchetypes)
+        {
+            foreach (var statId in combatant.Stats.Keys)
+            {
+                statIds.Add(statId);
+            }
+
+            foreach (var statId in combatant.BaseStats.Keys)
+            {
+                statIds.Add(statId);
+            }
+        }
+
+        foreach (var profile in ruleset.StatProfiles)
+        {
+            foreach (var statId in profile.StatMultipliers.Keys)
+            {
+                statIds.Add(statId);
+            }
+        }
+
+        var stageStatIds = new HashSet<string>(statIds, StringComparer.OrdinalIgnoreCase)
+        {
+            "accuracy",
+            "evasion",
+        };
+
+        return new FormulaValidationContext(tokenIds, affinityIds, statIds, stageStatIds);
     }
 
     private static void ValidateDependencies(
@@ -310,6 +373,15 @@ public static class ContentPackValidator
                     "invalid-token-switch-cleanup",
                     $"{path}.clearOnSwitchOut",
                     $"Token patch '{patch.Id}' sets 'clearOnSwitchOut' with scope '{scope}'; only combatant-scoped tokens can clear on switch-out.",
+                    issues);
+            }
+
+            if (patch.MaxStacks.IsSet && patch.MaxStacks.Value is < 1)
+            {
+                AddError(
+                    "invalid-token-max-stacks",
+                    $"{path}.maxStacks",
+                    $"Token patch '{patch.Id}' sets 'maxStacks' to {patch.MaxStacks.Value}; maxStacks must be at least 1 when specified.",
                     issues);
             }
 
@@ -791,8 +863,8 @@ public static class ContentPackValidator
             }
 
             ValidatePropertyAtom(effect, effectPath, issues);
-            ValidatePropertyFormulaStructure(effect.Amount, $"{effectPath}.amount", issues);
-            ValidatePropertyFormulaStructure(effect.ChancePercent, $"{effectPath}.chancePercent", issues);
+            ValidateFormulaStructure(effect.Amount, $"{effectPath}.amount", issues);
+            ValidateFormulaStructure(effect.ChancePercent, $"{effectPath}.chancePercent", issues);
             ValidatePropertyGuardStructure(effect.Guard, $"{effectPath}.guard", issues);
         }
     }
@@ -1426,7 +1498,7 @@ public static class ContentPackValidator
     private static void ValidateTraits(
         RulesetDefinition ruleset,
         ISet<string> traitSlotIds,
-        ISet<string> tokenIds,
+        FormulaValidationContext formulaContext,
         ISet<string> techniqueIds,
         ICollection<ContentPackValidationIssue> issues)
     {
@@ -1441,13 +1513,22 @@ public static class ContentPackValidator
                     issues);
             }
 
+            if (token.MaxStacks is < 1)
+            {
+                AddError(
+                    "invalid-token-max-stacks",
+                    $"ruleset.tokens.{token.Id}.maxStacks",
+                    $"Token '{token.Id}' sets 'maxStacks' to {token.MaxStacks.Value}; maxStacks must be at least 1 when specified.",
+                    issues);
+            }
+
             ValidatePropertyBag(token.Properties, $"ruleset.tokens.{token.Id}.properties", $"Token '{token.Id}'", issues);
 
             ValidateEffects(
                 token.Effects,
                 $"ruleset.tokens.{token.Id}.effects",
                 traitSlotIds,
-                tokenIds,
+                formulaContext,
                 techniqueIds,
                 issues);
         }
@@ -1471,7 +1552,7 @@ public static class ContentPackValidator
                 trait.Effects,
                 $"ruleset.traits.{trait.Id}.effects",
                 traitSlotIds,
-                tokenIds,
+                formulaContext,
                 techniqueIds,
                 issues);
         }
@@ -1481,7 +1562,7 @@ public static class ContentPackValidator
         RulesetDefinition ruleset,
         ISet<string> affinityIds,
         ISet<string> traitSlotIds,
-        ISet<string> tokenIds,
+        FormulaValidationContext formulaContext,
         ISet<string> techniqueIds,
         ICollection<ContentPackValidationIssue> issues)
     {
@@ -1515,7 +1596,7 @@ public static class ContentPackValidator
                 technique.Effects,
                 $"ruleset.techniques.{technique.Id}.effects",
                 traitSlotIds,
-                tokenIds,
+                formulaContext,
                 techniqueIds,
                 issues);
         }
@@ -2159,13 +2240,13 @@ public static class ContentPackValidator
         IReadOnlyList<EffectAtom> effects,
         string path,
         ISet<string> traitSlotIds,
-        ISet<string> tokenIds,
+        FormulaValidationContext formulaContext,
         ISet<string> techniqueIds,
         ICollection<ContentPackValidationIssue> issues)
     {
         for (var index = 0; index < effects.Count; index++)
         {
-            ValidateEffect(effects[index], $"{path}[{index}]", traitSlotIds, tokenIds, techniqueIds, issues);
+            ValidateEffect(effects[index], $"{path}[{index}]", traitSlotIds, formulaContext, techniqueIds, issues);
         }
     }
 
@@ -2173,7 +2254,7 @@ public static class ContentPackValidator
         EffectAtom effect,
         string path,
         ISet<string> traitSlotIds,
-        ISet<string> tokenIds,
+        FormulaValidationContext formulaContext,
         ISet<string> techniqueIds,
         ICollection<ContentPackValidationIssue> issues)
     {
@@ -2189,7 +2270,7 @@ public static class ContentPackValidator
         if (!string.IsNullOrWhiteSpace(effect.TokenId))
         {
             RequireKnown(
-                tokenIds,
+                formulaContext.TokenIds,
                 effect.TokenId,
                 "missing-token",
                 $"{path}.tokenId",
@@ -2241,9 +2322,9 @@ public static class ContentPackValidator
         }
 
         ValidatePropertyAtom(effect, path, issues);
-        ValidateFormula(effect.Amount, $"{path}.amount", tokenIds, issues);
-        ValidateFormula(effect.ChancePercent, $"{path}.chancePercent", tokenIds, issues);
-        ValidateGuard(effect.Guard, $"{path}.guard", tokenIds, issues);
+        ValidateFormula(effect.Amount, $"{path}.amount", formulaContext, issues);
+        ValidateFormula(effect.ChancePercent, $"{path}.chancePercent", formulaContext, issues);
+        ValidateGuard(effect.Guard, $"{path}.guard", formulaContext.TokenIds, issues);
     }
 
     private static void ValidatePropertyBag(
@@ -2334,7 +2415,7 @@ public static class ContentPackValidator
         }
     }
 
-    private static void ValidatePropertyFormulaStructure(
+    private static void ValidateFormulaStructure(
         FormulaExpression? formula,
         string path,
         ICollection<ContentPackValidationIssue> issues)
@@ -2344,24 +2425,204 @@ public static class ContentPackValidator
             return;
         }
 
-        ValidatePropertyFormulaNode(formula, path, issues);
-        ValidatePropertyFormulaStructure(formula.Left, $"{path}.left", issues);
-        ValidatePropertyFormulaStructure(formula.Right, $"{path}.right", issues);
-        ValidatePropertyFormulaStructure(formula.Fallback, $"{path}.fallback", issues);
+        ValidateFormulaNodeStructure(formula, path, issues);
+        ValidateFormulaStructure(formula.Left, $"{path}.left", issues);
+        ValidateFormulaStructure(formula.Right, $"{path}.right", issues);
+        ValidateFormulaStructure(formula.Operand, $"{path}.value", issues);
+        ValidateFormulaStructure(formula.MinBound, $"{path}.min", issues);
+        ValidateFormulaStructure(formula.MaxBound, $"{path}.max", issues);
+        ValidateFormulaStructure(formula.Fallback, $"{path}.fallback", issues);
     }
 
-    private static void ValidatePropertyFormulaNode(
+    private static void ValidateFormulaNodeStructure(
         FormulaExpression formula,
         string path,
         ICollection<ContentPackValidationIssue> issues)
     {
-        if (formula.Kind is FormulaKind.Property or FormulaKind.TechniqueProperty or FormulaKind.TraitProperty &&
-            string.IsNullOrWhiteSpace(formula.PropertyKey))
+        if (!Enum.IsDefined(formula.Kind))
         {
             AddError(
-                "invalid-property-key",
-                $"{path}.key",
-                $"Formula kind '{formula.Kind}' requires a non-empty 'key'.",
+                "invalid-formula-kind",
+                $"{path}.kind",
+                $"Formula uses unsupported kind '{formula.Kind}'.",
+                issues);
+            return;
+        }
+
+        switch (formula.Kind)
+        {
+            case FormulaKind.Property:
+            case FormulaKind.TechniqueProperty:
+            case FormulaKind.TraitProperty:
+                if (string.IsNullOrWhiteSpace(formula.PropertyKey))
+                {
+                    AddError(
+                        "invalid-property-key",
+                        $"{path}.key",
+                        $"Formula kind '{formula.Kind}' requires a non-empty 'key'.",
+                        issues);
+                }
+
+                break;
+
+            case FormulaKind.Add:
+            case FormulaKind.Subtract:
+            case FormulaKind.Multiply:
+            case FormulaKind.Min:
+                if (formula.Left is null)
+                {
+                    AddError(
+                        "invalid-formula-operand",
+                        $"{path}.left",
+                        $"Formula kind '{formula.Kind}' requires a 'left' operand.",
+                        issues);
+                }
+
+                if (formula.Right is null)
+                {
+                    AddError(
+                        "invalid-formula-operand",
+                        $"{path}.right",
+                        $"Formula kind '{formula.Kind}' requires a 'right' operand.",
+                        issues);
+                }
+
+                break;
+
+            case FormulaKind.Floor:
+            case FormulaKind.Ceiling:
+                if (formula.Operand is null)
+                {
+                    AddError(
+                        "invalid-formula-operand",
+                        $"{path}.value",
+                        $"Formula kind '{formula.Kind}' requires a 'value' operand.",
+                        issues);
+                }
+
+                break;
+
+            case FormulaKind.Clamp:
+                if (formula.Operand is null)
+                {
+                    AddError(
+                        "invalid-formula-operand",
+                        $"{path}.value",
+                        "Formula kind 'Clamp' requires a 'value' operand.",
+                        issues);
+                }
+
+                if (formula.MinBound is null)
+                {
+                    AddError(
+                        "invalid-formula-operand",
+                        $"{path}.min",
+                        "Formula kind 'Clamp' requires a 'min' bound.",
+                        issues);
+                }
+
+                if (formula.MaxBound is null)
+                {
+                    AddError(
+                        "invalid-formula-operand",
+                        $"{path}.max",
+                        "Formula kind 'Clamp' requires a 'max' bound.",
+                        issues);
+                }
+
+                if (formula.MinBound?.Kind == FormulaKind.Constant &&
+                    formula.MaxBound?.Kind == FormulaKind.Constant &&
+                    formula.MinBound.Value > formula.MaxBound.Value)
+                {
+                    AddError(
+                        "invalid-formula-bounds",
+                        path,
+                        $"Clamp formula minimum bound ({formula.MinBound.Value}) cannot exceed maximum bound ({formula.MaxBound.Value}).",
+                        issues);
+                }
+
+                break;
+
+            case FormulaKind.CurrentHealth:
+            case FormulaKind.MissingHealth:
+            case FormulaKind.Level:
+                ValidateCombatantFormulaSelector(formula, path, issues);
+                break;
+
+            case FormulaKind.Stat:
+            case FormulaKind.StatStage:
+                ValidateCombatantFormulaSelector(formula, path, issues);
+                if (string.IsNullOrWhiteSpace(formula.StatId))
+                {
+                    AddError(
+                        "invalid-stat-id",
+                        $"{path}.statId",
+                        $"Formula kind '{formula.Kind}' requires a non-empty 'statId'.",
+                        issues);
+                }
+
+                break;
+
+            case FormulaKind.StatStageSum:
+                ValidateCombatantFormulaSelector(formula, path, issues);
+                if (formula.PositiveOnly && formula.NegativeOnly)
+                {
+                    AddError(
+                        "invalid-stat-stage-filter",
+                        path,
+                        "Formula kind 'StatStageSum' cannot set both 'positiveOnly' and 'negativeOnly' to true.",
+                        issues);
+                }
+
+                break;
+
+            case FormulaKind.AffinityMultiplier:
+                ValidateCombatantFormulaSelector(formula, path, issues);
+                if (string.IsNullOrWhiteSpace(formula.AffinityId))
+                {
+                    AddError(
+                        "invalid-affinity-id",
+                        $"{path}.affinityId",
+                        "Formula kind 'AffinityMultiplier' requires a non-empty 'affinityId'.",
+                        issues);
+                }
+
+                break;
+
+            case FormulaKind.TokenRoundsActive:
+                if (!Enum.IsDefined(formula.Actor))
+                {
+                    AddError(
+                        "invalid-formula-selector",
+                        $"{path}.actor",
+                        $"Formula kind '{formula.Kind}' uses undefined actor selector '{formula.Actor}'.",
+                        issues);
+                }
+
+                if (string.IsNullOrWhiteSpace(formula.TokenId))
+                {
+                    AddError(
+                        "invalid-token-id",
+                        $"{path}.tokenId",
+                        $"Formula kind '{formula.Kind}' requires a non-empty 'tokenId'.",
+                        issues);
+                }
+
+                break;
+        }
+    }
+
+    private static void ValidateCombatantFormulaSelector(
+        FormulaExpression formula,
+        string path,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        if (!FormulaExpression.IsCombatantSelector(formula.Actor))
+        {
+            AddError(
+                "invalid-formula-selector",
+                $"{path}.actor",
+                $"Formula kind '{formula.Kind}' requires a combatant actor selector, but '{formula.Actor}' is not a combatant selector.",
                 issues);
         }
     }
@@ -2413,7 +2674,7 @@ public static class ContentPackValidator
     private static void ValidateFormula(
         FormulaExpression? formula,
         string path,
-        ISet<string> tokenIds,
+        FormulaValidationContext context,
         ICollection<ContentPackValidationIssue> issues)
     {
         if (formula is null)
@@ -2421,24 +2682,69 @@ public static class ContentPackValidator
             return;
         }
 
-        ValidatePropertyFormulaNode(formula, path, issues);
+        ValidateFormulaNodeStructure(formula, path, issues);
 
-        if ((formula.Kind is FormulaKind.TokenStacks or FormulaKind.Property) &&
+        if ((formula.Kind is FormulaKind.TokenStacks or FormulaKind.TokenRoundsActive or FormulaKind.Property) &&
             !string.IsNullOrWhiteSpace(formula.TokenId))
         {
             RequireKnown(
-                tokenIds,
-                formula.TokenId,
+                context.TokenIds,
+                formula.TokenId.Trim(),
                 "missing-token",
                 $"{path}.tokenId",
                 $"Formula references missing token '{formula.TokenId}'.",
                 issues);
         }
 
-        ValidateFormula(formula.Left, $"{path}.left", tokenIds, issues);
-        ValidateFormula(formula.Right, $"{path}.right", tokenIds, issues);
-        ValidateFormula(formula.Fallback, $"{path}.fallback", tokenIds, issues);
+        if (formula.Kind == FormulaKind.AffinityMultiplier &&
+            !string.IsNullOrWhiteSpace(formula.AffinityId))
+        {
+            RequireKnown(
+                context.AffinityIds,
+                formula.AffinityId.Trim(),
+                "missing-affinity",
+                $"{path}.affinityId",
+                $"Formula references missing affinity '{formula.AffinityId}'.",
+                issues);
+        }
+
+        if (formula.Kind == FormulaKind.Stat &&
+            !string.IsNullOrWhiteSpace(formula.StatId))
+        {
+            RequireKnown(
+                context.StatIds,
+                formula.StatId.Trim(),
+                "missing-stat",
+                $"{path}.statId",
+                $"Formula references unknown stat '{formula.StatId}'.",
+                issues);
+        }
+
+        if (formula.Kind == FormulaKind.StatStage &&
+            !string.IsNullOrWhiteSpace(formula.StatId))
+        {
+            RequireKnown(
+                context.StageStatIds,
+                formula.StatId.Trim(),
+                "missing-stat",
+                $"{path}.statId",
+                $"Formula references unknown stat '{formula.StatId}'.",
+                issues);
+        }
+
+        ValidateFormula(formula.Left, $"{path}.left", context, issues);
+        ValidateFormula(formula.Right, $"{path}.right", context, issues);
+        ValidateFormula(formula.Operand, $"{path}.value", context, issues);
+        ValidateFormula(formula.MinBound, $"{path}.min", context, issues);
+        ValidateFormula(formula.MaxBound, $"{path}.max", context, issues);
+        ValidateFormula(formula.Fallback, $"{path}.fallback", context, issues);
     }
+
+    private sealed record FormulaValidationContext(
+        ISet<string> TokenIds,
+        ISet<string> AffinityIds,
+        ISet<string> StatIds,
+        ISet<string> StageStatIds);
 
     private static void ValidateGuard(
         GuardExpression? guard,

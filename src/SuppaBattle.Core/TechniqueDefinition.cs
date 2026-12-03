@@ -153,6 +153,8 @@ public sealed class TokenDefinition
 
     public bool ClearOnSwitchOut { get; init; }
 
+    public int? MaxStacks { get; init; }
+
     public string GetDisplayName(string? locale)
     {
         return LocalizedDisplayName.Resolve(DisplayNames, locale, string.Empty, Id);
