@@ -122,6 +122,41 @@ public sealed class CombatantState
         statStages.Clear();
     }
 
+    internal void SetStatStages(IReadOnlyDictionary<string, int> stages)
+    {
+        ArgumentNullException.ThrowIfNull(stages);
+
+        var copy = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (statId, stage) in stages)
+        {
+            var clamped = ClampStatStage(stage);
+            if (clamped != 0)
+            {
+                copy[RulesetDefinition.RequireId(statId, nameof(stages))] = clamped;
+            }
+        }
+
+        statStages.Clear();
+        foreach (var (statId, stage) in copy)
+        {
+            statStages[statId] = stage;
+        }
+    }
+
+    internal int ClearPositiveStatStages()
+    {
+        var positiveKeys = statStages
+            .Where(pair => pair.Value > 0)
+            .Select(pair => pair.Key)
+            .ToArray();
+        foreach (var key in positiveKeys)
+        {
+            statStages.Remove(key);
+        }
+
+        return positiveKeys.Length;
+    }
+
     public int? GetTechniqueResource(string techniqueId)
     {
         return techniqueResources.TryGetValue(techniqueId, out var value) ? value : null;
@@ -142,7 +177,12 @@ public sealed class CombatantState
 
     public bool TrySpendTechniqueResource(TechniqueDefinition technique)
     {
-        if (technique.BaseResource is null || technique.ResourceCost <= 0)
+        return TrySpendTechniqueResource(technique, technique.ResourceCost);
+    }
+
+    internal bool TrySpendTechniqueResource(TechniqueDefinition technique, int effectiveResourceCost)
+    {
+        if (technique.BaseResource is null || effectiveResourceCost <= 0)
         {
             return true;
         }
@@ -152,13 +192,14 @@ public sealed class CombatantState
             current = Math.Max(0, technique.BaseResource.Value);
         }
 
-        if (current < technique.ResourceCost)
+        var minimumRequired = Math.Min(Math.Max(0, technique.ResourceCost), effectiveResourceCost);
+        if (current < minimumRequired)
         {
             techniqueResources[technique.Id] = current;
             return false;
         }
 
-        techniqueResources[technique.Id] = current - technique.ResourceCost;
+        techniqueResources[technique.Id] = (int)Math.Max(0L, (long)current - effectiveResourceCost);
         return true;
     }
 
@@ -237,7 +278,7 @@ public sealed class CombatantState
 
     public StateToken? GetToken(string tokenId) => Tokens.FirstOrDefault(x => string.Equals(x.Id, tokenId, StringComparison.OrdinalIgnoreCase));
 
-    internal void SetAffinities(IEnumerable<string> affinityIds)
+    public void SetAffinities(IEnumerable<string> affinityIds)
     {
         ArgumentNullException.ThrowIfNull(affinityIds);
 
@@ -254,6 +295,31 @@ public sealed class CombatantState
 
         this.affinityIds.Clear();
         this.affinityIds.AddRange(normalized);
+    }
+
+    public bool AddAffinity(string affinityId)
+    {
+        var id = RulesetDefinition.RequireId(affinityId, nameof(affinityId));
+        if (affinityIds.Contains(id, StringComparer.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        affinityIds.Add(id);
+        return true;
+    }
+
+    public bool ClearAffinity(string affinityId)
+    {
+        var id = RulesetDefinition.RequireId(affinityId, nameof(affinityId));
+        var index = affinityIds.FindIndex(x => string.Equals(x, id, StringComparison.OrdinalIgnoreCase));
+        if (index < 0)
+        {
+            return false;
+        }
+
+        affinityIds.RemoveAt(index);
+        return true;
     }
 
     internal void SetTraitSlot(string slotId, string traitId)

@@ -875,6 +875,7 @@ public static class ContentPackValidator
 
             ValidatePropertyAtom(effect, effectPath, issues);
             ValidateInterceptionAndSourceTagAtom(effect, effectPath, issues);
+            ValidateCombatMutationAtomStructure(effect, effectPath, issues);
             ValidateFormulaStructure(effect.Amount, $"{effectPath}.amount", issues);
             ValidateFormulaStructure(effect.ChancePercent, $"{effectPath}.chancePercent", issues);
             ValidateGuardStructure(effect.Guard, $"{effectPath}.guard", issues);
@@ -1770,7 +1771,17 @@ public static class ContentPackValidator
             AtomKind.QueueContinuation or
             AtomKind.SwitchActive or
             AtomKind.ForceSwitch or
-            AtomKind.TransferTokens);
+            AtomKind.TransferTokens or
+            AtomKind.SetTraitSlot or
+            AtomKind.SwapTraitSlot or
+            AtomKind.SetAffinities or
+            AtomKind.AddAffinity or
+            AtomKind.ClearAffinity or
+            AtomKind.ModifyResource or
+            AtomKind.TransferStatStages or
+            AtomKind.CopyStatStages or
+            AtomKind.StealPositiveStatStages or
+            AtomKind.ReverseActionOrder);
     }
 
     private static bool TechniqueAppliesTokenToSideOrField(TechniqueDefinition technique)
@@ -2337,7 +2348,7 @@ public static class ContentPackValidator
         {
             RequireKnown(
                 effectContext.TraitSlotIds,
-                effect.TraitSlotId,
+                effect.TraitSlotId.Trim(),
                 "missing-trait-slot",
                 $"{path}.traitSlotId",
                 $"Effect references missing trait slot '{effect.TraitSlotId}'.",
@@ -2367,6 +2378,8 @@ public static class ContentPackValidator
 
         ValidatePropertyAtom(effect, path, issues);
         ValidateInterceptionAndSourceTagAtom(effect, path, issues);
+        ValidateCombatMutationAtomStructure(effect, path, issues);
+        ValidateCombatMutationAtomReferences(effect, path, effectContext, issues);
         ValidateFormula(effect.Amount, $"{path}.amount", effectContext.FormulaContext, issues);
         ValidateFormula(effect.ChancePercent, $"{path}.chancePercent", effectContext.FormulaContext, issues);
         ValidateGuard(effect.Guard, $"{path}.guard", effectContext, issues);
@@ -2551,6 +2564,387 @@ public static class ContentPackValidator
         }
     }
 
+    private static void ValidateCombatMutationAtomStructure(
+        EffectAtom effect,
+        string path,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        switch (effect.Kind)
+        {
+            case AtomKind.SetTraitSlot:
+                ValidateCombatantOrTeamAtomSelector(effect.Target, $"{path}.target", effect.Kind, issues);
+                if (string.IsNullOrWhiteSpace(effect.TraitSlotId))
+                {
+                    AddError("invalid-trait-slot-id", $"{path}.traitSlotId", "SetTraitSlot effect requires a non-empty 'traitSlotId'.", issues);
+                }
+
+                var hasTraitId = !string.IsNullOrWhiteSpace(effect.TraitId);
+                var hasSource = effect.SourceActor.HasValue;
+                if (hasTraitId == hasSource)
+                {
+                    AddError("invalid-trait-atom", path, "SetTraitSlot effect requires either 'traitId' or 'sourceActor' (and not both).", issues);
+                }
+
+                if (effect.SourceActor is { } setTraitSource)
+                {
+                    ValidateSingleCombatantAtomSelector(setTraitSource, $"{path}.sourceActor", effect.Kind, issues);
+                }
+
+                break;
+
+            case AtomKind.SwapTraitSlot:
+                ValidateSingleCombatantAtomSelector(effect.Target, $"{path}.target", effect.Kind, issues);
+                if (effect.SourceActor is { } swapSource)
+                {
+                    ValidateSingleCombatantAtomSelector(swapSource, $"{path}.sourceActor", effect.Kind, issues);
+                }
+
+                if (string.IsNullOrWhiteSpace(effect.TraitSlotId))
+                {
+                    AddError("invalid-trait-slot-id", $"{path}.traitSlotId", "SwapTraitSlot effect requires a non-empty 'traitSlotId'.", issues);
+                }
+
+                break;
+
+            case AtomKind.SuppressTraits:
+                if (effect.Target != ActorSelector.Field && !FormulaExpression.IsCombatantSelector(effect.Target))
+                {
+                    AddError(
+                        "invalid-atom-selector",
+                        $"{path}.target",
+                        $"SuppressTraits effect requires a single combatant selector or 'Field', not '{effect.Target}'.",
+                        issues);
+                }
+
+                if (effect.TraitSlotId is not null && string.IsNullOrWhiteSpace(effect.TraitSlotId))
+                {
+                    AddError("invalid-trait-slot-id", $"{path}.traitSlotId", "SuppressTraits effect cannot specify a blank 'traitSlotId'.", issues);
+                }
+
+                if (effect.TraitTag is not null && string.IsNullOrWhiteSpace(effect.TraitTag))
+                {
+                    AddError("invalid-trait-tag", $"{path}.traitTag", "SuppressTraits effect cannot specify a blank 'traitTag'.", issues);
+                }
+
+                break;
+
+            case AtomKind.SetAffinities:
+                ValidateCombatantOrTeamAtomSelector(effect.Target, $"{path}.target", effect.Kind, issues);
+                var hasAffinities = effect.AffinityIds.Count > 0;
+                var hasAffSource = effect.SourceActor.HasValue;
+                if (hasAffinities == hasAffSource)
+                {
+                    AddError("invalid-affinity-atom", path, "SetAffinities effect requires either non-empty 'affinityIds' or 'sourceActor' (and not both).", issues);
+                }
+
+                for (var index = 0; index < effect.AffinityIds.Count; index++)
+                {
+                    if (string.IsNullOrWhiteSpace(effect.AffinityIds[index]))
+                    {
+                        AddError("invalid-affinity-id", $"{path}.affinityIds[{index}]", "SetAffinities effect cannot contain a blank affinity id.", issues);
+                    }
+                }
+
+                if (effect.SourceActor is { } affSource)
+                {
+                    ValidateSingleCombatantAtomSelector(affSource, $"{path}.sourceActor", effect.Kind, issues);
+                }
+
+                break;
+
+            case AtomKind.AddAffinity:
+            case AtomKind.ClearAffinity:
+                ValidateCombatantOrTeamAtomSelector(effect.Target, $"{path}.target", effect.Kind, issues);
+                if (string.IsNullOrWhiteSpace(effect.AffinityId))
+                {
+                    AddError("invalid-affinity-id", $"{path}.affinityId", $"{effect.Kind} effect requires a non-empty 'affinityId'.", issues);
+                }
+
+                break;
+
+            case AtomKind.ModifyResource:
+                ValidateCombatantOrTeamAtomSelector(effect.Target, $"{path}.target", effect.Kind, issues);
+                if (effect.Amount is null)
+                {
+                    AddError("invalid-resource-atom", $"{path}.amount", "ModifyResource effect requires an 'amount' formula.", issues);
+                }
+
+                if (!Enum.IsDefined(effect.ResourceScope))
+                {
+                    AddError("invalid-resource-atom", $"{path}.techniqueScope", $"ModifyResource uses undefined techniqueScope '{effect.ResourceScope}'.", issues);
+                }
+                else if (effect.ResourceScope == ResourceTechniqueScope.Specific && string.IsNullOrWhiteSpace(effect.TechniqueId))
+                {
+                    AddError("invalid-technique-id", $"{path}.techniqueId", "ModifyResource with techniqueScope 'Specific' requires a non-empty 'techniqueId'.", issues);
+                }
+                else if (effect.ResourceScope != ResourceTechniqueScope.Specific && effect.TechniqueId is not null)
+                {
+                    AddError("invalid-resource-atom", $"{path}.techniqueId", $"ModifyResource cannot specify 'techniqueId' when techniqueScope is '{effect.ResourceScope}'.", issues);
+                }
+
+                break;
+
+            case AtomKind.ModifyResourceCost:
+                if (effect.Phase != EffectPhase.BeforeAction)
+                {
+                    AddError("invalid-atom-phase", $"{path}.phase", $"ModifyResourceCost effect requires phase 'BeforeAction', not '{effect.Phase}'.", issues);
+                }
+
+                if (effect.Amount is null)
+                {
+                    AddError("invalid-resource-atom", $"{path}.amount", "ModifyResourceCost effect requires an 'amount' formula.", issues);
+                }
+
+                break;
+
+            case AtomKind.TransferStatStages:
+            case AtomKind.CopyStatStages:
+            case AtomKind.StealPositiveStatStages:
+                ValidateSingleCombatantAtomSelector(effect.Target, $"{path}.target", effect.Kind, issues);
+                if (effect.SourceActor is { } stageSource)
+                {
+                    ValidateSingleCombatantAtomSelector(stageSource, $"{path}.sourceActor", effect.Kind, issues);
+                }
+
+                break;
+
+            case AtomKind.ModifyChance:
+                if (effect.Phase is not (EffectPhase.BeforeAction or EffectPhase.BeforeAccuracy or EffectPhase.DetermineHitCount or EffectPhase.ModifyDamage or EffectPhase.AfterHit or EffectPhase.AfterAction))
+                {
+                    AddError("invalid-atom-phase", $"{path}.phase", $"ModifyChance effect requires an action phase, not '{effect.Phase}'.", issues);
+                }
+
+                if (effect.Amount is null)
+                {
+                    AddError("invalid-chance-atom", $"{path}.amount", "ModifyChance effect requires an 'amount' formula.", issues);
+                }
+
+                break;
+
+            case AtomKind.ModifyBasePower:
+                if (effect.Phase is not (EffectPhase.BeforeAction or EffectPhase.BeforeAccuracy or EffectPhase.DetermineHitCount or EffectPhase.AfterHit))
+                {
+                    AddError(
+                        "invalid-atom-phase",
+                        $"{path}.phase",
+                        $"ModifyBasePower effect requires phase BeforeAction, BeforeAccuracy, DetermineHitCount, or AfterHit, not '{effect.Phase}'.",
+                        issues);
+                }
+
+                if (effect.Amount is null)
+                {
+                    AddError("invalid-base-power-atom", $"{path}.amount", "ModifyBasePower effect requires an 'amount' formula.", issues);
+                }
+
+                break;
+
+            case AtomKind.OverrideTechniqueAffinity:
+                if (effect.Phase is not (EffectPhase.BeforeAction or EffectPhase.BeforeAccuracy or EffectPhase.DetermineHitCount or EffectPhase.AfterHit))
+                {
+                    AddError(
+                        "invalid-atom-phase",
+                        $"{path}.phase",
+                        $"OverrideTechniqueAffinity effect requires phase BeforeAction, BeforeAccuracy, DetermineHitCount, or AfterHit, not '{effect.Phase}'.",
+                        issues);
+                }
+
+                var hasOverrideAffinity = !string.IsNullOrWhiteSpace(effect.AffinityId);
+                var hasOverrideSource = effect.SourceActor.HasValue;
+                if (hasOverrideAffinity == hasOverrideSource)
+                {
+                    AddError("invalid-affinity-atom", path, "OverrideTechniqueAffinity effect requires either 'affinityId' or 'sourceActor' (and not both).", issues);
+                }
+
+                if (effect.SourceActor is { } overrideAffSource)
+                {
+                    ValidateSingleCombatantAtomSelector(overrideAffSource, $"{path}.sourceActor", effect.Kind, issues);
+                }
+
+                break;
+
+            case AtomKind.OverrideOffenseStat:
+            case AtomKind.OverrideDefenseStat:
+                if (effect.Phase is not (EffectPhase.BeforeAction or EffectPhase.BeforeAccuracy or EffectPhase.DetermineHitCount or EffectPhase.AfterHit))
+                {
+                    AddError(
+                        "invalid-atom-phase",
+                        $"{path}.phase",
+                        $"{effect.Kind} effect requires phase BeforeAction, BeforeAccuracy, DetermineHitCount, or AfterHit, not '{effect.Phase}'.",
+                        issues);
+                }
+
+                if (string.IsNullOrWhiteSpace(effect.StatId))
+                {
+                    AddError("invalid-stat-id", $"{path}.statId", $"{effect.Kind} effect requires a non-empty 'statId'.", issues);
+                }
+
+                if (effect.SourceActor is { } overrideStatSource)
+                {
+                    ValidateSingleCombatantAtomSelector(overrideStatSource, $"{path}.sourceActor", effect.Kind, issues);
+                }
+
+                break;
+
+            case AtomKind.BypassTokenTag:
+                if (effect.Phase is not (EffectPhase.BeforeAction or EffectPhase.BeforeAccuracy or EffectPhase.DetermineHitCount or EffectPhase.ModifyDamage))
+                {
+                    AddError(
+                        "invalid-atom-phase",
+                        $"{path}.phase",
+                        $"BypassTokenTag effect requires phase BeforeAction, BeforeAccuracy, DetermineHitCount, or ModifyDamage, not '{effect.Phase}'.",
+                        issues);
+                }
+
+                if (string.IsNullOrWhiteSpace(effect.TokenTag))
+                {
+                    AddError("invalid-token-tag", $"{path}.tokenTag", "BypassTokenTag effect requires a non-empty 'tokenTag'.", issues);
+                }
+
+                break;
+
+            case AtomKind.ReverseActionOrder:
+                if (effect.Phase != EffectPhase.PlanPriority)
+                {
+                    AddError("invalid-atom-phase", $"{path}.phase", $"ReverseActionOrder effect requires phase 'PlanPriority', not '{effect.Phase}'.", issues);
+                }
+
+                break;
+
+            case AtomKind.PreserveHealthFloor:
+            case AtomKind.ActivateTrait:
+            case AtomKind.SetTechniqueLock:
+            case AtomKind.ForceSwitch:
+            case AtomKind.BlockTokenApplication:
+                if (FormulaExpression.IsMultiCombatantSelector(effect.Target))
+                {
+                    AddError(
+                        "invalid-atom-selector",
+                        $"{path}.target",
+                        $"Effect kind '{effect.Kind}' does not support multi-combatant selector '{effect.Target}'.",
+                        issues);
+                }
+
+                break;
+        }
+    }
+
+    private static void ValidateCombatMutationAtomReferences(
+        EffectAtom effect,
+        string path,
+        EffectValidationContext effectContext,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        if (effect.Kind == AtomKind.SetTraitSlot && !string.IsNullOrWhiteSpace(effect.TraitId))
+        {
+            var trimmedTraitId = effect.TraitId.Trim();
+            RequireKnown(
+                effectContext.TraitIds,
+                trimmedTraitId,
+                "missing-trait",
+                $"{path}.traitId",
+                $"Effect references missing trait '{effect.TraitId}'.",
+                issues);
+
+            if (!string.IsNullOrWhiteSpace(effect.TraitSlotId) &&
+                effectContext.TraitsById.TryGetValue(trimmedTraitId, out var trait) &&
+                !string.Equals(trait.SlotId, effect.TraitSlotId.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                AddError(
+                    "trait-slot-mismatch",
+                    $"{path}.traitId",
+                    $"Effect assigns trait '{trimmedTraitId}' to slot '{effect.TraitSlotId}', but the trait belongs to slot '{trait.SlotId}'.",
+                    issues);
+            }
+        }
+
+        if (effect.Kind == AtomKind.SetAffinities)
+        {
+            for (var index = 0; index < effect.AffinityIds.Count; index++)
+            {
+                var affinityId = effect.AffinityIds[index];
+                if (!string.IsNullOrWhiteSpace(affinityId))
+                {
+                    RequireKnown(
+                        effectContext.FormulaContext.AffinityIds,
+                        affinityId.Trim(),
+                        "missing-affinity",
+                        $"{path}.affinityIds[{index}]",
+                        $"Effect references missing affinity '{affinityId}'.",
+                        issues);
+                }
+            }
+        }
+
+        if (effect.Kind is AtomKind.AddAffinity or AtomKind.ClearAffinity or AtomKind.OverrideTechniqueAffinity &&
+            !string.IsNullOrWhiteSpace(effect.AffinityId))
+        {
+            RequireKnown(
+                effectContext.FormulaContext.AffinityIds,
+                effect.AffinityId.Trim(),
+                "missing-affinity",
+                $"{path}.affinityId",
+                $"Effect references missing affinity '{effect.AffinityId}'.",
+                issues);
+        }
+
+        if (effect.Kind == AtomKind.ModifyResource &&
+            effect.ResourceScope == ResourceTechniqueScope.Specific &&
+            !string.IsNullOrWhiteSpace(effect.TechniqueId))
+        {
+            RequireKnown(
+                effectContext.TechniqueIds,
+                effect.TechniqueId.Trim(),
+                "missing-technique",
+                $"{path}.techniqueId",
+                $"Effect references missing technique '{effect.TechniqueId}'.",
+                issues);
+        }
+
+        if (effect.Kind is AtomKind.OverrideOffenseStat or AtomKind.OverrideDefenseStat &&
+            !string.IsNullOrWhiteSpace(effect.StatId))
+        {
+            RequireKnown(
+                effectContext.FormulaContext.StatIds,
+                effect.StatId.Trim(),
+                "missing-stat",
+                $"{path}.statId",
+                $"Effect references unknown stat '{effect.StatId}'.",
+                issues);
+        }
+    }
+
+    private static void ValidateSingleCombatantAtomSelector(
+        ActorSelector selector,
+        string path,
+        AtomKind kind,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        if (!FormulaExpression.IsCombatantSelector(selector))
+        {
+            AddError(
+                "invalid-atom-selector",
+                path,
+                $"Effect kind '{kind}' requires a single combatant selector, not '{selector}'.",
+                issues);
+        }
+    }
+
+    private static void ValidateCombatantOrTeamAtomSelector(
+        ActorSelector selector,
+        string path,
+        AtomKind kind,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        if (!FormulaExpression.IsCombatantSelector(selector) && !FormulaExpression.IsMultiCombatantSelector(selector))
+        {
+            AddError(
+                "invalid-atom-selector",
+                path,
+                $"Effect kind '{kind}' requires a combatant or team selector, not '{selector}'.",
+                issues);
+        }
+    }
+
     private static void ValidateFormulaStructure(
         FormulaExpression? formula,
         string path,
@@ -2588,6 +2982,26 @@ public static class ContentPackValidator
         switch (formula.Kind)
         {
             case FormulaKind.Property:
+                if (FormulaExpression.IsMultiCombatantSelector(formula.Actor))
+                {
+                    AddError(
+                        "invalid-formula-selector",
+                        $"{path}.actor",
+                        $"Formula kind '{formula.Kind}' does not support multi-combatant selector '{formula.Actor}'.",
+                        issues);
+                }
+
+                if (string.IsNullOrWhiteSpace(formula.PropertyKey))
+                {
+                    AddError(
+                        "invalid-property-key",
+                        $"{path}.key",
+                        $"Formula kind '{formula.Kind}' requires a non-empty 'key'.",
+                        issues);
+                }
+
+                break;
+
             case FormulaKind.TechniqueProperty:
             case FormulaKind.TraitProperty:
                 if (string.IsNullOrWhiteSpace(formula.PropertyKey))
@@ -2596,6 +3010,19 @@ public static class ContentPackValidator
                         "invalid-property-key",
                         $"{path}.key",
                         $"Formula kind '{formula.Kind}' requires a non-empty 'key'.",
+                        issues);
+                }
+
+                break;
+
+            case FormulaKind.MaxHealth:
+            case FormulaKind.TokenStacks:
+                if (FormulaExpression.IsMultiCombatantSelector(formula.Actor))
+                {
+                    AddError(
+                        "invalid-formula-selector",
+                        $"{path}.actor",
+                        $"Formula kind '{formula.Kind}' does not support multi-combatant selector '{formula.Actor}'.",
                         issues);
                 }
 
@@ -2734,6 +3161,14 @@ public static class ContentPackValidator
                         $"Formula kind '{formula.Kind}' uses undefined actor selector '{formula.Actor}'.",
                         issues);
                 }
+                else if (FormulaExpression.IsMultiCombatantSelector(formula.Actor))
+                {
+                    AddError(
+                        "invalid-formula-selector",
+                        $"{path}.actor",
+                        $"Formula kind '{formula.Kind}' does not support multi-combatant selector '{formula.Actor}'.",
+                        issues);
+                }
 
                 if (string.IsNullOrWhiteSpace(formula.TokenId))
                 {
@@ -2832,6 +3267,35 @@ public static class ContentPackValidator
         switch (guard.Kind)
         {
             case GuardKind.PropertyEquals:
+                if (FormulaExpression.IsMultiCombatantSelector(guard.Actor))
+                {
+                    AddError(
+                        "invalid-guard-selector",
+                        $"{path}.actor",
+                        $"Guard kind '{guard.Kind}' does not support multi-combatant selector '{guard.Actor}'.",
+                        issues);
+                }
+
+                if (string.IsNullOrWhiteSpace(guard.PropertyKey))
+                {
+                    AddError(
+                        "invalid-property-key",
+                        $"{path}.key",
+                        $"Guard kind '{guard.Kind}' requires a non-empty 'key'.",
+                        issues);
+                }
+
+                if (!guard.PropertyValue.HasValue)
+                {
+                    AddError(
+                        "invalid-property-value",
+                        $"{path}.value",
+                        $"Guard kind '{guard.Kind}' requires a 'value'.",
+                        issues);
+                }
+
+                break;
+
             case GuardKind.TechniquePropertyEquals:
             case GuardKind.TraitPropertyEquals:
                 if (string.IsNullOrWhiteSpace(guard.PropertyKey))
@@ -2849,6 +3313,22 @@ public static class ContentPackValidator
                         "invalid-property-value",
                         $"{path}.value",
                         $"Guard kind '{guard.Kind}' requires a 'value'.",
+                        issues);
+                }
+
+                break;
+
+            case GuardKind.ActorHealthAtOrBelowFraction:
+            case GuardKind.ActorHealthAtOrAboveFraction:
+            case GuardKind.ActorReceivedTokenThisAction:
+            case GuardKind.ActorHadStatStageLoweredThisAction:
+            case GuardKind.TechniqueLockMismatch:
+                if (FormulaExpression.IsMultiCombatantSelector(guard.Actor))
+                {
+                    AddError(
+                        "invalid-guard-selector",
+                        $"{path}.actor",
+                        $"Guard kind '{guard.Kind}' does not support multi-combatant selector '{guard.Actor}'.",
                         issues);
                 }
 

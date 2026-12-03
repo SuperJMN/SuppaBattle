@@ -215,6 +215,12 @@ public interface IBattleOperations
 
     void ResetStatStages(string combatantId);
 
+    int TransferStatStages(string fromCombatantId, string toCombatantId);
+
+    int CopyStatStages(string fromCombatantId, string toCombatantId);
+
+    int StealPositiveStatStages(string fromCombatantId, string toCombatantId, string? sourceId = null);
+
     bool ForceSwitch(
         string combatantId,
         ForceSwitchReplacementPolicy replacementPolicy = ForceSwitchReplacementPolicy.FirstLiving,
@@ -224,7 +230,13 @@ public interface IBattleOperations
 
     string? ClearTraitSlot(string combatantId, string slotId);
 
+    bool SwapTraitSlot(string firstCombatantId, string secondCombatantId, string slotId);
+
     void SetAffinities(string combatantId, IReadOnlyList<string> affinityIds);
+
+    bool AddAffinity(string combatantId, string affinityId);
+
+    bool ClearAffinity(string combatantId, string affinityId);
 
     int ModifyResource(string combatantId, string techniqueId, int delta);
 

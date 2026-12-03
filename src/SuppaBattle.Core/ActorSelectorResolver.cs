@@ -16,6 +16,94 @@ internal static class ActorSelectorResolver
         };
     }
 
+    public static CombatantState? ResolveRelayDestination(ActorSelector selector, RuleExecutionContext context)
+    {
+        if (selector == ActorSelector.Incoming)
+        {
+            return context.Incoming ?? ResolveLivingSameSideIncomingFromChoice(context);
+        }
+
+        return ResolveActor(selector, context);
+    }
+
+    public static IReadOnlyList<CombatantState> ResolveActors(ActorSelector selector, RuleExecutionContext context)
+    {
+        switch (selector)
+        {
+            case ActorSelector.UserBench:
+                return ResolveSideCombatants(context, context.User.SideId, includeActive: false);
+            case ActorSelector.UserTeam:
+                return ResolveSideCombatants(context, context.User.SideId, includeActive: true);
+            default:
+                var actor = ResolveActor(selector, context);
+                return actor is null ? [] : [actor];
+        }
+    }
+
+    public static IReadOnlyList<BattleTarget> ResolveTargets(
+        ActorSelector selector,
+        string? tokenId,
+        RuleExecutionContext context)
+    {
+        var normalizedTokenId = string.IsNullOrWhiteSpace(tokenId) ? null : tokenId.Trim();
+        if (FormulaExpression.IsMultiCombatantSelector(selector))
+        {
+            var actors = ResolveActors(selector, context);
+            if (actors.Count == 0)
+            {
+                return [];
+            }
+
+            var targets = new BattleTarget[actors.Count];
+            for (var index = 0; index < actors.Count; index++)
+            {
+                targets[index] = normalizedTokenId is null
+                    ? BattleTarget.Combatant(actors[index].Id)
+                    : BattleTarget.CombatantToken(actors[index].Id, normalizedTokenId);
+            }
+
+            return targets;
+        }
+
+        return TryResolveTarget(selector, tokenId, context, out var target) ? [target] : [];
+    }
+
+    private static CombatantState? ResolveLivingSameSideIncomingFromChoice(RuleExecutionContext context)
+    {
+        var incomingId = context.Action.Choice.IncomingCombatantId;
+        if (string.IsNullOrWhiteSpace(incomingId))
+        {
+            return null;
+        }
+
+        var trimmed = incomingId.Trim();
+        var candidate = context.Runtime.State.Combatants
+            .FirstOrDefault(c => string.Equals(c.Id, trimmed, StringComparison.OrdinalIgnoreCase));
+        if (candidate is null ||
+            candidate.IsDefeated ||
+            string.Equals(candidate.Id, context.User.Id, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(candidate.SideId, context.User.SideId, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        return candidate;
+    }
+
+    private static CombatantState[] ResolveSideCombatants(
+        RuleExecutionContext context,
+        string sideId,
+        bool includeActive)
+    {
+        var state = context.Runtime.State;
+        return state.Combatants
+            .Where(c =>
+                string.Equals(c.SideId, sideId, StringComparison.OrdinalIgnoreCase) &&
+                !c.IsDefeated &&
+                (includeActive || !state.IsActiveCombatant(c.Id)))
+            .ToArray();
+    }
+
     public static CombatantState? ResolveOpponentActive(RuleExecutionContext context)
     {
         var sideId = context.SourceOwnerId is not null

@@ -60,7 +60,25 @@ public sealed class BattleEngine
             AtomKind.SetProperty or
             AtomKind.ClearProperty or
             AtomKind.CancelProposal or
-            AtomKind.ModifyStatStageDelta => true,
+            AtomKind.ModifyStatStageDelta or
+            AtomKind.SetTraitSlot or
+            AtomKind.SwapTraitSlot or
+            AtomKind.SuppressTraits or
+            AtomKind.SetAffinities or
+            AtomKind.AddAffinity or
+            AtomKind.ClearAffinity or
+            AtomKind.ModifyResource or
+            AtomKind.ModifyResourceCost or
+            AtomKind.TransferStatStages or
+            AtomKind.CopyStatStages or
+            AtomKind.StealPositiveStatStages or
+            AtomKind.ModifyChance or
+            AtomKind.ModifyBasePower or
+            AtomKind.OverrideTechniqueAffinity or
+            AtomKind.OverrideOffenseStat or
+            AtomKind.OverrideDefenseStat or
+            AtomKind.BypassTokenTag or
+            AtomKind.ReverseActionOrder => true,
             _ => false,
         };
     }
@@ -80,7 +98,12 @@ public sealed class BattleEngine
             runtime.RegisterPlan(action.UserId, action.Technique);
         }
 
-        foreach (var action in planned.OrderByDescending(x => x.Priority).ThenByDescending(x => x.ActionStat).ThenBy(x => x.Sequence))
+        var reverseActionOrder = planned.Any(x => x.ReverseActionOrder);
+        var ordered = reverseActionOrder
+            ? planned.OrderByDescending(x => x.Priority).ThenBy(x => x.ActionStat).ThenBy(x => x.Sequence)
+            : planned.OrderByDescending(x => x.Priority).ThenByDescending(x => x.ActionStat).ThenBy(x => x.Sequence);
+
+        foreach (var action in ordered)
         {
             ExecuteAction(action, operations);
             runtime.MarkActed(action.UserId);
@@ -186,7 +209,12 @@ public sealed class BattleEngine
         };
 
         ApplyEffects(EffectPhase.PlanPriority, context, includeTechnique: true);
-        return action with { Priority = context.Priority, ActionStat = context.ActionStat };
+        return action with
+        {
+            Priority = context.Priority,
+            ActionStat = context.ActionStat,
+            ReverseActionOrder = context.ReverseActionOrder,
+        };
     }
 
     private TechniqueDefinition? ResolveResourceFallback(CombatantState user, TechniqueDefinition selectedTechnique)
@@ -261,7 +289,10 @@ public sealed class BattleEngine
             Incoming: null,
             SourceOwnerId: null,
             SourceSideId: null,
-            SourceToken: null);
+            SourceToken: null)
+        {
+            ResourceCost = Math.Max(0, technique.ResourceCost),
+        };
 
         ApplyEffects(EffectPhase.BeforeAction, context, includeTechnique: true);
         if (context.ActionBlocked)
@@ -274,7 +305,7 @@ public sealed class BattleEngine
         {
             operations.EmitEvent(BattleEventKind.ResourceFallbackUsed, action.UserId, target?.Id, technique.Id, action.ResourceFallbackSourceId);
         }
-        else if (!operations.TrySpendTechniqueResource(user.Id, technique))
+        else if (!operations.TrySpendTechniqueResource(user.Id, technique, Math.Max(0, context.ResourceCost)))
         {
             operations.EmitEvent(BattleEventKind.ActionFailed, action.UserId, target?.Id, technique.Id, "resource.empty");
             return;
@@ -300,7 +331,8 @@ public sealed class BattleEngine
             return;
         }
 
-        if (IsBlockedByNonDamagingAffinityImmunity(technique, target))
+        var effectiveDealsDamage = EffectiveDealsDamage(technique, context);
+        if (IsBlockedByNonDamagingAffinityImmunity(technique, target, context, effectiveDealsDamage))
         {
             operations.EmitEvent(BattleEventKind.TechniqueHadNoEffect, action.UserId, target!.Id, technique.Id);
             ApplyEffects(EffectPhase.AfterAction, context, includeTechnique: false);
@@ -318,7 +350,7 @@ public sealed class BattleEngine
         }
 
         context.ActionHit = true;
-        if (target is not null && technique.DealsDamage)
+        if (target is not null && effectiveDealsDamage)
         {
             ResolveDamage(action, user, target, operations, context);
         }
@@ -363,6 +395,7 @@ public sealed class BattleEngine
 
         var damageOrigin = new DamageOrigin(user.Id, NormalizeOptionalOriginId(technique.CategoryId));
         var damageSequence = operations.BeginDamageSequence(technique);
+        var preHitChanceMultiplier = context.ChanceMultiplier;
         for (var hit = 1; hit <= Math.Clamp(context.HitCount, 1, MaximumHitCount); hit++)
         {
             if (target.IsDefeated)
@@ -370,78 +403,95 @@ public sealed class BattleEngine
                 break;
             }
 
-            context.HitNumber = hit;
-            var ignoreUnfavorableStagesOnCrit = ruleset.DamageModel.CriticalIgnoresUnfavorableStages;
-            var isCritical = ignoreUnfavorableStagesOnCrit && RollCriticalHit(context.CriticalStage, operations);
-            var ignoreUnfavorableStages = ignoreUnfavorableStagesOnCrit && isCritical;
-
-            var offenseStatId = ruleset.StatSchema.GetOffenseStat(technique.CategoryId);
-            var defenseStatId = ruleset.StatSchema.GetDefenseStat(technique.CategoryId);
-            var offense = GetDamageOffenseStat(user, offenseStatId, ignoreUnfavorableStages);
-            var defense = GetDamageDefenseStat(target, defenseStatId, ignoreUnfavorableStages);
-            var baseDamage = CalculateBaseDamage(technique, user, offense, defense);
-            var affinity = ruleset.GetAffinityMultiplierBreakdown(
-                technique.AffinityId,
-                target.AffinityIds,
-                technique.AffinityMultiplierOverrides);
-            var modifiers = new List<CalculationModifier>();
-            var finalDamage = CalculateModifiedDamage(technique, user, baseDamage, affinity, modifiers);
-            context.DamageValue = finalDamage;
-            context.DamageModifiers = modifiers;
-            ApplyEffects(EffectPhase.ModifyDamage, context, includeTechnique: true);
-            finalDamage = Math.Max(0, FloorToInt32(context.DamageValue));
-
-            if (!ignoreUnfavorableStagesOnCrit)
+            context.ChanceMultiplier = preHitChanceMultiplier;
+            try
             {
-                isCritical = RollCriticalHit(context.CriticalStage, operations);
+                context.HitNumber = hit;
+                var ignoreUnfavorableStagesOnCrit = ruleset.DamageModel.CriticalIgnoresUnfavorableStages;
+                var isCritical = ignoreUnfavorableStagesOnCrit && RollCriticalHit(context.CriticalStage, operations);
+                var ignoreUnfavorableStages = ignoreUnfavorableStagesOnCrit && isCritical;
+
+                var offenseStatId = context.OffenseStatOverrideId ?? ruleset.StatSchema.GetOffenseStat(technique.CategoryId);
+                var offenseActor = context.OffenseStatOverrideActor is { } offenseSelector
+                    ? ActorSelectorResolver.ResolveActor(offenseSelector, context) ?? user
+                    : user;
+                var defenseStatId = context.DefenseStatOverrideId ?? ruleset.StatSchema.GetDefenseStat(technique.CategoryId);
+                var defenseActor = context.DefenseStatOverrideActor is { } defenseSelector
+                    ? ActorSelectorResolver.ResolveActor(defenseSelector, context) ?? target
+                    : target;
+                var offense = GetDamageOffenseStat(offenseActor, offenseStatId, ignoreUnfavorableStages);
+                var defense = GetDamageDefenseStat(defenseActor, defenseStatId, ignoreUnfavorableStages);
+                var effectivePower = context.EffectiveBasePower ?? technique.Power;
+                var effectiveAffinityId = context.EffectiveTechniqueAffinityId;
+                var baseDamage = CalculateBaseDamage(effectivePower, user, offense, defense);
+                var affinity = ruleset.GetAffinityMultiplierBreakdown(
+                    effectiveAffinityId,
+                    target.AffinityIds,
+                    technique.AffinityMultiplierOverrides);
+                var modifiers = new List<CalculationModifier>();
+                var finalDamage = CalculateModifiedDamage(effectiveAffinityId, user, baseDamage, affinity, modifiers);
+                context.DamageValue = finalDamage;
+                context.DamageModifiers = modifiers;
+                ApplyPreModifyDamageBypassMultipliers(context, target);
+                ApplyEffects(EffectPhase.ModifyDamage, context, includeTechnique: true);
+                finalDamage = Math.Max(0, FloorToInt32(context.DamageValue));
+
+                if (!ignoreUnfavorableStagesOnCrit)
+                {
+                    isCritical = RollCriticalHit(context.CriticalStage, operations);
+                }
+
+                if (finalDamage > 0 && isCritical)
+                {
+                    var before = finalDamage;
+                    finalDamage = Math.Max(1, ScaleDamageWithFloor(before, ruleset.DamageModel.CriticalMultiplier, preserveMinimumOneForPositiveFactor: true));
+                    modifiers.Add(new CalculationModifier("critical.multiplier", before, finalDamage, ruleset.DamageModel.CriticalMultiplier));
+                }
+
+                if (TryGetDamageVarianceRange(out var minVariance, out var maxVariance) && finalDamage > 0)
+                {
+                    var factor = RollDamageVariance(minVariance, maxVariance, operations);
+                    var before = finalDamage;
+                    finalDamage = ScaleDamageWithFloor(before, factor, preserveMinimumOneForPositiveFactor: true);
+                    modifiers.Add(new CalculationModifier("damage.variance", before, finalDamage, factor));
+                }
+
+                operations.RecordCalculation(new CalculationTrace(
+                    CalculationKind.Damage,
+                    user.Id,
+                    target.Id,
+                    technique.Id,
+                    baseDamage,
+                    finalDamage,
+                    modifiers,
+                    hit));
+
+                var applied = damageSequence.DealDamage(target.Id, finalDamage, technique.Id, damageOrigin);
+                operations.Runtime.LastDamage = applied;
+                context.DamageDealt = SaturatingAddInt32(context.DamageDealt, applied);
+
+                ApplyEffects(EffectPhase.AfterHit, context, includeTechnique: true);
+                if (applied == 0 && finalDamage == 0)
+                {
+                    operations.EmitEvent(BattleEventKind.TechniqueHadNoEffect, user.Id, target.Id, technique.Id);
+                }
             }
-
-            if (finalDamage > 0 && isCritical)
+            finally
             {
-                var before = finalDamage;
-                finalDamage = Math.Max(1, ScaleDamageWithFloor(before, ruleset.DamageModel.CriticalMultiplier, preserveMinimumOneForPositiveFactor: true));
-                modifiers.Add(new CalculationModifier("critical.multiplier", before, finalDamage, ruleset.DamageModel.CriticalMultiplier));
-            }
-
-            if (TryGetDamageVarianceRange(out var minVariance, out var maxVariance) && finalDamage > 0)
-            {
-                var factor = RollDamageVariance(minVariance, maxVariance, operations);
-                var before = finalDamage;
-                finalDamage = ScaleDamageWithFloor(before, factor, preserveMinimumOneForPositiveFactor: true);
-                modifiers.Add(new CalculationModifier("damage.variance", before, finalDamage, factor));
-            }
-
-            operations.RecordCalculation(new CalculationTrace(
-                CalculationKind.Damage,
-                user.Id,
-                target.Id,
-                technique.Id,
-                baseDamage,
-                finalDamage,
-                modifiers,
-                hit));
-
-            var applied = damageSequence.DealDamage(target.Id, finalDamage, technique.Id, damageOrigin);
-            operations.Runtime.LastDamage = applied;
-            context.DamageDealt = SaturatingAddInt32(context.DamageDealt, applied);
-
-            ApplyEffects(EffectPhase.AfterHit, context, includeTechnique: true);
-            if (applied == 0 && finalDamage == 0)
-            {
-                operations.EmitEvent(BattleEventKind.TechniqueHadNoEffect, user.Id, target.Id, technique.Id);
+                context.ChanceMultiplier = preHitChanceMultiplier;
             }
         }
     }
 
-    private decimal CalculateBaseDamage(TechniqueDefinition technique, CombatantState user, int offense, int defense)
+    private decimal CalculateBaseDamage(int power, CombatantState user, int offense, int defense)
     {
         return string.Equals(ruleset.DamageModel.Kind, "levelScaled", StringComparison.OrdinalIgnoreCase)
-            ? CalculateLevelScaledBaseDamage(GetDamageLevel(user), technique.Power, offense, defense)
-            : Math.Max(1, technique.Power + offense - defense);
+            ? CalculateLevelScaledBaseDamage(GetDamageLevel(user), power, offense, defense)
+            : Math.Max(1, power + offense - defense);
     }
 
     private int CalculateModifiedDamage(
-        TechniqueDefinition technique,
+        string? effectiveAffinityId,
         CombatantState user,
         decimal baseDamage,
         AffinityMultiplierBreakdown affinity,
@@ -468,7 +518,7 @@ public sealed class BattleEngine
             modifiers.Add(CreateAffinityModifier(before, scaled, affinity));
         }
 
-        if (HasSameAffinity(technique, user) && ruleset.DamageModel.SameAffinityMultiplier != 1m)
+        if (HasSameAffinity(effectiveAffinityId, user) && ruleset.DamageModel.SameAffinityMultiplier != 1m)
         {
             var before = scaled;
             scaled *= ruleset.DamageModel.SameAffinityMultiplier;
@@ -517,24 +567,35 @@ public sealed class BattleEngine
         return Math.Floor(scaled / 50m) + 2m;
     }
 
-    private static bool HasSameAffinity(TechniqueDefinition technique, CombatantState user)
+    private static bool EffectiveDealsDamage(TechniqueDefinition technique, RuleExecutionContext context)
     {
-        return !string.IsNullOrWhiteSpace(technique.AffinityId) &&
-               user.AffinityIds.Contains(technique.AffinityId, StringComparer.OrdinalIgnoreCase);
+        var effectivePower = context.EffectiveBasePower ?? technique.Power;
+        return effectivePower > 0 && !string.Equals(technique.CategoryId, "utility", StringComparison.OrdinalIgnoreCase);
     }
 
-    private bool IsBlockedByNonDamagingAffinityImmunity(TechniqueDefinition technique, CombatantState? target)
+    private static bool HasSameAffinity(string? effectiveAffinityId, CombatantState user)
     {
-        if (technique.DealsDamage ||
+        return !string.IsNullOrWhiteSpace(effectiveAffinityId) &&
+               user.AffinityIds.Contains(effectiveAffinityId, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private bool IsBlockedByNonDamagingAffinityImmunity(
+        TechniqueDefinition technique,
+        CombatantState? target,
+        RuleExecutionContext context,
+        bool effectiveDealsDamage)
+    {
+        var effectiveAffinityId = context.EffectiveTechniqueAffinityId;
+        if (effectiveDealsDamage ||
             !technique.CheckAffinityImmunity ||
             target is null ||
-            string.IsNullOrWhiteSpace(technique.AffinityId))
+            string.IsNullOrWhiteSpace(effectiveAffinityId))
         {
             return false;
         }
 
         return ruleset.GetAffinityMultiplier(
-            technique.AffinityId,
+            effectiveAffinityId,
             target.AffinityIds,
             technique.AffinityMultiplierOverrides) == 0m;
     }
@@ -697,6 +758,20 @@ public sealed class BattleEngine
                     continue;
                 }
 
+                if (sourceOwnerId is not null &&
+                    sourceTraitId is not null &&
+                    context.IsTraitSuppressed(sourceOwnerId, sourceTraitId, sourceSlotId, ruleset))
+                {
+                    continue;
+                }
+
+                if (sourceToken is not null &&
+                    ruleset.FindToken(sourceToken.Id) is { } sourceTokenDef &&
+                    context.IsTokenBypassed(sourceTokenDef, sourceOwnerId, sourceSideId))
+                {
+                    continue;
+                }
+
                 var enriched = context with
                 {
                     SourceOwnerId = sourceOwnerId,
@@ -733,6 +808,15 @@ public sealed class BattleEngine
                 context.HitNumber = enriched.HitNumber;
                 context.CriticalStage = enriched.CriticalStage;
                 context.AccuracyMultiplier = enriched.AccuracyMultiplier;
+                context.ChanceMultiplier = enriched.ChanceMultiplier;
+                context.ResourceCost = enriched.ResourceCost;
+                context.EffectiveBasePower = enriched.EffectiveBasePower;
+                context.TechniqueAffinityOverride = enriched.TechniqueAffinityOverride;
+                context.OffenseStatOverrideId = enriched.OffenseStatOverrideId;
+                context.OffenseStatOverrideActor = enriched.OffenseStatOverrideActor;
+                context.DefenseStatOverrideId = enriched.DefenseStatOverrideId;
+                context.DefenseStatOverrideActor = enriched.DefenseStatOverrideActor;
+                context.ReverseActionOrder = enriched.ReverseActionOrder;
                 context.StatStageChanges = enriched.StatStageChanges;
                 context.ProposedStatStageDelta = enriched.ProposedStatStageDelta;
                 if (enriched.ProposalCancelled)
@@ -762,6 +846,11 @@ public sealed class BattleEngine
     private static bool RollChance(EffectAtom atom, RuleExecutionContext context)
     {
         var chance = FormulaEvaluator.Evaluate(atom.ChancePercent!, context);
+        if (context.SourceTechnique is not null && context.ChanceMultiplier != 1m)
+        {
+            chance = FormulaEvaluator.SafeMultiply(chance, Math.Max(0m, context.ChanceMultiplier));
+        }
+
         if (chance <= 0)
         {
             return false;
@@ -800,7 +889,7 @@ public sealed class BattleEngine
             foreach (var token in side.Tokens)
             {
                 var definition = ruleset.FindToken(token.Id);
-                if (definition is null)
+                if (definition is null || context.IsTokenBypassed(definition, sourceOwnerId: null, sourceSideId: side.Id))
                 {
                     continue;
                 }
@@ -814,7 +903,7 @@ public sealed class BattleEngine
         foreach (var token in context.Runtime.State.FieldTokens)
         {
             var definition = ruleset.FindToken(token.Id);
-            if (definition is null)
+            if (definition is null || context.IsTokenBypassed(definition, sourceOwnerId: null, sourceSideId: null))
             {
                 continue;
             }
@@ -822,6 +911,28 @@ public sealed class BattleEngine
             effects.AddRange(definition.Effects
                 .Where(x => x.Phase == phase)
                 .Select(x => new ResolvedEffectAtom(x, null, null, token, null, null)));
+        }
+
+        if (effects.Count > 1 && effects.Any(e => e.Atom.Kind is AtomKind.SuppressTraits or AtomKind.BypassTokenTag or AtomKind.ModifyChance))
+        {
+            var ordered = new List<ResolvedEffectAtom>(effects.Count);
+            foreach (var effect in effects)
+            {
+                if (effect.Atom.Kind is AtomKind.SuppressTraits or AtomKind.BypassTokenTag or AtomKind.ModifyChance)
+                {
+                    ordered.Add(effect);
+                }
+            }
+
+            foreach (var effect in effects)
+            {
+                if (effect.Atom.Kind is not (AtomKind.SuppressTraits or AtomKind.BypassTokenTag or AtomKind.ModifyChance))
+                {
+                    ordered.Add(effect);
+                }
+            }
+
+            return ordered;
         }
 
         return effects;
@@ -838,7 +949,7 @@ public sealed class BattleEngine
         foreach (var traitId in combatant.TraitsBySlot.Values)
         {
             var trait = ruleset.FindTrait(traitId);
-            if (trait is null)
+            if (trait is null || context.IsTraitSuppressed(combatant.Id, trait.Id, trait.SlotId, ruleset))
             {
                 continue;
             }
@@ -851,7 +962,7 @@ public sealed class BattleEngine
         foreach (var token in combatant.Tokens)
         {
             var definition = ruleset.FindToken(token.Id);
-            if (definition is null)
+            if (definition is null || context.IsTokenBypassed(definition, combatant.Id, combatant.SideId))
             {
                 continue;
             }
@@ -970,6 +1081,63 @@ public sealed class BattleEngine
             case AtomKind.ModifyStatStageDelta:
                 ApplyStatStageDeltaModifier(atom, context);
                 break;
+            case AtomKind.SetTraitSlot:
+                ApplySetTraitSlot(atom, context);
+                break;
+            case AtomKind.SwapTraitSlot:
+                ApplySwapTraitSlot(atom, context);
+                break;
+            case AtomKind.SuppressTraits:
+                ApplySuppressTraits(atom, context);
+                break;
+            case AtomKind.SetAffinities:
+                ApplySetAffinities(atom, context);
+                break;
+            case AtomKind.AddAffinity:
+                ApplyAddAffinity(atom, context);
+                break;
+            case AtomKind.ClearAffinity:
+                ApplyClearAffinity(atom, context);
+                break;
+            case AtomKind.ModifyResource:
+                ApplyModifyResource(atom, context);
+                break;
+            case AtomKind.ModifyResourceCost:
+                ApplyModifyResourceCost(atom, context);
+                break;
+            case AtomKind.TransferStatStages:
+                ApplyTransferStatStages(atom, context);
+                break;
+            case AtomKind.CopyStatStages:
+                ApplyCopyStatStages(atom, context);
+                break;
+            case AtomKind.StealPositiveStatStages:
+                ApplyStealPositiveStatStages(atom, context);
+                break;
+            case AtomKind.ModifyChance:
+                ApplyChanceModifier(atom, context);
+                break;
+            case AtomKind.ModifyBasePower:
+                ApplyModifyBasePower(atom, context);
+                break;
+            case AtomKind.OverrideTechniqueAffinity:
+                ApplyOverrideTechniqueAffinity(atom, context);
+                break;
+            case AtomKind.OverrideOffenseStat:
+                ApplyOverrideOffenseStat(atom, context);
+                break;
+            case AtomKind.OverrideDefenseStat:
+                ApplyOverrideDefenseStat(atom, context);
+                break;
+            case AtomKind.BypassTokenTag:
+                ApplyBypassTokenTag(atom, context);
+                break;
+            case AtomKind.ReverseActionOrder:
+                if (context.CurrentPhase == EffectPhase.PlanPriority)
+                {
+                    context.ReverseActionOrder = true;
+                }
+                break;
             default:
                 throw new NotSupportedException($"Atom kind '{atom.Kind}' is not supported by {nameof(BattleEngine)}.");
         }
@@ -1005,25 +1173,26 @@ public sealed class BattleEngine
             return;
         }
 
-        var target = ActorSelectorResolver.ResolveActor(atom.Target, context);
-        if (target is null)
+        var targets = ActorSelectorResolver.ResolveActors(atom.Target, context);
+        if (targets.Count == 0)
         {
             return;
         }
 
         var delta = FloorToInt32(FormulaEvaluator.Evaluate(atom.Amount, context));
-        context.Operations.ModifyStatStage(target.Id, atom.StatId, delta, SourceId(context));
+        var sourceId = SourceId(context);
+        foreach (var target in targets)
+        {
+            context.Operations.ModifyStatStage(target.Id, atom.StatId, delta, sourceId);
+        }
     }
 
     private static void ApplyResetStatStages(EffectAtom atom, RuleExecutionContext context)
     {
-        var target = ActorSelectorResolver.ResolveActor(atom.Target, context);
-        if (target is null)
+        foreach (var target in ActorSelectorResolver.ResolveActors(atom.Target, context))
         {
-            return;
+            context.Operations.ResetStatStages(target.Id);
         }
-
-        context.Operations.ResetStatStages(target.Id);
     }
 
     private static void ApplyDamageModifier(EffectAtom atom, RuleExecutionContext context)
@@ -1034,6 +1203,16 @@ public sealed class BattleEngine
         }
 
         var factor = FormulaEvaluator.Evaluate(atom.Amount, context);
+        ApplyDamageFactor(context, factor, atom.DetailId ?? context.SourceToken?.Id ?? "damage.modified");
+    }
+
+    private static void ApplyDamageFactor(RuleExecutionContext context, decimal factor, string label)
+    {
+        if (context.DamageValue <= 0)
+        {
+            return;
+        }
+
         var before = context.DamageValue;
         var modified = decimal.Floor(FormulaEvaluator.SafeMultiply(before, factor));
         if (factor > 0)
@@ -1043,10 +1222,64 @@ public sealed class BattleEngine
 
         context.DamageValue = Math.Max(0, modified);
         context.DamageModifiers.Add(new CalculationModifier(
-            atom.DetailId ?? context.SourceToken?.Id ?? "damage.modified",
+            label,
             before,
             context.DamageValue,
             factor));
+    }
+
+    private static void ApplyPreModifyDamageBypassMultipliers(RuleExecutionContext context, CombatantState target)
+    {
+        if (context.BypassedTokenRules.Count == 0 || context.DamageValue <= 0)
+        {
+            return;
+        }
+
+        foreach (var rule in context.BypassedTokenRules)
+        {
+            if (rule.DamageMultiplier is not { } factor)
+            {
+                continue;
+            }
+
+            if (!rule.MatchedBypassedToken && !HasMatchingDefensiveToken(context, target, rule.TokenTag))
+            {
+                continue;
+            }
+
+            ApplyDamageFactor(context, factor, rule.DetailId ?? $"bypass.{rule.TokenTag}");
+        }
+    }
+
+    private static bool HasMatchingDefensiveToken(RuleExecutionContext context, CombatantState target, string tokenTag)
+    {
+        var ruleset = context.Runtime.Ruleset;
+        foreach (var token in target.Tokens)
+        {
+            if (ruleset.FindToken(token.Id)?.Tags.Contains(tokenTag, StringComparer.OrdinalIgnoreCase) == true)
+            {
+                return true;
+            }
+        }
+
+        var targetSide = context.Runtime.State.GetSide(target.SideId);
+        foreach (var token in targetSide.Tokens)
+        {
+            if (ruleset.FindToken(token.Id)?.Tags.Contains(tokenTag, StringComparer.OrdinalIgnoreCase) == true)
+            {
+                return true;
+            }
+        }
+
+        foreach (var token in context.Runtime.State.FieldTokens)
+        {
+            if (ruleset.FindToken(token.Id)?.Tags.Contains(tokenTag, StringComparer.OrdinalIgnoreCase) == true)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static void ApplyActionStatModifier(EffectAtom atom, RuleExecutionContext context)
@@ -1104,15 +1337,24 @@ public sealed class BattleEngine
 
     private static void ApplyDirectDamage(EffectAtom atom, RuleExecutionContext context)
     {
-        var target = ActorSelectorResolver.ResolveActor(atom.Target, context);
-        if (target is null || atom.Amount is null)
+        if (atom.Amount is null)
+        {
+            return;
+        }
+
+        var targets = ActorSelectorResolver.ResolveActors(atom.Target, context);
+        if (targets.Count == 0)
         {
             return;
         }
 
         var damage = FloorToInt32(FormulaEvaluator.Evaluate(atom.Amount, context));
-        var origin = CreateDirectDamageOrigin(atom, context, target);
-        context.Operations.DealDamage(target.Id, damage, atom.TokenId ?? SourceId(context), origin);
+        var sourceId = atom.TokenId ?? SourceId(context);
+        foreach (var target in targets)
+        {
+            var origin = CreateDirectDamageOrigin(atom, context, target);
+            context.Operations.DealDamage(target.Id, damage, sourceId, origin);
+        }
     }
 
     private static DamageOrigin CreateDirectDamageOrigin(EffectAtom atom, RuleExecutionContext context, CombatantState target)
@@ -1233,14 +1475,23 @@ public sealed class BattleEngine
 
     private static void ApplyHealing(EffectAtom atom, RuleExecutionContext context)
     {
-        var target = ActorSelectorResolver.ResolveActor(atom.Target, context);
-        if (target is null || atom.Amount is null)
+        if (atom.Amount is null)
+        {
+            return;
+        }
+
+        var targets = ActorSelectorResolver.ResolveActors(atom.Target, context);
+        if (targets.Count == 0)
         {
             return;
         }
 
         var amount = FloorToInt32(FormulaEvaluator.Evaluate(atom.Amount, context));
-        context.Operations.Heal(target.Id, amount, atom.TokenId ?? SourceId(context));
+        var sourceId = atom.TokenId ?? SourceId(context);
+        foreach (var target in targets)
+        {
+            context.Operations.Heal(target.Id, amount, sourceId);
+        }
     }
 
     internal static int FloorToInt32(decimal value)
@@ -1284,8 +1535,7 @@ public sealed class BattleEngine
                 context.Operations.ClearToken(BattleTarget.Field(), tokenId, sourceId);
                 break;
             default:
-                var actor = ActorSelectorResolver.ResolveActor(atom.Target, context);
-                if (actor is not null)
+                foreach (var actor in ActorSelectorResolver.ResolveActors(atom.Target, context))
                 {
                     context.Operations.ClearToken(BattleTarget.Combatant(actor.Id), tokenId, sourceId);
                 }
@@ -1309,8 +1559,7 @@ public sealed class BattleEngine
         switch (scope)
         {
             case TokenScope.Combatant:
-                var combatant = ActorSelectorResolver.ResolveActor(atom.Target, context);
-                if (combatant is not null)
+                foreach (var combatant in ActorSelectorResolver.ResolveActors(atom.Target, context))
                 {
                     context.Operations.ApplyToken(
                         BattleTarget.Combatant(combatant.Id),
@@ -1361,8 +1610,7 @@ public sealed class BattleEngine
             return;
         }
 
-        var actor = ActorSelectorResolver.ResolveActor(atom.Target, context);
-        if (actor is not null)
+        foreach (var actor in ActorSelectorResolver.ResolveActors(atom.Target, context))
         {
             context.Operations.ClearTraitSlot(actor.Id, atom.TraitSlotId);
         }
@@ -1375,10 +1623,10 @@ public sealed class BattleEngine
             return;
         }
 
-        var actor = ActorSelectorResolver.ResolveActor(atom.Target, context);
-        if (actor is not null)
+        var sourceId = SourceId(context);
+        foreach (var actor in ActorSelectorResolver.ResolveActors(atom.Target, context))
         {
-            context.Operations.ClearTokensByTag(actor.Id, atom.TokenTag, SourceId(context));
+            context.Operations.ClearTokensByTag(actor.Id, atom.TokenTag, sourceId);
         }
     }
 
@@ -1405,8 +1653,7 @@ public sealed class BattleEngine
             return;
         }
 
-        var actor = ActorSelectorResolver.ResolveActor(atom.Target, context);
-        if (actor is not null)
+        foreach (var actor in ActorSelectorResolver.ResolveActors(atom.Target, context))
         {
             context.Operations.ClearTechniqueLock(actor.Id, atom.LockId);
         }
@@ -1433,7 +1680,7 @@ public sealed class BattleEngine
             return;
         }
 
-        if (ActorSelectorResolver.TryResolveTarget(atom.Target, atom.TokenId, context, out var target))
+        foreach (var target in ActorSelectorResolver.ResolveTargets(atom.Target, atom.TokenId, context))
         {
             context.Operations.SetProperty(target, atom.PropertyKey, value);
         }
@@ -1446,10 +1693,343 @@ public sealed class BattleEngine
             return;
         }
 
-        if (ActorSelectorResolver.TryResolveTarget(atom.Target, atom.TokenId, context, out var target))
+        foreach (var target in ActorSelectorResolver.ResolveTargets(atom.Target, atom.TokenId, context))
         {
             context.Operations.ClearProperty(target, atom.PropertyKey);
         }
+    }
+
+    private static void ApplySetTraitSlot(EffectAtom atom, RuleExecutionContext context)
+    {
+        if (string.IsNullOrWhiteSpace(atom.TraitSlotId))
+        {
+            return;
+        }
+
+        var slotId = atom.TraitSlotId.Trim();
+        string? resolvedTraitId;
+        if (!string.IsNullOrWhiteSpace(atom.TraitId))
+        {
+            resolvedTraitId = atom.TraitId.Trim();
+        }
+        else if (atom.SourceActor is { } sourceSelector)
+        {
+            var source = ActorSelectorResolver.ResolveActor(sourceSelector, context);
+            if (source is null || !source.TraitsBySlot.TryGetValue(slotId, out resolvedTraitId) || string.IsNullOrWhiteSpace(resolvedTraitId))
+            {
+                return;
+            }
+        }
+        else
+        {
+            return;
+        }
+
+        foreach (var target in ActorSelectorResolver.ResolveActors(atom.Target, context))
+        {
+            context.Operations.SetTraitSlot(target.Id, slotId, resolvedTraitId);
+        }
+    }
+
+    private static void ApplySwapTraitSlot(EffectAtom atom, RuleExecutionContext context)
+    {
+        if (string.IsNullOrWhiteSpace(atom.TraitSlotId))
+        {
+            return;
+        }
+
+        var first = ActorSelectorResolver.ResolveActor(atom.SourceActor ?? ActorSelector.User, context);
+        var second = ActorSelectorResolver.ResolveActor(atom.Target, context);
+        if (first is null || second is null)
+        {
+            return;
+        }
+
+        context.Operations.SwapTraitSlot(first.Id, second.Id, atom.TraitSlotId.Trim());
+    }
+
+    private static void ApplySuppressTraits(EffectAtom atom, RuleExecutionContext context)
+    {
+        var slotId = string.IsNullOrWhiteSpace(atom.TraitSlotId) ? null : atom.TraitSlotId.Trim();
+        var traitTag = string.IsNullOrWhiteSpace(atom.TraitTag) ? null : atom.TraitTag.Trim();
+
+        if (atom.Target == ActorSelector.Field)
+        {
+            context.SuppressedTraits.Add(new TraitSuppressionRule(CombatantId: null, slotId, traitTag));
+            return;
+        }
+
+        var target = ActorSelectorResolver.ResolveActor(atom.Target, context);
+        if (target is null)
+        {
+            return;
+        }
+
+        context.SuppressedTraits.Add(new TraitSuppressionRule(target.Id, slotId, traitTag));
+    }
+
+    private static void ApplySetAffinities(EffectAtom atom, RuleExecutionContext context)
+    {
+        IReadOnlyList<string> affinities;
+        if (atom.AffinityIds.Count > 0)
+        {
+            affinities = atom.AffinityIds;
+        }
+        else if (atom.SourceActor is { } sourceSelector)
+        {
+            var source = ActorSelectorResolver.ResolveActor(sourceSelector, context);
+            if (source is null)
+            {
+                return;
+            }
+
+            affinities = source.AffinityIds.ToArray();
+        }
+        else
+        {
+            return;
+        }
+
+        foreach (var target in ActorSelectorResolver.ResolveActors(atom.Target, context))
+        {
+            context.Operations.SetAffinities(target.Id, affinities);
+        }
+    }
+
+    private static void ApplyAddAffinity(EffectAtom atom, RuleExecutionContext context)
+    {
+        if (string.IsNullOrWhiteSpace(atom.AffinityId))
+        {
+            return;
+        }
+
+        var affinityId = atom.AffinityId.Trim();
+        foreach (var target in ActorSelectorResolver.ResolveActors(atom.Target, context))
+        {
+            context.Operations.AddAffinity(target.Id, affinityId);
+        }
+    }
+
+    private static void ApplyClearAffinity(EffectAtom atom, RuleExecutionContext context)
+    {
+        if (string.IsNullOrWhiteSpace(atom.AffinityId))
+        {
+            return;
+        }
+
+        var affinityId = atom.AffinityId.Trim();
+        foreach (var target in ActorSelectorResolver.ResolveActors(atom.Target, context))
+        {
+            context.Operations.ClearAffinity(target.Id, affinityId);
+        }
+    }
+
+    private static void ApplyModifyResource(EffectAtom atom, RuleExecutionContext context)
+    {
+        if (atom.Amount is null)
+        {
+            return;
+        }
+
+        var targets = ActorSelectorResolver.ResolveActors(atom.Target, context);
+        if (targets.Count == 0)
+        {
+            return;
+        }
+
+        var delta = FloorToInt32(FormulaEvaluator.Evaluate(atom.Amount, context));
+        foreach (var target in targets)
+        {
+            var techniqueId = atom.ResourceScope switch
+            {
+                ResourceTechniqueScope.Current => string.Equals(target.Id, context.User.Id, StringComparison.OrdinalIgnoreCase)
+                    ? context.Action.Technique?.Id
+                    : context.Runtime.GetPlannedTechnique(target.Id)?.Id,
+                ResourceTechniqueScope.LastUsed => target.LastTechniqueId,
+                ResourceTechniqueScope.Specific => string.IsNullOrWhiteSpace(atom.TechniqueId) ? null : atom.TechniqueId.Trim(),
+                _ => null,
+            };
+
+            if (!string.IsNullOrWhiteSpace(techniqueId))
+            {
+                context.Operations.ModifyResource(target.Id, techniqueId, delta);
+            }
+        }
+    }
+
+    private static void ApplyModifyResourceCost(EffectAtom atom, RuleExecutionContext context)
+    {
+        if (context.CurrentPhase != EffectPhase.BeforeAction || atom.Amount is null)
+        {
+            return;
+        }
+
+        var delta = FloorToInt32(FormulaEvaluator.Evaluate(atom.Amount, context));
+        context.ResourceCost = SaturatingAddInt32(context.ResourceCost, delta);
+    }
+
+    private static void ApplyTransferStatStages(EffectAtom atom, RuleExecutionContext context)
+    {
+        var source = ActorSelectorResolver.ResolveActor(atom.SourceActor ?? ActorSelector.User, context);
+        var destination = ActorSelectorResolver.ResolveRelayDestination(atom.Target, context);
+        if (source is null || destination is null)
+        {
+            return;
+        }
+
+        context.Operations.TransferStatStages(source.Id, destination.Id);
+    }
+
+    private static void ApplyCopyStatStages(EffectAtom atom, RuleExecutionContext context)
+    {
+        var source = ActorSelectorResolver.ResolveActor(atom.SourceActor ?? ActorSelector.Target, context);
+        var destination = ActorSelectorResolver.ResolveActor(atom.Target, context);
+        if (source is null || destination is null)
+        {
+            return;
+        }
+
+        context.Operations.CopyStatStages(source.Id, destination.Id);
+    }
+
+    private static void ApplyStealPositiveStatStages(EffectAtom atom, RuleExecutionContext context)
+    {
+        var source = ActorSelectorResolver.ResolveActor(atom.SourceActor ?? ActorSelector.Target, context);
+        var destination = ActorSelectorResolver.ResolveActor(atom.Target, context);
+        if (source is null || destination is null)
+        {
+            return;
+        }
+
+        context.Operations.StealPositiveStatStages(source.Id, destination.Id, SourceId(context));
+    }
+
+    private static void ApplyChanceModifier(EffectAtom atom, RuleExecutionContext context)
+    {
+        if (atom.Amount is null)
+        {
+            return;
+        }
+
+        if (context.CurrentPhase is not (EffectPhase.BeforeAction or EffectPhase.BeforeAccuracy or EffectPhase.DetermineHitCount or EffectPhase.ModifyDamage or EffectPhase.AfterHit or EffectPhase.AfterAction))
+        {
+            return;
+        }
+
+        var factor = Math.Max(0m, FormulaEvaluator.Evaluate(atom.Amount, context));
+        context.ChanceMultiplier = FormulaEvaluator.SafeMultiply(context.ChanceMultiplier, factor);
+    }
+
+    private static void ApplyModifyBasePower(EffectAtom atom, RuleExecutionContext context)
+    {
+        if (atom.Amount is null)
+        {
+            return;
+        }
+
+        if (context.CurrentPhase is not (EffectPhase.BeforeAction or EffectPhase.BeforeAccuracy or EffectPhase.DetermineHitCount or EffectPhase.AfterHit))
+        {
+            return;
+        }
+
+        context.EffectiveBasePower = Math.Max(0, FloorToInt32(FormulaEvaluator.Evaluate(atom.Amount, context)));
+    }
+
+    private static void ApplyOverrideTechniqueAffinity(EffectAtom atom, RuleExecutionContext context)
+    {
+        if (context.CurrentPhase is not (EffectPhase.BeforeAction or EffectPhase.BeforeAccuracy or EffectPhase.DetermineHitCount or EffectPhase.AfterHit))
+        {
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(atom.AffinityId))
+        {
+            context.TechniqueAffinityOverride = atom.AffinityId.Trim();
+            return;
+        }
+
+        if (atom.SourceActor is { } sourceSelector)
+        {
+            var source = ActorSelectorResolver.ResolveActor(sourceSelector, context);
+            var primary = source?.AffinityIds.FirstOrDefault();
+            if (!string.IsNullOrWhiteSpace(primary))
+            {
+                context.TechniqueAffinityOverride = primary;
+            }
+        }
+    }
+
+    private static void ApplyOverrideOffenseStat(EffectAtom atom, RuleExecutionContext context)
+    {
+        if (string.IsNullOrWhiteSpace(atom.StatId))
+        {
+            return;
+        }
+
+        if (context.CurrentPhase is not (EffectPhase.BeforeAction or EffectPhase.BeforeAccuracy or EffectPhase.DetermineHitCount or EffectPhase.AfterHit))
+        {
+            return;
+        }
+
+        context.OffenseStatOverrideId = atom.StatId.Trim();
+        context.OffenseStatOverrideActor = atom.SourceActor ?? ActorSelector.User;
+    }
+
+    private static void ApplyOverrideDefenseStat(EffectAtom atom, RuleExecutionContext context)
+    {
+        if (string.IsNullOrWhiteSpace(atom.StatId))
+        {
+            return;
+        }
+
+        if (context.CurrentPhase is not (EffectPhase.BeforeAction or EffectPhase.BeforeAccuracy or EffectPhase.DetermineHitCount or EffectPhase.AfterHit))
+        {
+            return;
+        }
+
+        context.DefenseStatOverrideId = atom.StatId.Trim();
+        context.DefenseStatOverrideActor = atom.SourceActor ?? ActorSelector.Target;
+    }
+
+    private static void ApplyBypassTokenTag(EffectAtom atom, RuleExecutionContext context)
+    {
+        if (string.IsNullOrWhiteSpace(atom.TokenTag))
+        {
+            return;
+        }
+
+        if (context.CurrentPhase is not (EffectPhase.BeforeAction or EffectPhase.BeforeAccuracy or EffectPhase.DetermineHitCount or EffectPhase.ModifyDamage))
+        {
+            return;
+        }
+
+        var tag = atom.TokenTag.Trim();
+        var boundTargetId = context.Target?.Id;
+        var boundTargetSideId = context.Target?.SideId;
+        if (context.CurrentPhase == EffectPhase.ModifyDamage)
+        {
+            if (!context.BypassedTokenRules.Any(r =>
+                    r.DamageMultiplier is null &&
+                    string.Equals(r.TokenTag, tag, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(r.TargetCombatantId, boundTargetId, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(r.TargetSideId, boundTargetSideId, StringComparison.OrdinalIgnoreCase)))
+            {
+                context.BypassedTokenRules.Add(new TokenBypassRule(tag, damageMultiplier: null, detailId: null, boundTargetId, boundTargetSideId));
+            }
+
+            if (atom.Amount is not null &&
+                context.Target is not null &&
+                HasMatchingDefensiveToken(context, context.Target, tag))
+            {
+                var factor = FormulaEvaluator.Evaluate(atom.Amount, context);
+                ApplyDamageFactor(context, factor, atom.DetailId ?? $"bypass.{tag}");
+            }
+
+            return;
+        }
+
+        decimal? multiplier = atom.Amount is null ? null : FormulaEvaluator.Evaluate(atom.Amount, context);
+        context.BypassedTokenRules.Add(new TokenBypassRule(tag, multiplier, atom.DetailId, boundTargetId, boundTargetSideId));
     }
 
     private static void ApplyForceSwitch(EffectAtom atom, RuleExecutionContext context)
@@ -1765,7 +2345,8 @@ internal sealed record PlannedAction(
     int Priority,
     int ActionStat,
     bool IsContinuationRelease,
-    string? ResourceFallbackSourceId = null);
+    string? ResourceFallbackSourceId = null,
+    bool ReverseActionOrder = false);
 
 internal sealed record ResolvedEffectAtom(
     EffectAtom Atom,
@@ -1803,6 +2384,30 @@ internal sealed record RuleExecutionContext(
 
     public decimal AccuracyMultiplier { get; set; } = 1m;
 
+    public decimal ChanceMultiplier { get; set; } = 1m;
+
+    public int ResourceCost { get; set; }
+
+    public int? EffectiveBasePower { get; set; }
+
+    public string? TechniqueAffinityOverride { get; set; }
+
+    public string? EffectiveTechniqueAffinityId => TechniqueAffinityOverride ?? Action.Technique?.AffinityId;
+
+    public string? OffenseStatOverrideId { get; set; }
+
+    public ActorSelector? OffenseStatOverrideActor { get; set; }
+
+    public string? DefenseStatOverrideId { get; set; }
+
+    public ActorSelector? DefenseStatOverrideActor { get; set; }
+
+    public bool ReverseActionOrder { get; set; }
+
+    public List<TraitSuppressionRule> SuppressedTraits { get; set; } = [];
+
+    public List<TokenBypassRule> BypassedTokenRules { get; set; } = [];
+
     public int Priority { get; set; }
 
     public int ActionStat { get; set; }
@@ -1836,6 +2441,126 @@ internal sealed record RuleExecutionContext(
     public TokenDefinition? EventTokenDefinition { get; set; }
 
     public TokenApplicationTarget? ProposedTokenTarget { get; set; }
+
+    public bool IsTraitSuppressed(string combatantId, string traitId, string? slotId, RulesetDefinition ruleset)
+    {
+        if (SuppressedTraits.Count == 0)
+        {
+            return false;
+        }
+
+        TraitDefinition? resolvedTrait = null;
+        var lookedUpTrait = false;
+
+        foreach (var rule in SuppressedTraits)
+        {
+            if (rule.CombatantId is not null &&
+                !string.Equals(rule.CombatantId, combatantId, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (rule.SlotId is not null)
+            {
+                var effectiveSlotId = slotId;
+                if (effectiveSlotId is null)
+                {
+                    if (!lookedUpTrait)
+                    {
+                        resolvedTrait = ruleset.FindTrait(traitId);
+                        lookedUpTrait = true;
+                    }
+
+                    effectiveSlotId = resolvedTrait?.SlotId;
+                }
+
+                if (!string.Equals(rule.SlotId, effectiveSlotId, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+            }
+
+            if (rule.TraitTag is not null)
+            {
+                if (!lookedUpTrait)
+                {
+                    resolvedTrait = ruleset.FindTrait(traitId);
+                    lookedUpTrait = true;
+                }
+
+                if (resolvedTrait is null ||
+                    !resolvedTrait.Tags.Contains(rule.TraitTag, StringComparer.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    public bool IsTokenBypassed(TokenDefinition definition, string? sourceOwnerId, string? sourceSideId)
+    {
+        if (BypassedTokenRules.Count == 0 || definition.Tags.Count == 0)
+        {
+            return false;
+        }
+
+        var isFieldToken = sourceOwnerId is null && sourceSideId is null;
+        var matched = false;
+        foreach (var rule in BypassedTokenRules)
+        {
+            var isRuleTargetOrSide =
+                (sourceOwnerId is not null &&
+                 rule.TargetCombatantId is not null &&
+                 string.Equals(sourceOwnerId, rule.TargetCombatantId, StringComparison.OrdinalIgnoreCase)) ||
+                (sourceOwnerId is null &&
+                 sourceSideId is not null &&
+                 rule.TargetSideId is not null &&
+                 string.Equals(sourceSideId, rule.TargetSideId, StringComparison.OrdinalIgnoreCase));
+            if (!isFieldToken && !isRuleTargetOrSide)
+            {
+                continue;
+            }
+
+            if (definition.Tags.Contains(rule.TokenTag, StringComparer.OrdinalIgnoreCase))
+            {
+                rule.MatchedBypassedToken = true;
+                matched = true;
+            }
+        }
+
+        return matched;
+    }
+}
+
+internal sealed record TraitSuppressionRule(string? CombatantId, string? SlotId, string? TraitTag);
+
+internal sealed class TokenBypassRule(
+    string tokenTag,
+    decimal? damageMultiplier,
+    string? detailId,
+    string? targetCombatantId,
+    string? targetSideId)
+{
+    public string TokenTag { get; } = tokenTag;
+
+    public decimal? DamageMultiplier { get; } = damageMultiplier;
+
+    public string? DetailId { get; } = detailId;
+
+    public string? TargetCombatantId { get; } = targetCombatantId;
+
+    public string? TargetSideId { get; } = targetSideId;
+
+    public bool MatchedBypassedToken { get; set; }
+
+    public TokenBypassRule Clone() => new(TokenTag, DamageMultiplier, DetailId, TargetCombatantId, TargetSideId)
+    {
+        MatchedBypassedToken = MatchedBypassedToken,
+    };
 }
 
 internal sealed record AppliedToken(string ActorId, string TokenId);

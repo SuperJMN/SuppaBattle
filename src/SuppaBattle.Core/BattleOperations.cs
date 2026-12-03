@@ -354,6 +354,64 @@ internal sealed class BattleOperations : IBattleOperations
         target.ResetStatStages();
     }
 
+    public int TransferStatStages(string fromCombatantId, string toCombatantId)
+    {
+        var source = Runtime.State.GetCombatant(RulesetDefinition.RequireId(fromCombatantId, nameof(fromCombatantId)));
+        var destination = Runtime.State.GetCombatant(RulesetDefinition.RequireId(toCombatantId, nameof(toCombatantId)));
+        if (string.Equals(source.Id, destination.Id, StringComparison.OrdinalIgnoreCase))
+        {
+            return 0;
+        }
+
+        var count = source.StatStages.Count;
+        destination.SetStatStages(source.StatStages);
+        source.ResetStatStages();
+        return count;
+    }
+
+    public int CopyStatStages(string fromCombatantId, string toCombatantId)
+    {
+        var source = Runtime.State.GetCombatant(RulesetDefinition.RequireId(fromCombatantId, nameof(fromCombatantId)));
+        var destination = Runtime.State.GetCombatant(RulesetDefinition.RequireId(toCombatantId, nameof(toCombatantId)));
+        if (string.Equals(source.Id, destination.Id, StringComparison.OrdinalIgnoreCase))
+        {
+            return 0;
+        }
+
+        var count = source.StatStages.Count;
+        destination.SetStatStages(source.StatStages);
+        return count;
+    }
+
+    public int StealPositiveStatStages(string fromCombatantId, string toCombatantId, string? sourceId = null)
+    {
+        var source = Runtime.State.GetCombatant(RulesetDefinition.RequireId(fromCombatantId, nameof(fromCombatantId)));
+        var destination = Runtime.State.GetCombatant(RulesetDefinition.RequireId(toCombatantId, nameof(toCombatantId)));
+        if (string.Equals(source.Id, destination.Id, StringComparison.OrdinalIgnoreCase))
+        {
+            return 0;
+        }
+
+        var positiveStages = source.StatStages
+            .Where(pair => pair.Value > 0)
+            .OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(pair => pair.Key, StringComparer.Ordinal)
+            .ToArray();
+
+        if (positiveStages.Length == 0)
+        {
+            return 0;
+        }
+
+        source.ClearPositiveStatStages();
+        foreach (var (statId, stage) in positiveStages)
+        {
+            ModifyStatStage(destination.Id, statId, stage, sourceId);
+        }
+
+        return positiveStages.Length;
+    }
+
     public bool ForceSwitch(
         string combatantId,
         ForceSwitchReplacementPolicy replacementPolicy = ForceSwitchReplacementPolicy.FirstLiving,
@@ -418,11 +476,61 @@ internal sealed class BattleOperations : IBattleOperations
         return combatant.ClearTraitSlot(RulesetDefinition.RequireId(slotId, nameof(slotId)));
     }
 
+    public bool SwapTraitSlot(string firstCombatantId, string secondCombatantId, string slotId)
+    {
+        var first = Runtime.State.GetCombatant(RulesetDefinition.RequireId(firstCombatantId, nameof(firstCombatantId)));
+        var second = Runtime.State.GetCombatant(RulesetDefinition.RequireId(secondCombatantId, nameof(secondCombatantId)));
+        var normalizedSlotId = RulesetDefinition.RequireId(slotId, nameof(slotId));
+        if (string.Equals(first.Id, second.Id, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var firstTrait = first.TraitsBySlot.TryGetValue(normalizedSlotId, out var t1) ? t1 : null;
+        var secondTrait = second.TraitsBySlot.TryGetValue(normalizedSlotId, out var t2) ? t2 : null;
+        if (firstTrait is null && secondTrait is null)
+        {
+            return false;
+        }
+
+        if (secondTrait is not null)
+        {
+            SetTraitSlot(first.Id, normalizedSlotId, secondTrait);
+        }
+        else
+        {
+            first.ClearTraitSlot(normalizedSlotId);
+        }
+
+        if (firstTrait is not null)
+        {
+            SetTraitSlot(second.Id, normalizedSlotId, firstTrait);
+        }
+        else
+        {
+            second.ClearTraitSlot(normalizedSlotId);
+        }
+
+        return true;
+    }
+
     public void SetAffinities(string combatantId, IReadOnlyList<string> affinityIds)
     {
         ArgumentNullException.ThrowIfNull(affinityIds);
         var combatant = Runtime.State.GetCombatant(RulesetDefinition.RequireId(combatantId, nameof(combatantId)));
         combatant.SetAffinities(affinityIds);
+    }
+
+    public bool AddAffinity(string combatantId, string affinityId)
+    {
+        var combatant = Runtime.State.GetCombatant(RulesetDefinition.RequireId(combatantId, nameof(combatantId)));
+        return combatant.AddAffinity(affinityId);
+    }
+
+    public bool ClearAffinity(string combatantId, string affinityId)
+    {
+        var combatant = Runtime.State.GetCombatant(RulesetDefinition.RequireId(combatantId, nameof(combatantId)));
+        return combatant.ClearAffinity(affinityId);
     }
 
     public int ModifyResource(string combatantId, string techniqueId, int delta)
@@ -539,6 +647,12 @@ internal sealed class BattleOperations : IBattleOperations
     {
         var combatant = Runtime.State.GetCombatant(combatantId);
         return combatant.TrySpendTechniqueResource(technique);
+    }
+
+    internal bool TrySpendTechniqueResource(string combatantId, TechniqueDefinition technique, int effectiveCost)
+    {
+        var combatant = Runtime.State.GetCombatant(combatantId);
+        return combatant.TrySpendTechniqueResource(technique, effectiveCost);
     }
 
     internal void SetLastTechnique(string combatantId, string? techniqueId)
@@ -745,6 +859,7 @@ internal sealed class BattleOperations : IBattleOperations
                 DamageOrigin = origin,
                 CurrentPhase = EffectPhase.BeforeDirectDamage,
             };
+            InheritActionOverrides(proposalContext, causeTechnique);
 
             applyPhaseEffects(EffectPhase.BeforeDirectDamage, proposalContext, false, CombatantEffectScope.EligibleWithOptIns);
             if (proposalContext.ProposalCancelled)
@@ -794,6 +909,7 @@ internal sealed class BattleOperations : IBattleOperations
                 ProposedStatStageDelta = delta,
                 CurrentPhase = EffectPhase.BeforeStatStageChange,
             };
+            InheritActionOverrides(proposalContext, causeTechnique);
 
             applyPhaseEffects(EffectPhase.BeforeStatStageChange, proposalContext, false, CombatantEffectScope.EligibleWithOptIns);
             if (proposalContext.ProposalCancelled)
@@ -847,6 +963,7 @@ internal sealed class BattleOperations : IBattleOperations
                 DamageDealt = lethalDamage,
                 CurrentPhase = EffectPhase.OnFaint,
             };
+            InheritActionOverrides(faintContext, causeTechnique);
 
             applyPhaseEffects(EffectPhase.OnFaint, faintContext, false, CombatantEffectScope.EligibleWithOptIns);
         }
@@ -1051,6 +1168,7 @@ internal sealed class BattleOperations : IBattleOperations
                     ProposedTokenTarget = target,
                     CurrentPhase = EffectPhase.BeforeTokenApply,
                 };
+                InheritActionOverrides(proposalContext, causeTechnique);
 
                 applyPhaseEffects(EffectPhase.BeforeTokenApply, proposalContext, false, CombatantEffectScope.EligibleWithOptIns);
                 if (proposalContext.ProposalCancelled)
@@ -1147,12 +1265,45 @@ internal sealed class BattleOperations : IBattleOperations
         return blockers;
     }
 
+    private void InheritActionOverrides(RuleExecutionContext child, TechniqueDefinition? causeTechnique)
+    {
+        if (activeContext is null)
+        {
+            return;
+        }
+
+        if (activeContext.SuppressedTraits.Count > 0)
+        {
+            child.SuppressedTraits = [.. activeContext.SuppressedTraits];
+        }
+
+        if (activeContext.BypassedTokenRules.Count > 0)
+        {
+            var isDifferentCombatantTarget =
+                child.Target is not null &&
+                activeContext.Target is not null &&
+                !string.Equals(child.Target.Id, activeContext.Target.Id, StringComparison.OrdinalIgnoreCase);
+            if (!isDifferentCombatantTarget)
+            {
+                child.BypassedTokenRules = activeContext.BypassedTokenRules.Select(r => r.Clone()).ToList();
+            }
+        }
+
+        if (causeTechnique is not null &&
+            activeContext.Action.Technique is not null &&
+            ReferenceEquals(causeTechnique, activeContext.Action.Technique))
+        {
+            child.TechniqueAffinityOverride = activeContext.TechniqueAffinityOverride;
+            child.EffectiveBasePower = activeContext.EffectiveBasePower;
+        }
+    }
+
     private void AddCombatantBlockers(List<ResolvedEffectAtom> blockers, CombatantState combatant)
     {
         foreach (var traitId in combatant.TraitsBySlot.Values)
         {
             var trait = Runtime.Ruleset.FindTrait(traitId);
-            if (trait is null)
+            if (trait is null || activeContext?.IsTraitSuppressed(combatant.Id, trait.Id, trait.SlotId, Runtime.Ruleset) == true)
             {
                 continue;
             }
@@ -1168,7 +1319,7 @@ internal sealed class BattleOperations : IBattleOperations
         foreach (var token in combatant.Tokens)
         {
             var definition = Runtime.Ruleset.FindToken(token.Id);
-            if (definition is null)
+            if (definition is null || activeContext?.IsTokenBypassed(definition, combatant.Id, combatant.SideId) == true)
             {
                 continue;
             }
@@ -1187,7 +1338,7 @@ internal sealed class BattleOperations : IBattleOperations
         foreach (var token in side.Tokens)
         {
             var definition = Runtime.Ruleset.FindToken(token.Id);
-            if (definition is null)
+            if (definition is null || activeContext?.IsTokenBypassed(definition, sourceOwnerId: null, sourceSideId: side.Id) == true)
             {
                 continue;
             }
@@ -1205,7 +1356,7 @@ internal sealed class BattleOperations : IBattleOperations
         foreach (var token in fieldTokens)
         {
             var definition = Runtime.Ruleset.FindToken(token.Id);
-            if (definition is null)
+            if (definition is null || activeContext?.IsTokenBypassed(definition, sourceOwnerId: null, sourceSideId: null) == true)
             {
                 continue;
             }

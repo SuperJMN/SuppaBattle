@@ -1596,15 +1596,38 @@ public static class ContentPackLoader
     private static EffectAtom LoadEffect(JsonElement element)
     {
         var phase = ParseEnum<EffectPhase>(RequiredString(element, "phase"));
-        var kind = ParseEnum<AtomKind>(RequiredString(element, "kind"));
-        var target = OptionalString(element, "target") is { } targetValue
-            ? ParseEnum<ActorSelector>(targetValue)
-            : ActorSelector.Target;
+        var kind = ParseAtomKind(RequiredString(element, "kind"));
+        var hasExplicitTarget = element.TryGetProperty("target", out var targetProp) && targetProp.ValueKind != JsonValueKind.Null;
+        ActorSelector target;
+        if (hasExplicitTarget)
+        {
+            if (targetProp.ValueKind != JsonValueKind.String)
+            {
+                throw new ContentValidationException("Effect property 'target' must be a string.");
+            }
 
+            target = ParseEnum<ActorSelector>(targetProp.GetString() ?? string.Empty);
+        }
+        else
+        {
+            target = DefaultTargetFor(kind);
+        }
+
+        ActorSelector? sourceActor = null;
         FormulaExpression? amount = null;
         string? propertyKey = null;
         PropertyValue? propertyValue = null;
-        string? tokenId;
+        string? tokenId = null;
+        string? statId = null;
+        string? detailId = null;
+        string? tokenTag = null;
+        string? traitSlotId = null;
+        string? traitId = null;
+        string? traitTag = null;
+        string? affinityId = null;
+        IReadOnlyList<string> affinityIds = [];
+        string? techniqueId = null;
+        var resourceScope = ResourceTechniqueScope.Current;
         IReadOnlyList<string> sourceTags = [];
 
         if (kind == AtomKind.SetProperty)
@@ -1666,17 +1689,9 @@ public static class ContentPackLoader
                     $"CancelProposal effect requires a Before* interception phase (BeforeDirectDamage, BeforeStatStageChange, or BeforeTokenApply), not '{phase}'.");
             }
 
-            if (element.TryGetProperty("amount", out var cancelAmount) && cancelAmount.ValueKind != JsonValueKind.Null)
-            {
-                throw new ContentValidationException("CancelProposal effect does not support 'amount'.");
-            }
-
-            if (element.TryGetProperty("tokenId", out var cancelTokenId) && cancelTokenId.ValueKind != JsonValueKind.Null)
-            {
-                throw new ContentValidationException("CancelProposal effect does not support 'tokenId'.");
-            }
-
-            tokenId = null;
+            RejectNonNullProperty(element, "amount", "CancelProposal effect");
+            RejectNonNullProperty(element, "tokenId", "CancelProposal effect");
+            detailId = OptionalString(element, "detailId");
         }
         else if (kind == AtomKind.ModifyStatStageDelta)
         {
@@ -1686,13 +1701,227 @@ public static class ContentPackLoader
                     $"ModifyStatStageDelta effect requires phase 'BeforeStatStageChange', not '{phase}'.");
             }
 
-            if (element.TryGetProperty("tokenId", out var modifyTokenId) && modifyTokenId.ValueKind != JsonValueKind.Null)
+            RejectNonNullProperty(element, "tokenId", "ModifyStatStageDelta effect");
+            amount = RequiredFormula(element, "amount", "ModifyStatStageDelta effect");
+            detailId = OptionalString(element, "detailId");
+        }
+        else if (kind == AtomKind.SetTraitSlot)
+        {
+            const string ctx = "SetTraitSlot effect";
+            ValidateCombatantOrTeamSelector(target, "target", ctx);
+            traitSlotId = ReadRequiredSlotId(element, ctx);
+            traitId = ReadOptionalNonWhitespaceString(element, "traitId", ctx);
+            sourceActor = ReadOptionalSingleCombatantSelector(element, "sourceActor", ctx);
+            if ((traitId is null) == (sourceActor is null))
             {
-                throw new ContentValidationException("ModifyStatStageDelta effect does not support 'tokenId'.");
+                throw new ContentValidationException($"{ctx} requires either 'traitId' or 'sourceActor' (and not both).");
             }
 
-            amount = RequiredFormula(element, "amount", "ModifyStatStageDelta effect");
-            tokenId = null;
+            RejectNonNullProperty(element, "amount", ctx);
+            RejectNonNullProperty(element, "tokenId", ctx);
+        }
+        else if (kind == AtomKind.SwapTraitSlot)
+        {
+            const string ctx = "SwapTraitSlot effect";
+            ValidateSingleCombatantSelector(target, "target", ctx);
+            traitSlotId = ReadRequiredSlotId(element, ctx);
+            sourceActor = ReadOptionalSingleCombatantSelector(element, "sourceActor", ctx) ?? ActorSelector.User;
+            RejectNonNullProperty(element, "traitId", ctx);
+            RejectNonNullProperty(element, "amount", ctx);
+            RejectNonNullProperty(element, "tokenId", ctx);
+        }
+        else if (kind == AtomKind.SuppressTraits)
+        {
+            const string ctx = "SuppressTraits effect";
+            if (target != ActorSelector.Field && !FormulaExpression.IsCombatantSelector(target))
+            {
+                throw new ContentValidationException(
+                    $"{ctx} property 'target' requires a single combatant selector or 'field', not '{target}'.");
+            }
+
+            traitSlotId = ReadOptionalSlotId(element, ctx);
+            traitTag = ReadOptionalTraitTag(element, ctx);
+            RejectNonNullProperty(element, "traitId", ctx);
+            RejectNonNullProperty(element, "amount", ctx);
+            RejectNonNullProperty(element, "tokenId", ctx);
+        }
+        else if (kind == AtomKind.SetAffinities)
+        {
+            const string ctx = "SetAffinities effect";
+            ValidateCombatantOrTeamSelector(target, "target", ctx);
+            var hasAffinityIds = element.TryGetProperty("affinityIds", out var affinityIdsProp) && affinityIdsProp.ValueKind != JsonValueKind.Null;
+            sourceActor = ReadOptionalSingleCombatantSelector(element, "sourceActor", ctx);
+            if (hasAffinityIds == (sourceActor is not null))
+            {
+                throw new ContentValidationException($"{ctx} requires either 'affinityIds' or 'sourceActor' (and not both).");
+            }
+
+            if (hasAffinityIds)
+            {
+                affinityIds = ReadNonEmptyNormalizedIdArray(affinityIdsProp, "affinityIds", ctx);
+            }
+
+            RejectNonNullProperty(element, "affinityId", ctx);
+            RejectNonNullProperty(element, "amount", ctx);
+            RejectNonNullProperty(element, "tokenId", ctx);
+        }
+        else if (kind is AtomKind.AddAffinity or AtomKind.ClearAffinity)
+        {
+            var ctx = $"{kind} effect";
+            ValidateCombatantOrTeamSelector(target, "target", ctx);
+            affinityId = RequiredNonWhitespaceString(element, "affinityId");
+            RejectNonNullProperty(element, "affinityIds", ctx);
+            RejectNonNullProperty(element, "sourceActor", ctx);
+            RejectNonNullProperty(element, "amount", ctx);
+            RejectNonNullProperty(element, "tokenId", ctx);
+        }
+        else if (kind == AtomKind.ModifyResource)
+        {
+            const string ctx = "ModifyResource effect";
+            ValidateCombatantOrTeamSelector(target, "target", ctx);
+            amount = RequiredFormula(element, "amount", ctx);
+            techniqueId = ReadOptionalNonWhitespaceString(element, "techniqueId", ctx);
+            var scopeText = ReadOptionalNonWhitespaceString(element, "techniqueScope", ctx);
+            resourceScope = scopeText is not null
+                ? ParseEnum<ResourceTechniqueScope>(scopeText)
+                : techniqueId is not null
+                    ? ResourceTechniqueScope.Specific
+                    : ResourceTechniqueScope.Current;
+
+            if (resourceScope == ResourceTechniqueScope.Specific && techniqueId is null)
+            {
+                throw new ContentValidationException($"{ctx} with techniqueScope 'specific' requires 'techniqueId'.");
+            }
+
+            if (resourceScope != ResourceTechniqueScope.Specific && techniqueId is not null)
+            {
+                throw new ContentValidationException($"{ctx} cannot specify 'techniqueId' when techniqueScope is '{resourceScope}'.");
+            }
+
+            RejectNonNullProperty(element, "tokenId", ctx);
+        }
+        else if (kind == AtomKind.ModifyResourceCost)
+        {
+            const string ctx = "ModifyResourceCost effect";
+            if (phase != EffectPhase.BeforeAction)
+            {
+                throw new ContentValidationException($"{ctx} requires phase 'BeforeAction', not '{phase}'.");
+            }
+
+            RejectExplicitTarget(hasExplicitTarget, ctx);
+            RejectNonNullProperty(element, "sourceActor", ctx);
+            amount = RequiredFormula(element, "amount", ctx);
+            RejectNonNullProperty(element, "tokenId", ctx);
+        }
+        else if (kind is AtomKind.TransferStatStages or AtomKind.CopyStatStages or AtomKind.StealPositiveStatStages)
+        {
+            var ctx = $"{kind} effect";
+            ValidateSingleCombatantSelector(target, "target", ctx);
+            var defaultSource = kind == AtomKind.TransferStatStages ? ActorSelector.User : ActorSelector.Target;
+            sourceActor = ReadOptionalSingleCombatantSelector(element, "sourceActor", ctx) ?? defaultSource;
+            RejectNonNullProperty(element, "amount", ctx);
+            RejectNonNullProperty(element, "tokenId", ctx);
+            RejectNonNullProperty(element, "statId", ctx);
+        }
+        else if (kind == AtomKind.ModifyChance)
+        {
+            const string ctx = "ModifyChance effect";
+            if (phase is not (EffectPhase.BeforeAction or EffectPhase.BeforeAccuracy or EffectPhase.DetermineHitCount or EffectPhase.ModifyDamage or EffectPhase.AfterHit or EffectPhase.AfterAction))
+            {
+                throw new ContentValidationException($"{ctx} requires an action phase, not '{phase}'.");
+            }
+
+            RejectExplicitTarget(hasExplicitTarget, ctx);
+            RejectNonNullProperty(element, "sourceActor", ctx);
+            amount = RequiredFormula(element, "amount", ctx);
+            RejectNonNullProperty(element, "tokenId", ctx);
+        }
+        else if (kind == AtomKind.ModifyBasePower)
+        {
+            const string ctx = "ModifyBasePower effect";
+            if (phase is not (EffectPhase.BeforeAction or EffectPhase.BeforeAccuracy or EffectPhase.DetermineHitCount or EffectPhase.AfterHit))
+            {
+                throw new ContentValidationException(
+                    $"{ctx} requires a pre-damage or per-hit phase (BeforeAction, BeforeAccuracy, DetermineHitCount, or AfterHit), not '{phase}'.");
+            }
+
+            RejectExplicitTarget(hasExplicitTarget, ctx);
+            RejectNonNullProperty(element, "sourceActor", ctx);
+            amount = RequiredFormula(element, "amount", ctx);
+            RejectNonNullProperty(element, "tokenId", ctx);
+        }
+        else if (kind == AtomKind.OverrideTechniqueAffinity)
+        {
+            const string ctx = "OverrideTechniqueAffinity effect";
+            if (phase is not (EffectPhase.BeforeAction or EffectPhase.BeforeAccuracy or EffectPhase.DetermineHitCount or EffectPhase.AfterHit))
+            {
+                throw new ContentValidationException(
+                    $"{ctx} requires a pre-damage or per-hit phase (BeforeAction, BeforeAccuracy, DetermineHitCount, or AfterHit), not '{phase}'.");
+            }
+
+            RejectExplicitTarget(hasExplicitTarget, ctx);
+            affinityId = ReadOptionalNonWhitespaceString(element, "affinityId", ctx);
+            sourceActor = ReadOptionalSingleCombatantSelector(element, "sourceActor", ctx);
+            if ((affinityId is null) == (sourceActor is null))
+            {
+                throw new ContentValidationException($"{ctx} requires either 'affinityId' or 'sourceActor' (and not both).");
+            }
+
+            RejectNonNullProperty(element, "affinityIds", ctx);
+            RejectNonNullProperty(element, "amount", ctx);
+            RejectNonNullProperty(element, "tokenId", ctx);
+        }
+        else if (kind is AtomKind.OverrideOffenseStat or AtomKind.OverrideDefenseStat)
+        {
+            var ctx = $"{kind} effect";
+            if (phase is not (EffectPhase.BeforeAction or EffectPhase.BeforeAccuracy or EffectPhase.DetermineHitCount or EffectPhase.AfterHit))
+            {
+                throw new ContentValidationException(
+                    $"{ctx} requires a pre-damage or per-hit phase (BeforeAction, BeforeAccuracy, DetermineHitCount, or AfterHit), not '{phase}'.");
+            }
+
+            RejectExplicitTarget(hasExplicitTarget, ctx);
+            statId = RequiredNonWhitespaceString(element, "statId");
+            var defaultSource = kind == AtomKind.OverrideOffenseStat ? ActorSelector.User : ActorSelector.Target;
+            sourceActor = ReadOptionalSingleCombatantSelector(element, "sourceActor", ctx) ?? defaultSource;
+            RejectNonNullProperty(element, "amount", ctx);
+            RejectNonNullProperty(element, "tokenId", ctx);
+        }
+        else if (kind == AtomKind.BypassTokenTag)
+        {
+            const string ctx = "BypassTokenTag effect";
+            if (phase is not (EffectPhase.BeforeAction or EffectPhase.BeforeAccuracy or EffectPhase.DetermineHitCount or EffectPhase.ModifyDamage))
+            {
+                throw new ContentValidationException(
+                    $"{ctx} requires phase BeforeAction, BeforeAccuracy, DetermineHitCount, or ModifyDamage, not '{phase}'.");
+            }
+
+            RejectExplicitTarget(hasExplicitTarget, ctx);
+            RejectNonNullProperty(element, "sourceActor", ctx);
+            tokenTag = RequiredNonWhitespaceString(element, "tokenTag");
+            var hasDamageMultiplier = element.TryGetProperty("damageMultiplier", out var multProp) && multProp.ValueKind != JsonValueKind.Null;
+            var hasAmount = element.TryGetProperty("amount", out var amountProp) && amountProp.ValueKind != JsonValueKind.Null;
+            if (hasDamageMultiplier && hasAmount)
+            {
+                throw new ContentValidationException($"{ctx} cannot specify both 'damageMultiplier' and 'amount'.");
+            }
+
+            amount = hasDamageMultiplier ? LoadFormula(multProp) : hasAmount ? LoadFormula(amountProp) : null;
+            detailId = ReadOptionalNonWhitespaceString(element, "detailId", ctx);
+            RejectNonNullProperty(element, "tokenId", ctx);
+        }
+        else if (kind == AtomKind.ReverseActionOrder)
+        {
+            const string ctx = "ReverseActionOrder effect";
+            if (phase != EffectPhase.PlanPriority)
+            {
+                throw new ContentValidationException($"{ctx} requires phase 'PlanPriority', not '{phase}'.");
+            }
+
+            RejectExplicitTarget(hasExplicitTarget, ctx);
+            RejectNonNullProperty(element, "sourceActor", ctx);
+            RejectNonNullProperty(element, "amount", ctx);
+            RejectNonNullProperty(element, "tokenId", ctx);
         }
         else
         {
@@ -1700,6 +1929,10 @@ public static class ContentPackLoader
                 ? LoadFormula(amountElement)
                 : null;
             tokenId = OptionalString(element, "tokenId");
+            statId = OptionalString(element, "statId");
+            detailId = OptionalString(element, "detailId");
+            tokenTag = OptionalString(element, "tokenTag");
+            traitSlotId = OptionalString(element, "traitSlotId");
             if (kind is AtomKind.DealDamage or AtomKind.DamageAndFailAction)
             {
                 sourceTags = ReadOptionalSourceTags(element, $"{kind} effect");
@@ -1711,15 +1944,22 @@ public static class ContentPackLoader
             Phase = phase,
             Kind = kind,
             Target = target,
+            SourceActor = sourceActor,
             Amount = amount,
             TokenId = tokenId,
-            StatId = OptionalString(element, "statId"),
+            StatId = statId,
             Duration = OptionalNullableInt(element, "duration"),
             Stacks = OptionalInt(element, "stacks", 1),
-            DetailId = OptionalString(element, "detailId"),
+            DetailId = detailId,
             ContinuationTechniqueId = OptionalString(element, "continuationTechniqueId"),
-            TokenTag = OptionalString(element, "tokenTag"),
-            TraitSlotId = OptionalString(element, "traitSlotId"),
+            TokenTag = tokenTag,
+            TraitSlotId = traitSlotId,
+            TraitId = traitId,
+            TraitTag = traitTag,
+            AffinityId = affinityId,
+            AffinityIds = affinityIds,
+            TechniqueId = techniqueId,
+            ResourceScope = resourceScope,
             LockId = OptionalString(element, "lockId"),
             PropertyKey = propertyKey,
             PropertyValue = propertyValue,
@@ -1750,6 +1990,147 @@ public static class ContentPackLoader
         }
 
         return atom;
+    }
+
+    private static AtomKind ParseAtomKind(string value)
+    {
+        if (string.Equals(Normalize(value), "removeaffinity", StringComparison.Ordinal))
+        {
+            return AtomKind.ClearAffinity;
+        }
+
+        return ParseEnum<AtomKind>(value);
+    }
+
+    private static ActorSelector DefaultTargetFor(AtomKind kind)
+    {
+        return kind switch
+        {
+            AtomKind.TransferStatStages => ActorSelector.Incoming,
+            AtomKind.CopyStatStages or AtomKind.StealPositiveStatStages => ActorSelector.User,
+            _ => ActorSelector.Target,
+        };
+    }
+
+    private static void RejectExplicitTarget(bool hasExplicitTarget, string context)
+    {
+        if (hasExplicitTarget)
+        {
+            throw new ContentValidationException($"{context} does not support 'target'.");
+        }
+    }
+
+    private static void RejectNonNullProperty(JsonElement element, string property, string context)
+    {
+        if (element.TryGetProperty(property, out var value) && value.ValueKind != JsonValueKind.Null)
+        {
+            throw new ContentValidationException($"{context} does not support '{property}'.");
+        }
+    }
+
+    private static void ValidateSingleCombatantSelector(ActorSelector selector, string property, string context)
+    {
+        if (!FormulaExpression.IsCombatantSelector(selector))
+        {
+            throw new ContentValidationException(
+                $"{context} property '{property}' requires a single combatant selector, not '{selector}'.");
+        }
+    }
+
+    private static void ValidateCombatantOrTeamSelector(ActorSelector selector, string property, string context)
+    {
+        if (!FormulaExpression.IsCombatantSelector(selector) && !FormulaExpression.IsMultiCombatantSelector(selector))
+        {
+            throw new ContentValidationException(
+                $"{context} property '{property}' requires a combatant or team selector, not '{selector}'.");
+        }
+    }
+
+    private static ActorSelector? ReadOptionalSingleCombatantSelector(JsonElement element, string property, string context)
+    {
+        if (!element.TryGetProperty(property, out var value) || value.ValueKind == JsonValueKind.Null)
+        {
+            return null;
+        }
+
+        if (value.ValueKind != JsonValueKind.String)
+        {
+            throw new ContentValidationException($"{context} property '{property}' must be a string.");
+        }
+
+        var selector = ParseEnum<ActorSelector>(value.GetString() ?? string.Empty);
+        ValidateSingleCombatantSelector(selector, property, context);
+        return selector;
+    }
+
+    private static string ReadRequiredSlotId(JsonElement element, string context)
+    {
+        return ReadOptionalSlotId(element, context)
+               ?? throw new ContentValidationException($"{context} requires 'traitSlotId' (or 'slotId').");
+    }
+
+    private static string? ReadOptionalSlotId(JsonElement element, string context)
+    {
+        var traitSlotId = ReadOptionalNonWhitespaceString(element, "traitSlotId", context);
+        var slotId = ReadOptionalNonWhitespaceString(element, "slotId", context);
+        if (traitSlotId is not null && slotId is not null)
+        {
+            throw new ContentValidationException($"{context} cannot specify both 'traitSlotId' and 'slotId'.");
+        }
+
+        return traitSlotId ?? slotId;
+    }
+
+    private static string? ReadOptionalTraitTag(JsonElement element, string context)
+    {
+        var traitTag = ReadOptionalNonWhitespaceString(element, "traitTag", context);
+        var tag = ReadOptionalNonWhitespaceString(element, "tag", context);
+        if (traitTag is not null && tag is not null)
+        {
+            throw new ContentValidationException($"{context} cannot specify both 'traitTag' and 'tag'.");
+        }
+
+        return traitTag ?? tag;
+    }
+
+    private static IReadOnlyList<string> ReadNonEmptyNormalizedIdArray(JsonElement value, string property, string context)
+    {
+        if (value.ValueKind != JsonValueKind.Array)
+        {
+            throw new ContentValidationException($"{context} property '{property}' must be an array of non-empty strings.");
+        }
+
+        var result = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var index = 0;
+        foreach (var item in value.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.String)
+            {
+                throw new ContentValidationException($"{context} property '{property}[{index}]' must be a string.");
+            }
+
+            var text = item.GetString();
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                throw new ContentValidationException($"{context} property '{property}[{index}]' cannot be empty or whitespace.");
+            }
+
+            var trimmed = text.Trim();
+            if (seen.Add(trimmed))
+            {
+                result.Add(trimmed);
+            }
+
+            index++;
+        }
+
+        if (result.Count == 0)
+        {
+            throw new ContentValidationException($"{context} property '{property}' must contain at least one identifier.");
+        }
+
+        return result.ToArray();
     }
 
     private static IReadOnlyList<string> ReadOptionalSourceTags(JsonElement element, string context)

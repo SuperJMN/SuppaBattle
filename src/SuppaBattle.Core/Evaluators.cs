@@ -18,7 +18,7 @@ internal static class GuardEvaluator
             GuardKind.TechniqueHasTag => context.Action.Technique?.Tags.Contains(guard.Tag ?? string.Empty, StringComparer.OrdinalIgnoreCase) == true,
             GuardKind.TechniqueCategoryIs => context.Action.Technique is { } technique &&
                                              guard.CategoryIds.Contains(technique.CategoryId, StringComparer.OrdinalIgnoreCase),
-            GuardKind.TechniqueAffinityIs => context.Action.Technique?.AffinityId is { } affinityId &&
+            GuardKind.TechniqueAffinityIs => context.EffectiveTechniqueAffinityId is { } affinityId &&
                                              guard.CategoryIds.Contains(affinityId, StringComparer.OrdinalIgnoreCase),
             GuardKind.TargetAlreadyActed => context.Target is not null && context.Runtime.HasActed(context.Target.Id),
             GuardKind.TargetPlannedCategoryIs => context.Target is not null &&
@@ -62,16 +62,18 @@ internal static class GuardEvaluator
             return false;
         }
 
-        var actor = ActorSelectorResolver.ResolveActor(selector, context);
-        if (actor is null)
+        foreach (var actor in ActorSelectorResolver.ResolveActors(selector, context))
         {
-            return false;
+            if (actor.AffinityIds
+                .Select(context.Runtime.Ruleset.FindAffinity)
+                .Where(x => x is not null)
+                .Any(x => x!.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
         }
 
-        return actor.AffinityIds
-            .Select(context.Runtime.Ruleset.FindAffinity)
-            .Where(x => x is not null)
-            .Any(x => x!.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase));
+        return false;
     }
 
     private static bool ActorHasTokenTag(ActorSelector selector, string? tag, RuleExecutionContext context)
@@ -81,16 +83,18 @@ internal static class GuardEvaluator
             return false;
         }
 
-        var actor = ActorSelectorResolver.ResolveActor(selector, context);
-        if (actor is null)
+        foreach (var actor in ActorSelectorResolver.ResolveActors(selector, context))
         {
-            return false;
+            if (actor.Tokens
+                .Select(token => context.Runtime.Ruleset.FindToken(token.Id))
+                .Where(definition => definition is not null)
+                .Any(definition => definition!.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
         }
 
-        return actor.Tokens
-            .Select(token => context.Runtime.Ruleset.FindToken(token.Id))
-            .Where(definition => definition is not null)
-            .Any(definition => definition!.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase));
+        return false;
     }
 
     private static bool ActorHealthAtOrBelowFraction(ActorSelector selector, int numerator, int denominator, RuleExecutionContext context)
@@ -156,16 +160,24 @@ internal static class GuardEvaluator
             return false;
         }
 
-        var actor = ActorSelectorResolver.ResolveActor(selector, context);
-        if (actor is null)
+        foreach (var actor in ActorSelectorResolver.ResolveActors(selector, context))
         {
-            return false;
+            foreach (var (slotId, traitId) in actor.TraitsBySlot)
+            {
+                if (context.IsTraitSuppressed(actor.Id, traitId, slotId, context.Runtime.Ruleset))
+                {
+                    continue;
+                }
+
+                var trait = context.Runtime.Ruleset.FindTrait(traitId);
+                if (trait is not null && trait.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
         }
 
-        return actor.TraitsBySlot.Values
-            .Select(context.Runtime.Ruleset.FindTrait)
-            .Where(trait => trait is not null)
-            .Any(trait => trait!.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase));
+        return false;
     }
 
     private static bool ActiveTraitHasTag(string? tag, RuleExecutionContext context)
@@ -175,12 +187,25 @@ internal static class GuardEvaluator
             return false;
         }
 
-        return context.Runtime.State.Sides
-            .Select(side => context.Runtime.State.GetCombatant(side.ActiveCombatantId))
-            .SelectMany(combatant => combatant.TraitsBySlot.Values)
-            .Select(context.Runtime.Ruleset.FindTrait)
-            .Where(trait => trait is not null)
-            .Any(trait => trait!.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase));
+        foreach (var side in context.Runtime.State.Sides)
+        {
+            var combatant = context.Runtime.State.GetCombatant(side.ActiveCombatantId);
+            foreach (var (slotId, traitId) in combatant.TraitsBySlot)
+            {
+                if (context.IsTraitSuppressed(combatant.Id, traitId, slotId, context.Runtime.Ruleset))
+                {
+                    continue;
+                }
+
+                var trait = context.Runtime.Ruleset.FindTrait(traitId);
+                if (trait is not null && trait.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     private static bool ActorHasToken(ActorSelector selector, string? tokenId, RuleExecutionContext context)
@@ -188,6 +213,11 @@ internal static class GuardEvaluator
         if (tokenId is null)
         {
             return false;
+        }
+
+        if (FormulaExpression.IsMultiCombatantSelector(selector))
+        {
+            return ActorSelectorResolver.ResolveActors(selector, context).Any(actor => actor.HasToken(tokenId));
         }
 
         return ActorSelectorResolver.ResolveToken(selector, tokenId, context) is not null;
@@ -301,10 +331,12 @@ internal static class GuardEvaluator
             return false;
         }
 
+        var normalizedSlotId = slotId.Trim();
         var actor = ActorSelectorResolver.ResolveActor(selector, context);
         if (actor is null ||
-            !actor.TraitsBySlot.TryGetValue(slotId.Trim(), out var heldTraitId) ||
-            string.IsNullOrWhiteSpace(heldTraitId))
+            !actor.TraitsBySlot.TryGetValue(normalizedSlotId, out var heldTraitId) ||
+            string.IsNullOrWhiteSpace(heldTraitId) ||
+            context.IsTraitSuppressed(actor.Id, heldTraitId, normalizedSlotId, context.Runtime.Ruleset))
         {
             return false;
         }
@@ -315,7 +347,7 @@ internal static class GuardEvaluator
 
     private static bool UserSharesTechniqueAffinity(RuleExecutionContext context)
     {
-        var affinityId = context.Action.Technique?.AffinityId;
+        var affinityId = context.EffectiveTechniqueAffinityId;
         return !string.IsNullOrWhiteSpace(affinityId) &&
                context.User.AffinityIds.Contains(affinityId, StringComparer.OrdinalIgnoreCase);
     }
@@ -390,7 +422,7 @@ internal static class FormulaEvaluator
             FormulaKind.AffinityMultiplier => EvaluateAffinityMultiplier(formula, context),
             FormulaKind.TokenStacks => CountTokenStacks(formula.Actor, formula.TokenId, context),
             FormulaKind.TokenRoundsActive => CountTokenRoundsActive(formula.Actor, formula.TokenId, context),
-            FormulaKind.BasePower => context.Action.Technique?.Power ?? 0m,
+            FormulaKind.BasePower => context.EffectiveBasePower ?? context.Action.Technique?.Power ?? 0m,
             FormulaKind.Add => SafeAdd(EvaluateOrZero(formula.Left, context), EvaluateOrZero(formula.Right, context)),
             FormulaKind.Subtract => SafeSubtract(EvaluateOrZero(formula.Left, context), EvaluateOrZero(formula.Right, context)),
             FormulaKind.Multiply => SafeMultiply(EvaluateOrZero(formula.Left, context), EvaluateOrZero(formula.Right, context)),

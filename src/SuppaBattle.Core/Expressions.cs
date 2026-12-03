@@ -492,6 +492,10 @@ public sealed class FormulaExpression
         ActorSelector.TokenSource or
         ActorSelector.OpponentActive;
 
+    public static bool IsMultiCombatantSelector(ActorSelector selector) => selector is
+        ActorSelector.UserBench or
+        ActorSelector.UserTeam;
+
     internal static ActorSelector RequireCombatantSelector(ActorSelector selector, string paramName)
     {
         if (!IsCombatantSelector(selector))

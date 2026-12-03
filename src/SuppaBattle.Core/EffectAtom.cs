@@ -3,12 +3,15 @@ namespace SuppaBattle.Core;
 public sealed class EffectAtom
 {
     private readonly IReadOnlyList<string> sourceTags = [];
+    private readonly IReadOnlyList<string> affinityIds = [];
 
     public EffectPhase Phase { get; init; }
 
     public AtomKind Kind { get; init; }
 
     public ActorSelector Target { get; init; } = ActorSelector.Target;
+
+    public ActorSelector? SourceActor { get; init; }
 
     public GuardExpression? Guard { get; private set; }
 
@@ -31,6 +34,22 @@ public sealed class EffectAtom
     public string? TokenTag { get; init; }
 
     public string? TraitSlotId { get; init; }
+
+    public string? TraitId { get; init; }
+
+    public string? TraitTag { get; init; }
+
+    public string? AffinityId { get; init; }
+
+    public IReadOnlyList<string> AffinityIds
+    {
+        get => affinityIds;
+        init => affinityIds = value is null ? [] : value.ToArray();
+    }
+
+    public string? TechniqueId { get; init; }
+
+    public ResourceTechniqueScope ResourceScope { get; init; } = ResourceTechniqueScope.Current;
 
     public string? LockId { get; init; }
 
@@ -379,18 +398,325 @@ public sealed class EffectAtom
         };
     }
 
-    private static IReadOnlyList<string> NormalizeSourceTags(IEnumerable<string>? sourceTags)
+    public static EffectAtom SetTraitSlot(
+        EffectPhase phase,
+        ActorSelector target,
+        string slotId,
+        string traitId)
     {
-        if (sourceTags is null)
+        return new EffectAtom
         {
-            return [];
+            Phase = phase,
+            Kind = AtomKind.SetTraitSlot,
+            Target = target,
+            TraitSlotId = RulesetDefinition.RequireId(slotId, nameof(slotId)),
+            TraitId = RulesetDefinition.RequireId(traitId, nameof(traitId)),
+        };
+    }
+
+    public static EffectAtom SetTraitSlot(
+        EffectPhase phase,
+        ActorSelector target,
+        string slotId,
+        ActorSelector sourceActor)
+    {
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.SetTraitSlot,
+            Target = target,
+            TraitSlotId = RulesetDefinition.RequireId(slotId, nameof(slotId)),
+            SourceActor = FormulaExpression.RequireCombatantSelector(sourceActor, nameof(sourceActor)),
+        };
+    }
+
+    public static EffectAtom SwapTraitSlot(
+        EffectPhase phase,
+        string slotId,
+        ActorSelector source = ActorSelector.User,
+        ActorSelector target = ActorSelector.Target)
+    {
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.SwapTraitSlot,
+            TraitSlotId = RulesetDefinition.RequireId(slotId, nameof(slotId)),
+            SourceActor = FormulaExpression.RequireCombatantSelector(source, nameof(source)),
+            Target = FormulaExpression.RequireCombatantSelector(target, nameof(target)),
+        };
+    }
+
+    public static EffectAtom SuppressTraits(
+        EffectPhase phase,
+        ActorSelector target = ActorSelector.Target,
+        string? slotId = null,
+        string? traitTag = null)
+    {
+        if (target != ActorSelector.Field && !FormulaExpression.IsCombatantSelector(target))
+        {
+            throw new ArgumentException($"Selector '{target}' is not valid for SuppressTraits; use a combatant selector or Field.", nameof(target));
         }
 
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.SuppressTraits,
+            Target = target,
+            TraitSlotId = slotId is null ? null : RulesetDefinition.RequireId(slotId, nameof(slotId)),
+            TraitTag = traitTag is null ? null : RulesetDefinition.RequireId(traitTag, nameof(traitTag)),
+        };
+    }
+
+    public static EffectAtom SetAffinities(
+        EffectPhase phase,
+        ActorSelector target,
+        IEnumerable<string> affinityIds)
+    {
+        ArgumentNullException.ThrowIfNull(affinityIds);
+        var normalized = NormalizeIdentifiers(affinityIds, nameof(affinityIds));
+        if (normalized.Count == 0)
+        {
+            throw new ArgumentException("SetAffinities requires at least one affinity id.", nameof(affinityIds));
+        }
+
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.SetAffinities,
+            Target = target,
+            AffinityIds = normalized,
+        };
+    }
+
+    public static EffectAtom SetAffinities(
+        EffectPhase phase,
+        ActorSelector target,
+        ActorSelector sourceActor)
+    {
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.SetAffinities,
+            Target = target,
+            SourceActor = FormulaExpression.RequireCombatantSelector(sourceActor, nameof(sourceActor)),
+        };
+    }
+
+    public static EffectAtom AddAffinity(EffectPhase phase, ActorSelector target, string affinityId)
+    {
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.AddAffinity,
+            Target = target,
+            AffinityId = RulesetDefinition.RequireId(affinityId, nameof(affinityId)),
+        };
+    }
+
+    public static EffectAtom ClearAffinity(EffectPhase phase, ActorSelector target, string affinityId)
+    {
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.ClearAffinity,
+            Target = target,
+            AffinityId = RulesetDefinition.RequireId(affinityId, nameof(affinityId)),
+        };
+    }
+
+    public static EffectAtom ModifyResource(
+        EffectPhase phase,
+        ActorSelector target,
+        FormulaExpression amount,
+        ResourceTechniqueScope scope = ResourceTechniqueScope.Current,
+        string? techniqueId = null)
+    {
+        ArgumentNullException.ThrowIfNull(amount);
+        if (!Enum.IsDefined(scope))
+        {
+            throw new ArgumentOutOfRangeException(nameof(scope), scope, "Resource technique scope is not defined.");
+        }
+
+        if (scope == ResourceTechniqueScope.Specific)
+        {
+            techniqueId = RulesetDefinition.RequireId(techniqueId ?? string.Empty, nameof(techniqueId));
+        }
+        else if (techniqueId is not null)
+        {
+            throw new ArgumentException("ModifyResource only accepts techniqueId when scope is Specific.", nameof(techniqueId));
+        }
+
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.ModifyResource,
+            Target = target,
+            Amount = amount,
+            ResourceScope = scope,
+            TechniqueId = techniqueId,
+        };
+    }
+
+    public static EffectAtom ModifyResourceCost(EffectPhase phase, FormulaExpression amount)
+    {
+        ArgumentNullException.ThrowIfNull(amount);
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.ModifyResourceCost,
+            Amount = amount,
+        };
+    }
+
+    public static EffectAtom TransferStatStages(
+        EffectPhase phase,
+        ActorSelector source = ActorSelector.User,
+        ActorSelector target = ActorSelector.Incoming)
+    {
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.TransferStatStages,
+            SourceActor = FormulaExpression.RequireCombatantSelector(source, nameof(source)),
+            Target = FormulaExpression.RequireCombatantSelector(target, nameof(target)),
+        };
+    }
+
+    public static EffectAtom CopyStatStages(
+        EffectPhase phase,
+        ActorSelector source = ActorSelector.Target,
+        ActorSelector target = ActorSelector.User)
+    {
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.CopyStatStages,
+            SourceActor = FormulaExpression.RequireCombatantSelector(source, nameof(source)),
+            Target = FormulaExpression.RequireCombatantSelector(target, nameof(target)),
+        };
+    }
+
+    public static EffectAtom StealPositiveStatStages(
+        EffectPhase phase,
+        ActorSelector source = ActorSelector.Target,
+        ActorSelector target = ActorSelector.User)
+    {
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.StealPositiveStatStages,
+            SourceActor = FormulaExpression.RequireCombatantSelector(source, nameof(source)),
+            Target = FormulaExpression.RequireCombatantSelector(target, nameof(target)),
+        };
+    }
+
+    public static EffectAtom ModifyChance(EffectPhase phase, FormulaExpression amount)
+    {
+        ArgumentNullException.ThrowIfNull(amount);
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.ModifyChance,
+            Amount = amount,
+        };
+    }
+
+    public static EffectAtom ModifyBasePower(EffectPhase phase, FormulaExpression amount)
+    {
+        ArgumentNullException.ThrowIfNull(amount);
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.ModifyBasePower,
+            Amount = amount,
+        };
+    }
+
+    public static EffectAtom OverrideTechniqueAffinity(EffectPhase phase, string affinityId)
+    {
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.OverrideTechniqueAffinity,
+            AffinityId = RulesetDefinition.RequireId(affinityId, nameof(affinityId)),
+        };
+    }
+
+    public static EffectAtom OverrideTechniqueAffinity(EffectPhase phase, ActorSelector sourceActor)
+    {
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.OverrideTechniqueAffinity,
+            SourceActor = FormulaExpression.RequireCombatantSelector(sourceActor, nameof(sourceActor)),
+        };
+    }
+
+    public static EffectAtom OverrideOffenseStat(
+        EffectPhase phase,
+        string statId,
+        ActorSelector sourceActor = ActorSelector.User)
+    {
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.OverrideOffenseStat,
+            StatId = RulesetDefinition.RequireId(statId, nameof(statId)),
+            SourceActor = FormulaExpression.RequireCombatantSelector(sourceActor, nameof(sourceActor)),
+        };
+    }
+
+    public static EffectAtom OverrideDefenseStat(
+        EffectPhase phase,
+        string statId,
+        ActorSelector sourceActor = ActorSelector.Target)
+    {
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.OverrideDefenseStat,
+            StatId = RulesetDefinition.RequireId(statId, nameof(statId)),
+            SourceActor = FormulaExpression.RequireCombatantSelector(sourceActor, nameof(sourceActor)),
+        };
+    }
+
+    public static EffectAtom BypassTokenTag(
+        EffectPhase phase,
+        string tokenTag,
+        FormulaExpression? damageMultiplier = null,
+        string? detailId = null)
+    {
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.BypassTokenTag,
+            TokenTag = RulesetDefinition.RequireId(tokenTag, nameof(tokenTag)),
+            Amount = damageMultiplier,
+            DetailId = detailId is null ? null : RulesetDefinition.RequireId(detailId, nameof(detailId)),
+        };
+    }
+
+    public static EffectAtom ReverseActionOrder(EffectPhase phase = EffectPhase.PlanPriority)
+    {
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.ReverseActionOrder,
+        };
+    }
+
+    private static IReadOnlyList<string> NormalizeSourceTags(IEnumerable<string>? sourceTags)
+    {
+        return sourceTags is null ? [] : NormalizeIdentifiers(sourceTags, nameof(sourceTags));
+    }
+
+    private static IReadOnlyList<string> NormalizeIdentifiers(IEnumerable<string> values, string paramName)
+    {
         var normalized = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var tag in sourceTags)
+        foreach (var value in values)
         {
-            var id = RulesetDefinition.RequireId(tag, nameof(sourceTags));
+            var id = RulesetDefinition.RequireId(value, paramName);
             if (seen.Add(id))
             {
                 normalized.Add(id);
@@ -476,6 +802,31 @@ public enum AtomKind
     ClearProperty,
     CancelProposal,
     ModifyStatStageDelta,
+    SetTraitSlot,
+    SwapTraitSlot,
+    SuppressTraits,
+    SetAffinities,
+    AddAffinity,
+    ClearAffinity,
+    ModifyResource,
+    ModifyResourceCost,
+    TransferStatStages,
+    CopyStatStages,
+    StealPositiveStatStages,
+    ModifyChance,
+    ModifyBasePower,
+    OverrideTechniqueAffinity,
+    OverrideOffenseStat,
+    OverrideDefenseStat,
+    BypassTokenTag,
+    ReverseActionOrder,
+}
+
+public enum ResourceTechniqueScope
+{
+    Current,
+    LastUsed,
+    Specific,
 }
 
 public enum ForceSwitchReplacementPolicy
@@ -495,4 +846,6 @@ public enum ActorSelector
     UserSide,
     TargetSide,
     Field,
+    UserBench,
+    UserTeam,
 }
