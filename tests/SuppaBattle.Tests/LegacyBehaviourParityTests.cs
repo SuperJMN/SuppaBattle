@@ -23,8 +23,10 @@ public sealed class LegacyBehaviourParityTests
         var first = RunPackBattle(pack.Ruleset, ["cinder-kit", "relay-moth"], ["bulwark-seed", "spark-imp"], seed: 42);
         var second = RunPackBattle(pack.Ruleset, ["solar-hart", "sky-glider"], ["relay-moth", "cinder-kit"], seed: 7);
 
+        // ContentHash re-pinned when the pack started defining its innate traits (effect-free); the event-log and
+        // RNG goldens below are unchanged from the original capture.
         Assert.Equal(
-            "035a9ef2117726d1c1595683e58284b82785744cdd9cf57f872ed08118efde37",
+            "11d4ae528ecb061c947ce0a1001a51e7d4462880fec426186f1f7e3a6f9ddbb5",
             pack.ContentHash);
         Assert.Equal(
             "draws=0;r0:aa7ef5f32c0d3136:e3b0c44298fc1c14:120,96,160,104;r1:c3ada31c17cdba6d:e3b0c44298fc1c14:120,96,160,104;r2:80fca24a0ce7d107:e3b0c44298fc1c14:120,96,160,104;r3:58571194c3111bc0:6a5557f88260c914:96,96,160,104;r4:4707627c833920d1:e9eafc374c03f245:0,96,40,104",

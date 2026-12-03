@@ -16,13 +16,8 @@ public sealed class ScriptedReferencePackTests
     private static readonly Lazy<ContentPackDefinition> ReferencePack = new(() =>
         ContentPackLoader.LoadDirectory(Path.Combine(FindRepositoryRoot(), "packs", "aether-scripted")));
 
-    // The base pack references innate traits it does not define, so strict validation of any composition over it
-    // reports those pre-existing issues; composition itself is validated strictly.
     private static readonly Lazy<ContentPackDefinition> Pack = new(() =>
-    {
-        ContentPackValidator.ValidateComposition(BasePack.Value, ReferencePack.Value).ThrowIfInvalid();
-        return ContentPackComposer.Compose("aether-reference", BasePack.Value, ReferencePack.Value);
-    });
+        ContentPackComposer.ComposeStrict("aether-reference", BasePack.Value, ReferencePack.Value));
 
     private static RulesetDefinition Rules => Pack.Value.Ruleset;
 
@@ -41,14 +36,12 @@ public sealed class ScriptedReferencePackTests
         result.State.GetCombatant("left").GetToken("decoy")?.Properties.GetValueOrDefault("hp");
 
     [Fact]
-    public void Reference_pack_adds_no_validation_issues_to_the_base_pack()
+    public void Reference_pack_composes_strictly_over_the_base_pack_without_validation_issues()
     {
-        var baseIssues = ContentPackValidator.ValidateStrict(BasePack.Value).Issues.Select(x => $"{x.Code}:{x.Path}");
+        var composed = ContentPackComposer.ComposeStrict("aether-reference", BasePack.Value, ReferencePack.Value);
 
-        var composedIssues = ContentPackValidator.ValidateStrict(Pack.Value).Issues.Select(x => $"{x.Code}:{x.Path}");
-
-        Assert.Equal(baseIssues, composedIssues);
-        Assert.Equal(["decoy", "mimic", "mirror"], Pack.Value.Scripts.Select(x => x.Id));
+        Assert.Empty(ContentPackValidator.ValidateStrict(composed).Issues);
+        Assert.Equal(["decoy", "mimic", "mirror"], composed.Scripts.Select(x => x.Id));
     }
 
     [Fact]

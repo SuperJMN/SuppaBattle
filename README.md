@@ -64,7 +64,10 @@ hosts can call `ContentPackValidator.ValidateStrict` or
 `packs/aether-circuit/pack.json` is the public reference pack. It defines
 original combatants and representative mechanics such as guarding, conditional
 priority, entry hazards, charge/release attacks, relay transfer, multi-hit,
-critical boost, and self-defeat attacks.
+critical boost, and self-defeat attacks. Every combatant carries an `innate`
+trait defined in the pack (without effects for now), so the pack, and the
+`packs/aether-scripted` pack composed over it, pass `ValidateStrict` and
+`ComposeStrict`.
 
 Private/local compatibility outputs belong in ignored pack folders and must not
 be published with the engine.

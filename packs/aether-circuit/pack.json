@@ -37,6 +37,14 @@
     "traitSlots": [
       { "id": "innate", "tags": [ "passive" ] }
     ],
+    "traits": [
+      { "id": "quick-tempered", "slotId": "innate", "displayNames": { "en": "Quick-Tempered" } },
+      { "id": "drifting", "slotId": "innate", "displayNames": { "en": "Drifting" } },
+      { "id": "rooted", "slotId": "innate", "displayNames": { "en": "Rooted" } },
+      { "id": "airborne", "slotId": "innate", "displayNames": { "en": "Airborne" } },
+      { "id": "radiant", "slotId": "innate", "displayNames": { "en": "Radiant" } },
+      { "id": "volatile", "slotId": "innate", "displayNames": { "en": "Volatile" } }
+    ],
     "tokens": [
       {
         "id": "phase-guarded",

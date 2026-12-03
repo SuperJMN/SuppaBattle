@@ -157,7 +157,7 @@ Status values:
 
 | Area | Status | Source Of Truth |
 |---|---|---|
-| Public sample pack | Done | `packs/aether-circuit/pack.json` with original content. |
+| Public sample pack | Done | `packs/aether-circuit/pack.json` with original content; defines every trait its combatants reference, so it passes `ValidateStrict` and `aether-scripted` composes over it with `ComposeStrict`. |
 | Public scripted reference pack | Done | `packs/aether-scripted` (additive over `aether-circuit`, Lua hooks in `scripts/`) shows a decoy with its own health pool (token property `hp`, absorbs opposing hits in `ModifyDamage` and blocks opposing tokens in `BeforeTokenApply`), reflection of `reflectable` utility techniques (`RedirectTarget`), and full form copy (`CopyForm`); covered by `ScriptedReferencePackTests`, including golden per-round replay hashes. |
 | Public technique matrix | Done | `docs/TECHNIQUE_MATRIX.md` lists public technique ids, primitive shape, coverage, and gaps. |
 | Public tests | Done | Tests use original/fictitious names and scan tracked files for private compatibility vocabulary. |

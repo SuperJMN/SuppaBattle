@@ -46,6 +46,36 @@ public sealed class PluggablePackTests
     }
 
     [Fact]
+    public void OriginalPack_passes_strict_validation_without_issues()
+    {
+        var pack = ContentPackLoader.LoadFile(PackPath);
+
+        var result = ContentPackValidator.ValidateStrict(pack);
+
+        Assert.Empty(result.Issues);
+    }
+
+    [Fact]
+    public void OriginalPack_defines_every_innate_trait_its_combatants_reference()
+    {
+        var pack = ContentPackLoader.LoadFile(PackPath);
+
+        var innateTraits = pack.Ruleset.CombatantArchetypes
+            .Select(x => $"{x.Id}:{x.TraitsBySlot["innate"]}:{pack.Ruleset.FindTrait(x.TraitsBySlot["innate"])?.SlotId}");
+
+        Assert.Equal(
+            [
+                "cinder-kit:quick-tempered:innate",
+                "relay-moth:drifting:innate",
+                "bulwark-seed:rooted:innate",
+                "sky-glider:airborne:innate",
+                "solar-hart:radiant:innate",
+                "spark-imp:volatile:innate",
+            ],
+            innateTraits);
+    }
+
+    [Fact]
     public void OriginalPack_CanRunReferenceEquivalentMechanicsWithOriginalCombatants()
     {
         var pack = ContentPackLoader.LoadFile(PackPath);
