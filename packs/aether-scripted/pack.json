@@ -1,0 +1,114 @@
+{
+  "id": "aether-scripted",
+  "schemaVersion": 1,
+  "version": "1.0.0",
+  "dependencies": [
+    { "id": "aether-circuit" }
+  ],
+  "scripts": [
+    { "id": "decoy", "path": "scripts/decoy.lua" },
+    { "id": "mirror", "path": "scripts/mirror.lua" },
+    { "id": "mimic", "path": "scripts/mimic.lua" }
+  ],
+  "ruleset": {
+    "tokens": [
+      {
+        "id": "decoy",
+        "scope": "combatant",
+        "tags": [ "decoy" ],
+        "effects": [
+          { "phase": "modifyDamage", "kind": "invokeScript", "scriptId": "decoy", "hook": "absorb" },
+          { "phase": "beforeTokenApply", "kind": "invokeScript", "scriptId": "decoy", "hook": "shield" }
+        ]
+      },
+      {
+        "id": "mirror-veiled",
+        "scope": "combatant",
+        "effects": [
+          { "phase": "beforeAction", "kind": "invokeScript", "scriptId": "mirror", "hook": "reflect" }
+        ]
+      },
+      {
+        "id": "hexed",
+        "scope": "combatant",
+        "effects": [
+          {
+            "phase": "endRound",
+            "kind": "dealDamage",
+            "target": "sourceOwner",
+            "amount": {
+              "kind": "divide",
+              "left": { "kind": "maxHealth", "actor": "sourceOwner" },
+              "right": 8
+            },
+            "when": { "kind": "sourceOwnerIsUser" }
+          }
+        ]
+      }
+    ],
+    "techniques": [
+      {
+        "id": "decoy-split",
+        "displayName": "Decoy Split",
+        "categoryId": "utility",
+        "targeting": "self",
+        "effects": [
+          { "phase": "beforeAction", "kind": "invokeScript", "scriptId": "decoy", "hook": "check" },
+          { "phase": "afterAction", "kind": "invokeScript", "scriptId": "decoy", "hook": "create" }
+        ]
+      },
+      {
+        "id": "mirror-veil",
+        "displayName": "Mirror Veil",
+        "categoryId": "utility",
+        "priority": 4,
+        "targeting": "self",
+        "effects": [
+          { "phase": "afterAction", "kind": "applyToken", "target": "user", "tokenId": "mirror-veiled", "duration": 1 }
+        ]
+      },
+      {
+        "id": "hex-mark",
+        "displayName": "Hex Mark",
+        "categoryId": "utility",
+        "accuracy": 100,
+        "properties": { "reflectable": true },
+        "effects": [
+          { "phase": "afterAction", "kind": "applyToken", "target": "target", "tokenId": "hexed", "duration": 3 }
+        ]
+      },
+      {
+        "id": "mimic-shift",
+        "displayName": "Mimic Shift",
+        "categoryId": "utility",
+        "accuracy": 100,
+        "effects": [
+          { "phase": "afterAction", "kind": "invokeScript", "scriptId": "mimic", "hook": "copy" }
+        ]
+      }
+    ],
+    "combatants": [
+      {
+        "id": "shade-weaver",
+        "displayName": "Shade Weaver",
+        "affinityIds": [ "root" ],
+        "stats": { "vitality": 100, "force": 20, "focus": 20, "guard": 20, "ward": 20, "tempo": 20 },
+        "techniqueIds": [ "decoy-split", "hex-mark", "thorn-jab" ]
+      },
+      {
+        "id": "prism-warden",
+        "displayName": "Prism Warden",
+        "affinityIds": [ "solar" ],
+        "stats": { "vitality": 110, "force": 22, "focus": 22, "guard": 22, "ward": 22, "tempo": 25 },
+        "techniqueIds": [ "mirror-veil", "hex-mark", "focus-breath" ]
+      },
+      {
+        "id": "echo-mime",
+        "displayName": "Echo Mime",
+        "affinityIds": [ "neutral" ],
+        "stats": { "vitality": 90, "force": 16, "focus": 16, "guard": 16, "ward": 16, "tempo": 60 },
+        "techniqueIds": [ "mimic-shift", "focus-breath" ]
+      }
+    ]
+  }
+}

@@ -234,6 +234,18 @@ public interface IBattleOperations
 
     void SetAffinities(string combatantId, IReadOnlyList<string> affinityIds);
 
+    /// <summary>
+    /// Makes <paramref name="toCombatantId"/> take the form of <paramref name="fromCombatantId"/>: archetype id,
+    /// affinities, every stat except the ruleset health stat, stat stages, technique list and traits by slot are copied;
+    /// technique resources are reset (copied techniques start at their base resource), technique locks are cleared, and a
+    /// pending (continuation) technique that is not in the copied technique list is cleared. Id, display name, side,
+    /// current and maximum health, tokens, properties, last technique and technique pool are kept, so
+    /// <see cref="CombatantState.TechniquePoolIds"/> may no longer contain the active technique list. Emits
+    /// <see cref="BattleEventKind.FormCopied"/>. Returns <see langword="false"/> without changes or events when both ids
+    /// name the same combatant or either combatant is defeated.
+    /// </summary>
+    bool CopyForm(string fromCombatantId, string toCombatantId, string? sourceId = null);
+
     bool AddAffinity(string combatantId, string affinityId);
 
     bool ClearAffinity(string combatantId, string affinityId);

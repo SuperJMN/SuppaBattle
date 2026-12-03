@@ -458,8 +458,13 @@ Implemented:
   AOT-compatible) with per-hook instruction budgets, engine-routed
   `math.random`, stateless per-invocation environments, read-only state
   snapshots, proposal views, and `IBattleOperations` bindings (see
-  `docs/SCRIPTING.md`). Public scripted reference examples remain planned
-  Phase B work.
+  `docs/SCRIPTING.md`). The public `packs/aether-scripted` reference pack
+  (composed over `aether-circuit`) proves long-tail mechanics through Lua hooks:
+  a decoy with its own health pool that absorbs hits and blocks opposing
+  tokens, reflection of utility techniques through
+  `IActionExecutionProposal.RedirectTarget`, and full form copy through
+  `IBattleOperations.CopyForm`; its multi-round scripted battle replays through
+  `BattleReplayRunner` with zero drift against golden event-log hashes.
 - `SuppaBattle.Arena` versions a self-contained local compatibility pack for
   repeatable host-level playback checks.
 - `SuppaBattle.Arena` desktop smoke tests cover local pack asset resolution,

@@ -174,6 +174,8 @@ Targets are written as `{ combatant = id }`, `{ side = id }`, `"field"` or
 - `modifyStatStage`, `resetStatStages`, `transferStatStages`, `copyStatStages`,
   `stealPositiveStatStages`, `forceSwitch(id, policy?, sourceId?)`
 - `setTraitSlot`, `clearTraitSlot`, `swapTraitSlot`, `setAffinities(id, {...})`,
+  `copyForm(fromId, toId, sourceId?)` (returns whether the form was copied;
+  see `IBattleOperations.CopyForm` for what is copied and kept),
   `addAffinity`, `clearAffinity`, `modifyResource`, `setTechniqueLock`,
   `clearTechniqueLock`, `setPendingTechnique`
 - `setProperty(target, key, value)` (value is a number, string or boolean),
@@ -195,10 +197,43 @@ phase where it applies:
   `blockAction`, `scaleAccuracy`, `scaleChance`, `setHitCount`,
   `modifyCriticalStage`, `modifyResourceCost`, `setResourceCost`,
   `setBasePower`, `overrideTechniqueAffinity`, `overrideOffenseStat`,
-  `overrideDefenseStat`, `bypassTokenTag`.
+  `overrideDefenseStat`, `bypassTokenTag`, `redirectTargetId`,
+  `redirectTarget(combatantId, detailId?)` (technique actions during
+  `beforeAction` only, to an active living combatant; once the phase ends and
+  the resource is paid, the engine emits `actionRedirected` and the rest of the
+  action, including token-tag bypasses registered against the old target, uses
+  the new target). Redirecting to a benched or defeated combatant raises an
+  error, so check `ctx.combatant(id)` (`isActive`, `isDefeated`) first.
 - `ctx.damage`: `amount`, `canCancel`, `isCancelled`, `cancelDetailId`,
   `origin`; `scale`, `setAmount`, `preserveHealthFloor`, `cancel`.
 - `ctx.statStage`: `statId`, `delta`, `isCancelled`, `cancelDetailId`;
   `scaleDelta`, `setDelta`, `cancel`.
 - `ctx.tokenApplication`: `tokenId`, `target`, `isCancelled`,
   `cancelDetailId`; `cancel`.
+
+## Reference Pack
+
+`packs/aether-scripted` is an additive pack composed over `aether-circuit`.
+Its scripts are small public examples of long-tail mechanics:
+
+| Script | Bound to | Mechanic |
+| --- | --- | --- |
+| `decoy.lua` | `decoy-split` (`beforeAction`, `afterAction`) and the `decoy` token (`modifyDamage`, `beforeTokenApply`) | The user pays a quarter of its maximum health into a decoy. The pool lives in the token property `hp`. The decoy absorbs each hit an opponent lands on the holder (`ctx.damage.setAmount(0)`) until the pool runs out, then breaks, so later hits of a multi-hit technique reach the holder. It also cancels tokens that an opponent applies to the holder; the holder's own and allies' tokens still land. |
+| `mirror.lua` | the `mirror-veiled` token (`beforeAction`) | Redirects an opponent's technique whose definition property `reflectable` is `true` back onto its user. |
+| `mimic.lua` | `mimic-shift` (`afterAction`) | Calls `ctx.ops.copyForm` so the user takes the target's form; reports `actionFailed` when nothing was copied. |
+
+The decoy charges its pool with the amount it sees when its `modifyDamage`
+hook runs: after earlier modifiers, before the critical multiplier and damage
+variance. A `modifyDamage` effect that runs after it can still replace the
+zeroed amount. A zeroed hit skips the variance roll and makes the engine emit
+`techniqueHadNoEffect`.
+
+The decoy decides who applies a token from `ctx.userId`, which is the acting
+combatant of the surrounding action. A token that an opponent's reaction
+applies while the holder is acting is therefore attributed to the holder and
+lands.
+
+State that must survive between hooks (such as the decoy pool) is stored in
+battle properties, never in Lua, so clones and replays see it. The pack's
+multi-round battle is replayed by `ScriptedReferencePackTests` with a fresh
+runtime per replay and pinned event-log hashes.

@@ -6,7 +6,11 @@
 TestResults/
 
 # Local compatibility pack outputs are private validation artifacts, not
-# publishable project content. The public sample pack is explicitly re-included.
+# publishable project content. The public sample packs are explicitly re-included.
 packs/*/
 !packs/aether-circuit/
 !packs/aether-circuit/pack.json
+!packs/aether-scripted/
+!packs/aether-scripted/pack.json
+!packs/aether-scripted/scripts/
+!packs/aether-scripted/scripts/*.lua

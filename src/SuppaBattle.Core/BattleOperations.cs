@@ -514,6 +514,20 @@ internal sealed class BattleOperations : IBattleOperations
         return true;
     }
 
+    public bool CopyForm(string fromCombatantId, string toCombatantId, string? sourceId = null)
+    {
+        var model = Runtime.State.GetCombatant(RulesetDefinition.RequireId(fromCombatantId, nameof(fromCombatantId)));
+        var copier = Runtime.State.GetCombatant(RulesetDefinition.RequireId(toCombatantId, nameof(toCombatantId)));
+        if (ReferenceEquals(model, copier) || model.IsDefeated || copier.IsDefeated)
+        {
+            return false;
+        }
+
+        copier.CopyFormFrom(model, Runtime.Ruleset.StatSchema.Health);
+        EmitEvent(BattleEventKind.FormCopied, copier.Id, model.Id, sourceId, model.ArchetypeId);
+        return true;
+    }
+
     public void SetAffinities(string combatantId, IReadOnlyList<string> affinityIds)
     {
         ArgumentNullException.ThrowIfNull(affinityIds);

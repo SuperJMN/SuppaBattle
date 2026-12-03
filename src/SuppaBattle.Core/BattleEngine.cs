@@ -362,9 +362,47 @@ public sealed class BattleEngine
             return;
         }
 
+        if (TryRedirectTarget(context, target, operations) is { } redirected)
+        {
+            target = redirected.Target;
+            context = redirected;
+            operations.EmitEvent(BattleEventKind.ActionRedirected, action.UserId, target!.Id, technique.Id, context.RedirectDetailId);
+        }
+
         operations.EmitEvent(BattleEventKind.TechniqueUsed, action.UserId, target?.Id, technique.Id);
         ExecuteUsedTechnique(action, user, target, technique, operations, context);
         operations.SetLastTechnique(user.Id, technique.Id);
+    }
+
+    /// <summary>
+    /// Applies a redirect requested during <see cref="EffectPhase.BeforeAction"/>. Returns the rebound context, or
+    /// <see langword="null"/> when no redirect applies (none requested, same target, or the requested combatant is no
+    /// longer active and living). Token-tag bypass rules bound to the previous target are rebound to the new one.
+    /// </summary>
+    private static RuleExecutionContext? TryRedirectTarget(
+        RuleExecutionContext context,
+        CombatantState? currentTarget,
+        BattleOperations operations)
+    {
+        if (context.RedirectTargetId is not { } redirectTargetId ||
+            string.Equals(redirectTargetId, currentTarget?.Id, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var newTarget = operations.State.GetCombatant(redirectTargetId);
+        if (!CombatantEligibility.IsActiveLiving(operations.State, newTarget))
+        {
+            return null;
+        }
+
+        var bypassRules = context.BypassedTokenRules
+            .Select(rule => currentTarget is not null &&
+                            string.Equals(rule.TargetCombatantId, currentTarget.Id, StringComparison.OrdinalIgnoreCase)
+                ? rule.Rebind(newTarget.Id, newTarget.SideId)
+                : rule)
+            .ToList();
+        return context with { Target = newTarget, BypassedTokenRules = bypassRules };
     }
 
     private void ExecuteUsedTechnique(
@@ -999,6 +1037,8 @@ public sealed class BattleEngine
         context.ReverseActionOrder = enriched.ReverseActionOrder;
         context.StatStageChanges = enriched.StatStageChanges;
         context.ProposedStatStageDelta = enriched.ProposedStatStageDelta;
+        context.RedirectTargetId = enriched.RedirectTargetId;
+        context.RedirectDetailId = enriched.RedirectDetailId;
         if (enriched.ProposalCancelled)
         {
             context.ProposalCancelled = true;
@@ -2512,6 +2552,10 @@ internal sealed record RuleExecutionContext(
 
     public string? BlockDetailId { get; set; }
 
+    public string? RedirectTargetId { get; set; }
+
+    public string? RedirectDetailId { get; set; }
+
     public int HitCount { get; set; } = 1;
 
     public int HitNumber { get; set; }
@@ -2697,6 +2741,12 @@ internal sealed class TokenBypassRule(
     {
         MatchedBypassedToken = MatchedBypassedToken,
     };
+
+    public TokenBypassRule Rebind(string targetCombatantId, string targetSideId) =>
+        new(TokenTag, DamageMultiplier, DetailId, targetCombatantId, targetSideId)
+        {
+            MatchedBypassedToken = MatchedBypassedToken,
+        };
 }
 
 internal sealed record AppliedToken(string ActorId, string TokenId);

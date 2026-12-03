@@ -206,6 +206,24 @@ public interface IActionExecutionProposal
     void OverrideDefenseStat(string statId, ActorSelector sourceActor = ActorSelector.Target);
 
     void BypassTokenTag(string tokenTag, decimal? damageMultiplier = null, string? detailId = null);
+
+    /// <summary>
+    /// Combatant the technique action will be redirected to, or <see langword="null"/> when no redirect was requested.
+    /// </summary>
+    string? RedirectTargetId { get; }
+
+    /// <summary>
+    /// Redirects the technique action to <paramref name="combatantId"/>, which must be an active, living combatant
+    /// (otherwise <see cref="InvalidOperationException"/>). Only valid during <see cref="EffectPhase.BeforeAction"/> of a
+    /// technique action. The redirect takes effect after the phase resolves and the action's resource is paid (a blocked
+    /// action or one that fails on its resource is not redirected): the engine emits
+    /// <see cref="BattleEventKind.ActionRedirected"/>, and every later phase, selector, accuracy check, damage calculation
+    /// and event of the action uses the new target. Token-tag bypasses registered against the previous target move to the
+    /// new one; trait suppressions registered for explicit combatant ids are kept. A later call in the same phase replaces
+    /// an earlier one; redirecting to the current target, or to a combatant that is no longer active and living when the
+    /// phase ends, is a no-op.
+    /// </summary>
+    void RedirectTarget(string combatantId, string? detailId = null);
 }
 
 /// <summary>
@@ -589,6 +607,26 @@ internal sealed class ProposalContext : IProposalContext
                 tag,
                 damageMultiplier is { } factor ? () => factor : null,
                 normalizedDetailId);
+        }
+
+        public string? RedirectTargetId => owner.context.RedirectTargetId;
+
+        public void RedirectTarget(string combatantId, string? detailId = null)
+        {
+            owner.EnsureActive();
+            EnsureTechniqueAction(nameof(RedirectTarget));
+            EnsurePhase(EffectPhase.BeforeAction, nameof(RedirectTarget));
+            var state = owner.context.Runtime.State;
+            var target = state.GetCombatant(RulesetDefinition.RequireId(combatantId, nameof(combatantId)));
+            if (!CombatantEligibility.IsActiveLiving(state, target))
+            {
+                throw new InvalidOperationException(
+                    $"{nameof(RedirectTarget)} requires an active, living combatant ('{target.Id}' is benched or defeated).");
+            }
+
+            var normalizedDetailId = NormalizeOptionalId(detailId, nameof(detailId));
+            owner.context.RedirectTargetId = target.Id;
+            owner.context.RedirectDetailId = normalizedDetailId;
         }
 
         private void EnsureTechniqueAction(string operationName)

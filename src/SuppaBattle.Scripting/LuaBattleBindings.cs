@@ -163,6 +163,7 @@ internal sealed class LuaBattleBindings
             Operations.SetAffinities(args.String(0), args.StringList(1));
             return LuaValue.Nil;
         }),
+        ["copyForm"] = Function("copyForm", self, args => Operations.CopyForm(args.String(0), args.String(1), args.OptionalString(2))),
         ["addAffinity"] = Function("addAffinity", self, args => Operations.AddAffinity(args.String(0), args.String(1))),
         ["clearAffinity"] = Function("clearAffinity", self, args => Operations.ClearAffinity(args.String(0), args.String(1))),
         ["modifyResource"] = Function("modifyResource", self, args => Operations.ModifyResource(args.String(0), args.String(1), args.Int(2))),
@@ -232,6 +233,7 @@ internal sealed class LuaBattleBindings
             ["offenseStatOverrideActor"] = () => LuaValues.Name(view.OffenseStatOverrideActor),
             ["defenseStatOverrideId"] = () => LuaValues.String(view.DefenseStatOverrideId),
             ["defenseStatOverrideActor"] = () => LuaValues.Name(view.DefenseStatOverrideActor),
+            ["redirectTargetId"] = () => LuaValues.String(view.RedirectTargetId),
         },
         self => new Dictionary<string, LuaFunction>(StringComparer.Ordinal)
         {
@@ -250,6 +252,7 @@ internal sealed class LuaBattleBindings
                 view.OverrideDefenseStat(args.String(0), args.IsNil(1) ? ActorSelector.Target : args.Enum<ActorSelector>(1))),
             ["bypassTokenTag"] = Procedure("bypassTokenTag", self, args =>
                 view.BypassTokenTag(args.String(0), args.OptionalDecimal(1), args.OptionalString(2))),
+            ["redirectTarget"] = Procedure("redirectTarget", self, args => view.RedirectTarget(args.String(0), args.OptionalString(1))),
         });
 
     private LuaTable CreateDamageView(IDamageProposal view) => CreateView(

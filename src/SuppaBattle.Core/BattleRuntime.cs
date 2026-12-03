@@ -164,6 +164,19 @@ public enum BattleEventKind
     TokenCleared,
     TraitActivated,
     StatStageChanged,
+
+    /// <summary>
+    /// A technique action was redirected during <see cref="EffectPhase.BeforeAction"/>
+    /// (<see cref="IActionExecutionProposal.RedirectTarget"/>). Subject: user; target: new target; source: technique;
+    /// detail: redirect detail id.
+    /// </summary>
+    ActionRedirected,
+
+    /// <summary>
+    /// <see cref="IBattleOperations.CopyForm"/> copied a combatant's form. Subject: copier; target: model; source:
+    /// caller-supplied source id; detail: copied archetype id.
+    /// </summary>
+    FormCopied,
 }
 
 internal sealed class TurnDamageRecord

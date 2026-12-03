@@ -54,7 +54,7 @@ public sealed class CombatantState
 
     public string Id { get; }
 
-    public string ArchetypeId { get; }
+    public string ArchetypeId { get; private set; }
 
     public string DisplayName { get; }
 
@@ -62,7 +62,7 @@ public sealed class CombatantState
 
     public IReadOnlyList<string> AffinityIds => readOnlyAffinityIds;
 
-    public IReadOnlyList<string> TechniqueIds { get; }
+    public IReadOnlyList<string> TechniqueIds { get; private set; }
 
     public IReadOnlyList<string> TechniquePoolIds { get; }
 
@@ -365,6 +365,45 @@ public sealed class CombatantState
     public void Defeat()
     {
         CurrentHealth = 0;
+    }
+
+    internal void CopyFormFrom(CombatantState model, string healthStatId)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+
+        ArchetypeId = model.ArchetypeId;
+        SetAffinities(model.AffinityIds);
+
+        var hasHealth = stats.TryGetValue(healthStatId, out var health);
+        stats.Clear();
+        foreach (var (statId, value) in model.stats)
+        {
+            if (!string.Equals(statId, healthStatId, StringComparison.OrdinalIgnoreCase))
+            {
+                stats[statId] = value;
+            }
+        }
+
+        if (hasHealth)
+        {
+            stats[healthStatId] = health;
+        }
+
+        SetStatStages(model.statStages);
+        traitsBySlot.Clear();
+        foreach (var (slotId, traitId) in model.traitsBySlot)
+        {
+            traitsBySlot[slotId] = traitId;
+        }
+
+        TechniqueIds = model.TechniqueIds.ToArray();
+        techniqueResources.Clear();
+        techniqueLocks.Clear();
+        if (PendingTechniqueId is { } pending &&
+            !TechniqueIds.Contains(pending, StringComparer.OrdinalIgnoreCase))
+        {
+            PendingTechniqueId = null;
+        }
     }
 
     internal void SetPendingTechnique(string? techniqueId)

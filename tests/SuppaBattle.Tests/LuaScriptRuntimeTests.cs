@@ -669,6 +669,68 @@ public sealed class LuaScriptRuntimeTests
     }
 
     [Fact]
+    public void Redirect_outside_before_action_is_a_catchable_lua_error()
+    {
+        var runtime = Runtime("""
+            return {
+              run = function(ctx)
+                local ok = pcall(ctx.actionExecution.redirectTarget, ctx.userId)
+                ctx.ops.setProperty({ combatant = ctx.userId }, "redirected", ok)
+              end,
+            }
+            """);
+
+        var result = Zap(ZapRules(), runtime);
+
+        Assert.Equal(PropertyValue.FromBoolean(false), AlphaProperty(result, "redirected"));
+        Assert.DoesNotContain(result.Messages, e => e.Kind == BattleEventKind.ActionRedirected);
+    }
+
+    [Fact]
+    public void Before_action_hook_redirects_the_action_and_reads_the_pending_redirect()
+    {
+        var runtime = Runtime("""
+            return {
+              run = function(ctx)
+                ctx.actionExecution:redirectTarget(ctx.userId, "fx.bounce")
+                ctx.ops.setProperty({ combatant = ctx.userId }, "pending", ctx.actionExecution.redirectTargetId)
+              end,
+            }
+            """);
+        var rules = TestRules.BasicBuilder()
+            .AddToken(new TokenDefinition("marked", TokenScope.Combatant))
+            .AddTechnique(Zap(
+                EffectAtom.InvokeScript(EffectPhase.BeforeAction, "fx", "run"),
+                EffectAtom.ApplyToken(EffectPhase.AfterAction, ActorSelector.Target, "marked")))
+            .Build();
+
+        var result = Zap(rules, runtime);
+
+        Assert.Equal(PropertyValue.FromString("alpha"), AlphaProperty(result, "pending"));
+        Assert.True(result.State.GetCombatant("alpha").HasToken("marked"));
+        Assert.Contains(new BattleEvent(BattleEventKind.ActionRedirected, "alpha", "alpha", "zap", "fx.bounce"), result.Messages);
+    }
+
+    [Fact]
+    public void Copy_form_operation_reports_whether_the_form_was_copied()
+    {
+        var runtime = Runtime("""
+            return {
+              run = function(ctx)
+                ctx.ops.setProperty({ combatant = ctx.userId }, "self", ctx.ops.copyForm(ctx.userId, ctx.userId))
+                ctx.ops.setProperty({ combatant = ctx.userId }, "other", ctx.ops.copyForm(ctx.targetId, ctx.userId, "fx"))
+              end,
+            }
+            """);
+
+        var result = Zap(ZapRules(), runtime);
+
+        Assert.Equal(PropertyValue.FromBoolean(false), AlphaProperty(result, "self"));
+        Assert.Equal(PropertyValue.FromBoolean(true), AlphaProperty(result, "other"));
+        Assert.Equal("beta-archetype", result.State.GetCombatant("alpha").ArchetypeId);
+    }
+
+    [Fact]
     public void Nested_hook_failure_aborts_the_whole_script_chain_even_inside_an_outer_pcall()
     {
         var scripts = new[]
