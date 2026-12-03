@@ -338,11 +338,12 @@ public sealed class ScriptedReferencePackTests
     }
 
     [Fact]
-    public void Replaying_a_scripted_round_without_the_script_runtime_reports_event_log_drift()
+    public void Replaying_a_scripted_round_with_the_no_op_runtime_reports_event_log_drift()
     {
         var round = RecordReferenceBattle()[0];
 
-        var replay = BattleReplayRunner.Run(Rules, round.Initial, round.Manifest, "aether-reference", Pack.Value.ContentHash, "engine-test");
+        var replay = BattleReplayRunner.Run(
+            Rules, round.Initial, round.Manifest, "aether-reference", Pack.Value.ContentHash, "engine-test", NoOpCustomEffectRuntime.Instance);
 
         Assert.Equal([BattleReplayMismatchKind.EventLogHash], replay.Mismatches.Select(x => x.Kind));
     }

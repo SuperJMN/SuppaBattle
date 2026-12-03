@@ -34,9 +34,13 @@ public sealed class BattleEngine
 
     /// <summary>
     /// Creates an engine that additionally runs <see cref="AtomKind.InvokeScript"/> atoms and
-    /// <see cref="RulesetDefinition.ScriptHooks"/> through <paramref name="customEffectRuntime"/>. When
-    /// <paramref name="customEffectRuntime"/> is <see langword="null"/>, script hooks are no-ops.
+    /// <see cref="RulesetDefinition.ScriptHooks"/> through <paramref name="customEffectRuntime"/>.
     /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// <paramref name="customEffectRuntime"/> is <see langword="null"/> and
+    /// <see cref="RulesetDefinition.RequiresCustomEffectRuntime"/> is <see langword="true"/> (this also applies to the
+    /// overloads without a runtime). Pass <see cref="NoOpCustomEffectRuntime.Instance"/> to skip scripts on purpose.
+    /// </exception>
     public BattleEngine(
         RulesetDefinition ruleset,
         IRandomSource random,
@@ -48,6 +52,12 @@ public sealed class BattleEngine
         this.proposalInterceptor = proposalInterceptor;
         this.customEffectRuntime = customEffectRuntime;
         rulesetScriptHooks = ruleset?.ScriptHooks ?? [];
+        if (customEffectRuntime is null && ruleset?.CustomEffectRuntimeBinding is { } binding)
+        {
+            throw new InvalidOperationException(
+                $"Ruleset '{ruleset.Id}' binds script hooks ({binding}) and requires an {nameof(ICustomEffectRuntime)}. " +
+                $"Pass a runtime, or {nameof(NoOpCustomEffectRuntime)}.{nameof(NoOpCustomEffectRuntime.Instance)} to skip scripts on purpose.");
+        }
     }
 
     /// <summary>
@@ -1352,9 +1362,13 @@ public sealed class BattleEngine
 
     private void InvokeCustomEffect(EffectAtom atom, RuleExecutionContext context)
     {
+        // The constructor rejects script-bound rulesets without a runtime, so this only happens when a definition's
+        // effect list was mutated after the ruleset was built. Fail loudly instead of silently skipping the hook.
         if (customEffectRuntime is null)
         {
-            return;
+            throw new InvalidOperationException(
+                $"Script hook '{atom.ScriptId}.{atom.ScriptHook}' resolved without an {nameof(ICustomEffectRuntime)}; " +
+                $"ruleset definitions must not change after the {nameof(RulesetDefinition)} is built.");
         }
 
         if (string.IsNullOrWhiteSpace(atom.ScriptId) || string.IsNullOrWhiteSpace(atom.ScriptHook))

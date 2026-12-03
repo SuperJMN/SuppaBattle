@@ -43,6 +43,7 @@ public sealed class RulesetDefinition
         this.techniques = (techniques ?? []).ToDictionary(x => x.Id, StringComparer.OrdinalIgnoreCase);
         this.combatantArchetypes = (combatantArchetypes ?? []).ToDictionary(x => x.Id, StringComparer.OrdinalIgnoreCase);
         this.scriptHooks = OrderScriptHooks(scriptHooks);
+        CustomEffectRuntimeBinding = FindCustomEffectRuntimeBinding();
     }
 
     public string Id { get; }
@@ -78,6 +79,40 @@ public sealed class RulesetDefinition
     /// <see cref="StringComparer.Ordinal"/>). Ids are unique case-insensitively.
     /// </summary>
     public IReadOnlyList<RulesetScriptHook> ScriptHooks => scriptHooks;
+
+    /// <summary>
+    /// <see langword="true"/> when any technique, trait or token carries an <see cref="AtomKind.InvokeScript"/> atom
+    /// or <see cref="ScriptHooks"/> is not empty. Such rulesets cannot be played correctly without an
+    /// <see cref="ICustomEffectRuntime"/>, so <see cref="BattleEngine"/> refuses to run them without one; pass
+    /// <see cref="NoOpCustomEffectRuntime.Instance"/> to skip their scripts on purpose. Derived once at construction
+    /// from the (already composed and patched) definitions.
+    /// </summary>
+    public bool RequiresCustomEffectRuntime => CustomEffectRuntimeBinding is not null;
+
+    /// <summary>
+    /// Describes the first script binding found (e.g. <c>technique 'zap'</c>), checking techniques, traits, tokens and
+    /// then ruleset hooks, each in case-insensitive id order; <see langword="null"/> when there is none.
+    /// </summary>
+    internal string? CustomEffectRuntimeBinding { get; }
+
+    private string? FindCustomEffectRuntimeBinding()
+    {
+        static string? First<T>(string kind, IEnumerable<T> definitions, Func<T, string> id, Func<T, IReadOnlyList<EffectAtom>> effects)
+        {
+            var match = definitions
+                .Where(x => effects(x).Any(atom => atom.Kind == AtomKind.InvokeScript))
+                .Select(id)
+                .OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(x => x, StringComparer.Ordinal)
+                .FirstOrDefault();
+            return match is null ? null : $"{kind} '{match}'";
+        }
+
+        return First("technique", techniques.Values, x => x.Id, x => x.Effects)
+               ?? First("trait", traits.Values, x => x.Id, x => x.Effects)
+               ?? First("token", tokens.Values, x => x.Id, x => x.Effects)
+               ?? (scriptHooks.Length > 0 ? $"ruleset script hook '{scriptHooks[0].Id}'" : null);
+    }
 
     private static RulesetScriptHook[] OrderScriptHooks(IReadOnlyCollection<RulesetScriptHook>? hooks)
     {

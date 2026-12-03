@@ -135,9 +135,12 @@ The current implementation supports:
   battle-event sync, camera-shake, camera-zoom, token-overlay, and
   particle-emission steps, plus standard actor/layout anchors.
 
-Core never executes script text. Packs may opt into script hooks that run only
-when the host supplies an `ICustomEffectRuntime`, such as the sandboxed Lua
-runtime in `SuppaBattle.Scripting`. Mechanics that need new behavior should
+Core never executes script text. Packs may opt into script hooks that run
+through a host-supplied `ICustomEffectRuntime`, such as the sandboxed Lua
+runtime in `SuppaBattle.Scripting`. A ruleset with script bindings sets
+`RulesetDefinition.RequiresCustomEffectRuntime`, and `BattleEngine` refuses to
+run it without a runtime; pass `NoOpCustomEffectRuntime.Instance` to skip
+scripts on purpose. Mechanics that need new behavior should
 still prefer new native atoms or guard/formula primitives.
 
 ## Validation

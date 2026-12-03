@@ -8,8 +8,10 @@ namespace SuppaBattle.Core;
 /// <para>
 /// The engine calls <see cref="Invoke"/> exactly when the bound atom resolves: after its phase was selected, its
 /// eligibility flags, trait suppression, token bypass, <c>guard</c> and <c>chancePercent</c> passed, and in the
-/// <see cref="EffectExecutionStage"/> requested by the atom. When no runtime is supplied to the
-/// <see cref="BattleEngine"/>, script hooks are no-ops: they emit no events and draw no random numbers.
+/// <see cref="EffectExecutionStage"/> requested by the atom. A <see cref="BattleEngine"/> refuses to run a ruleset whose
+/// <see cref="RulesetDefinition.RequiresCustomEffectRuntime"/> is set without a runtime; hosts that want to skip scripts
+/// on purpose pass <see cref="NoOpCustomEffectRuntime.Instance"/>, under which hooks emit no events and draw no random
+/// numbers.
 /// </para>
 /// <para>
 /// Implementations must be deterministic for replay parity: read state only through <paramref name="context"/>, mutate
@@ -24,6 +26,26 @@ public interface ICustomEffectRuntime
     /// <see cref="IProposalContext.Operations"/>) is valid only for the duration of the call.
     /// </summary>
     void Invoke(CustomEffectInvocation invocation, IProposalContext context);
+}
+
+/// <summary>
+/// Runtime that deliberately skips every script hook: <see cref="Invoke"/> does nothing, so hooks emit no events and
+/// draw no random numbers. Use it where a host knowingly plays a script-bound ruleset without its scripts (for example
+/// a replay check that expects event-log drift); everywhere else pass the real runtime.
+/// </summary>
+public sealed class NoOpCustomEffectRuntime : ICustomEffectRuntime
+{
+    private NoOpCustomEffectRuntime()
+    {
+    }
+
+    /// <summary>Shared stateless instance.</summary>
+    public static NoOpCustomEffectRuntime Instance { get; } = new();
+
+    /// <inheritdoc />
+    public void Invoke(CustomEffectInvocation invocation, IProposalContext context)
+    {
+    }
 }
 
 /// <summary>

@@ -19,17 +19,6 @@ public sealed class CustomEffectRuntimeTests
         }
     }
 
-    private sealed class CountingRandomSource(IRandomSource inner) : IRandomSource
-    {
-        public int DrawCount { get; private set; }
-
-        public int Next(int maxExclusive)
-        {
-            DrawCount++;
-            return inner.Next(maxExclusive);
-        }
-    }
-
     private static TechniqueDefinition Zap(params EffectAtom[] effects) => new("zap")
     {
         DisplayName = "Zap",
@@ -148,27 +137,6 @@ public sealed class CustomEffectRuntimeTests
             .ExecuteRound(Duel(), TurnChoice.UseTechnique("alpha", "zap", "beta"));
 
         Assert.Empty(runtime.Calls);
-    }
-
-    [Fact]
-    public void Without_a_runtime_script_hooks_are_no_ops_with_identical_events_and_rng_draws()
-    {
-        EffectAtom Gamble() => EffectAtom.ModifyStatStage(EffectPhase.AfterAction, ActorSelector.Target, "force", FormulaExpression.Constant(-1))
-            .WithChance(FormulaExpression.Constant(50));
-        var plain = TestRules.BasicBuilder().AddTechnique(Zap(Gamble())).Build();
-        var scripted = TestRules.BasicBuilder()
-            .AddTechnique(Zap(Gamble(), EffectAtom.InvokeScript(EffectPhase.AfterAction, "drain", "siphon")))
-            .AddScriptHook(new RulesetScriptHook("audit", EffectAtom.InvokeScript(EffectPhase.EndRound, "audit", "tally")))
-            .Build();
-        var plainRandom = new CountingRandomSource(new SeededRandomSource(5));
-        var scriptedRandom = new CountingRandomSource(new SeededRandomSource(5));
-
-        var plainResult = new BattleEngine(plain, plainRandom).ExecuteRound(Duel(), ZapAndJab());
-        var scriptedResult = new BattleEngine(scripted, scriptedRandom).ExecuteRound(Duel(), ZapAndJab());
-
-        Assert.True(plainRandom.DrawCount > 0);
-        Assert.Equal(plainRandom.DrawCount, scriptedRandom.DrawCount);
-        Assert.Equal(plainResult.Messages, scriptedResult.Messages);
     }
 
     [Fact]
@@ -371,7 +339,8 @@ public sealed class CustomEffectRuntimeTests
         var manifest = BattleReplayManifest.Capture("rules-v1", "content-v1", 9, choices, recorded, "engine-v1");
 
         var withRuntime = BattleReplayRunner.Run(rules, Duel(), manifest, "rules-v1", "content-v1", "engine-v1", Runtime());
-        var withoutRuntime = BattleReplayRunner.Run(rules, Duel(), manifest, "rules-v1", "content-v1", "engine-v1");
+        var withoutRuntime = BattleReplayRunner.Run(
+            rules, Duel(), manifest, "rules-v1", "content-v1", "engine-v1", NoOpCustomEffectRuntime.Instance);
 
         Assert.True(withRuntime.MatchesManifest);
         Assert.Equal(

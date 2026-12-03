@@ -731,7 +731,8 @@ public sealed class EffectAtom
 
     /// <summary>
     /// Creates an atom that runs <paramref name="hookName"/> of pack script <paramref name="scriptId"/> through the
-    /// engine's optional <see cref="ICustomEffectRuntime"/>. Without a runtime the atom is a no-op.
+    /// engine's <see cref="ICustomEffectRuntime"/>. A ruleset carrying this atom sets
+    /// <see cref="RulesetDefinition.RequiresCustomEffectRuntime"/>, so the engine requires a runtime to run it.
     /// </summary>
     public static EffectAtom InvokeScript(
         EffectPhase phase,

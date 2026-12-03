@@ -269,7 +269,10 @@ Rules:
 - The script language and sandbox are owned by the optional
   `ICustomEffectRuntime` adapter supplied by the host; Core never executes
   script text. Replays of scripted battles must pass an equivalent runtime
-  to `BattleReplayRunner.Run`. The bundled Lua adapter
+  to `BattleReplayRunner.Run`; it throws when the ruleset requires a runtime
+  (`RulesetDefinition.RequiresCustomEffectRuntime`) and none is passed, and
+  `NoOpCustomEffectRuntime.Instance` replays without scripts on purpose (the
+  event-log hash then drifts). The bundled Lua adapter
   (`SuppaBattle.Scripting.LuaScriptRuntime`, see `SCRIPTING.md`) keeps no state
   between invocations, so one instance can be reused across battles and
   replays. Its instruction budget and call depth are part of replay behavior:

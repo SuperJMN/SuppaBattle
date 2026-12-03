@@ -30,6 +30,8 @@ public sealed class AtomExhaustivenessAndTokenBlockerTests
                             Phase = EffectPhase.AfterAction,
                             Kind = kind,
                             Target = ActorSelector.Target,
+                            ScriptId = "probe-script",
+                            ScriptHook = "probe-hook",
                         },
                     ],
                 })
@@ -43,7 +45,7 @@ public sealed class AtomExhaustivenessAndTokenBlockerTests
                 ],
                 ["left", "right"]);
 
-            var engine = new BattleEngine(rules, new SequenceRandomSource([0]));
+            var engine = new BattleEngine(rules, new SequenceRandomSource([0]), proposalInterceptor: null, NoOpCustomEffectRuntime.Instance);
             var result = engine.ExecuteRound(
                 state,
                 TurnChoice.UseTechnique("alpha", "probe", "beta", incomingCombatantId: "gamma"));

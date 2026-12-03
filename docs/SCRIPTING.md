@@ -22,6 +22,11 @@ the preferred authoring path; use scripts only for long-tail mechanics.
   replays. Calls are serialized. Each invocation re-runs the compiled chunk in a
   fresh environment, so globals, upvalues and library edits never survive from
   one hook to the next.
+- Every engine that plays a script-bound ruleset needs a runtime, including
+  previews, AI lookahead and replays. `BattleEngine` throws when
+  `RulesetDefinition.RequiresCustomEffectRuntime` is set and none is passed;
+  pass `NoOpCustomEffectRuntime.Instance` only where skipping scripts is
+  deliberate.
 
 ## Script Shape
 

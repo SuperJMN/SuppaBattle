@@ -450,8 +450,10 @@ Implemented:
   feed `ContentHash` and replay drift detection; packs without scripts keep
   their raw-JSON hash) and bind them through `invokeScript` atoms on
   techniques, traits, and tokens or id-keyed `ruleset.scriptHooks`. Hooks run
-  through an optional `ICustomEffectRuntime` passed to `BattleEngine` /
-  `BattleReplayRunner` (no-ops without one). Validation reports
+  through an `ICustomEffectRuntime` passed to `BattleEngine` /
+  `BattleReplayRunner`; both throw when `RulesetDefinition.RequiresCustomEffectRuntime`
+  is set and no runtime is passed (`NoOpCustomEffectRuntime` skips scripts on
+  purpose). Validation reports
   `unresolved-script-source`, `missing-script`, `invalid-script`, and
   `invalid-script-hook`. `SuppaBattle.Scripting` provides `LuaScriptRuntime`, a
   deterministic sandboxed Lua 5.2 adapter (pure C# LuaCSharp interpreter,

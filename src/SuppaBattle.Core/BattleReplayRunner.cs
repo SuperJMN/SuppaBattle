@@ -17,6 +17,11 @@ public static class BattleReplayRunner
     /// Replays <paramref name="manifest"/> with an optional <paramref name="customEffectRuntime"/> so battles that use
     /// pack script hooks reproduce their recorded event log. Pass a freshly created runtime for each replay.
     /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// <paramref name="customEffectRuntime"/> is <see langword="null"/> and
+    /// <see cref="RulesetDefinition.RequiresCustomEffectRuntime"/> is <see langword="true"/> (this also applies to the
+    /// overload without a runtime). Pass <see cref="NoOpCustomEffectRuntime.Instance"/> to replay without scripts on purpose.
+    /// </exception>
     public static BattleReplayRunResult Run(
         RulesetDefinition ruleset,
         BattleState initialState,
