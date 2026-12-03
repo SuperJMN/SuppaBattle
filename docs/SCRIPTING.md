@@ -98,6 +98,12 @@ Determinism rules:
 | `MaxCallDepth` | `128` | Lua call depth, host callbacks and metamethods included. Bounds recursion deterministically, before the platform stack limit. |
 | `MaxStringLength` | `65536` | Maximum length of any string returned by a `string` library function (including results that only pass an existing string through, such as `string.sub(s, 1)`) or by `table.concat`, which is checked before its result is built. The `..` operator is not limited. |
 
+These options change replay behavior. `LuaScriptRuntime.Identity`
+(`suppabattle-lua/<adapter version>;luacsharp/<interpreter version>;instructionBudget=…;maxCallDepth=…;maxStringLength=…`)
+records them: pass the runtime to `BattleReplayManifest.Capture`, and
+`BattleReplayRunner` reports `CustomEffectRuntime` drift when a replay uses a
+different adapter, interpreter or options (see `docs/VERSIONING.md`).
+
 Failures surface to the caller of the engine as `LuaScriptException`, which
 carries `Kind`, `ScriptId` and `HookName`:
 

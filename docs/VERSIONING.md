@@ -14,6 +14,7 @@ generated pack output.
 | `ContentHash` | Done | Loader/composer | Deterministic content identity for drift detection. |
 | Replay `EngineVersion` | Done | Core runtime | Records the runtime implementation version used by a replay manifest. |
 | Replay `RulesetVersion` | Done | Host/caller | Records caller-owned ruleset identity for replay manifests. |
+| Replay `CustomEffectRuntimeIdentity` | Done | Script runtime adapter | Records the identity (implementation, version and behaviour-relevant options) of the custom-effect runtime that played a scripted battle. |
 | Pack manifest `schemaVersion` | Done | Content contract | Identifies the `pack.json` manifest format generation (`1`); separate from pack `version`, `RulesetVersion`, and `ContentHash`. |
 | Schema snapshots and migrations | Planned | Tooling | Will support migration/version audits for authored packs across future schema generations. |
 
@@ -275,8 +276,8 @@ Rules:
   event-log hash then drifts). The bundled Lua adapter
   (`SuppaBattle.Scripting.LuaScriptRuntime`, see `SCRIPTING.md`) keeps no state
   between invocations, so one instance can be reused across battles and
-  replays. Its instruction budget and call depth are part of replay behavior:
-  record the same `LuaScriptRuntimeOptions` with a replay.
+  replays. Its options are part of replay behavior, so its
+  `ICustomEffectRuntime.Identity` records them (see Replay Identity).
 
 ## Replay Identity
 
@@ -285,7 +286,39 @@ Replay manifests record:
 - `EngineVersion`: resolved from the runtime assembly unless explicitly supplied.
 - `RulesetVersion`: supplied by the caller/host.
 - `ContentHash`: supplied by the caller/host from the loaded or composed content.
+- `CustomEffectRuntimeIdentity`: `ICustomEffectRuntime.Identity` of the runtime
+  passed to `BattleReplayManifest.Capture(..., customEffectRuntime)`, or `null`
+  when no runtime is passed (unscripted battles keep unchanged manifests).
 - Seed, choices, and event-log hash.
+
+`BattleReplayRunner` reports each differing value as its own
+`BattleReplayMismatchKind`, in this order: `EngineVersion`, `RulesetVersion`,
+`ContentHash`, `CustomEffectRuntime`, `EventLogHash`. `CustomEffectRuntime`
+compares the manifest identity with the replay runtime's identity (`null`
+without a runtime) ordinally; it was appended to the enum, so existing ordinals
+are unchanged, and it is the only kind whose `Expected`/`Actual` may be `null`.
+
+Runtime identity rules:
+
+- The identity is an opaque string owned by the runtime adapter. It covers the
+  adapter implementation and version and every option that can change hook
+  behavior. Script sources are not part of it: `ContentHash` already covers them.
+- `ICustomEffectRuntime.Identity` defaults to `null` (unidentified). Such a
+  runtime records no identity, so runtime drift between two unidentified
+  runtimes surfaces only through `EventLogHash`.
+- `NoOpCustomEffectRuntime` reports `no-op`, so replaying a scripted manifest
+  without its scripts shows `CustomEffectRuntime` drift next to `EventLogHash`.
+- `LuaScriptRuntime` reports
+  `suppabattle-lua/<SuppaBattle.Scripting informational version>;luacsharp/<LuaCSharp version>;instructionBudget=<n>;maxCallDepth=<n>;maxStringLength=<n>`
+  (invariant culture). The adapter version is resolved like `EngineVersion`
+  (assembly informational version, which includes the source revision when the
+  build embeds it), so rebuilding at a new commit reports `CustomEffectRuntime`
+  drift next to `EngineVersion` drift. A new option that can change hook
+  behavior must be added to this canonical form.
+- A manifest captured without an identity and replayed with an identified
+  runtime reports `CustomEffectRuntime` drift (`Expected` is `null`): the
+  recording runtime is unknown. Hosts pass the same runtime to the engine and to
+  `Capture`.
 
 Important boundaries:
 
@@ -347,6 +380,16 @@ Do not add silent compatibility shims across breaking schema generations unless
 the roadmap or user explicitly requires them. For controlled pack formats,
 prefer an explicit schema version bump and strict contract over silent
 compatibility paths.
+
+## Public API Compatibility (pre-1.0)
+
+The engine is consumed as source (Git submodule), not as a binary package.
+Until a 1.0 release, binary-breaking changes to public constructors, method
+signatures (including new optional parameters), records, and interfaces are
+acceptable when callers keep compiling or are updated in the same change.
+Reviewers should not flag such changes as defects. Behavioral contracts still
+apply: replay parity, `ContentHash` stability for unchanged packs, and pack JSON
+compatibility follow the rules in this document.
 
 ## Submodules and Publication
 

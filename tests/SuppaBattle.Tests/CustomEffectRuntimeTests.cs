@@ -344,7 +344,7 @@ public sealed class CustomEffectRuntimeTests
 
         Assert.True(withRuntime.MatchesManifest);
         Assert.Equal(
-            [BattleReplayMismatchKind.EventLogHash],
+            [BattleReplayMismatchKind.CustomEffectRuntime, BattleReplayMismatchKind.EventLogHash],
             withoutRuntime.Mismatches.Select(x => x.Kind));
     }
 

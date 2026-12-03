@@ -920,9 +920,10 @@ public sealed class LuaScriptRuntimeTests
             """;
         var rules = ZapRules();
         TurnChoice[] choices = [TurnChoice.UseTechnique("alpha", "zap", "beta"), TurnChoice.UseTechnique("beta", "jab", "alpha")];
-        var recorded = new BattleEngine(rules, new SeededRandomSource(42), proposalInterceptor: null, Runtime(source))
+        var recordingRuntime = Runtime(source);
+        var recorded = new BattleEngine(rules, new SeededRandomSource(42), proposalInterceptor: null, recordingRuntime)
             .ExecuteRound(Duel(), choices);
-        var manifest = BattleReplayManifest.Capture("rules-v1", "content-v1", 42, choices, recorded, "engine-v1");
+        var manifest = BattleReplayManifest.Capture("rules-v1", "content-v1", 42, choices, recorded, "engine-v1", recordingRuntime);
         var reused = Runtime(source);
         new BattleEngine(rules, new SeededRandomSource(7), proposalInterceptor: null, reused).ExecuteRound(Duel(), choices);
 

@@ -15,7 +15,10 @@ public static class BattleReplayRunner
 
     /// <summary>
     /// Replays <paramref name="manifest"/> with an optional <paramref name="customEffectRuntime"/> so battles that use
-    /// pack script hooks reproduce their recorded event log. Pass a freshly created runtime for each replay.
+    /// pack script hooks reproduce their recorded event log. Pass a freshly created runtime for each replay. The
+    /// runtime's <see cref="ICustomEffectRuntime.Identity"/> (or <see langword="null"/> without a runtime) is compared with
+    /// <see cref="BattleReplayManifest.CustomEffectRuntimeIdentity"/> and reported as
+    /// <see cref="BattleReplayMismatchKind.CustomEffectRuntime"/> drift.
     /// </summary>
     /// <exception cref="InvalidOperationException">
     /// <paramref name="customEffectRuntime"/> is <see langword="null"/> and
@@ -43,11 +46,13 @@ public static class BattleReplayRunner
         var result = new BattleEngine(ruleset, new SeededRandomSource(manifest.Seed), proposalInterceptor: null, customEffectRuntime)
             .ExecuteRound(initialState, manifest.Choices.ToArray());
         var eventLogHash = BattleReplayManifest.ComputeEventLogHash(result.Messages);
+        var runtimeIdentity = customEffectRuntime?.Identity;
         var mismatches = new List<BattleReplayMismatch>();
 
         AddMismatch(mismatches, BattleReplayMismatchKind.EngineVersion, manifest.EngineVersion, actualEngineVersion);
         AddMismatch(mismatches, BattleReplayMismatchKind.RulesetVersion, manifest.RulesetVersion, rulesetVersion);
         AddMismatch(mismatches, BattleReplayMismatchKind.ContentHash, manifest.ContentHash, contentHash);
+        AddMismatch(mismatches, BattleReplayMismatchKind.CustomEffectRuntime, manifest.CustomEffectRuntimeIdentity, runtimeIdentity);
         AddMismatch(mismatches, BattleReplayMismatchKind.EventLogHash, manifest.EventLogHash, eventLogHash);
 
         return new BattleReplayRunResult(
@@ -56,14 +61,17 @@ public static class BattleReplayRunner
             rulesetVersion,
             contentHash,
             eventLogHash,
-            mismatches.ToArray());
+            mismatches.ToArray())
+        {
+            CustomEffectRuntimeIdentity = runtimeIdentity,
+        };
     }
 
     private static void AddMismatch(
         ICollection<BattleReplayMismatch> mismatches,
         BattleReplayMismatchKind kind,
-        string expected,
-        string actual)
+        string? expected,
+        string? actual)
     {
         if (!string.Equals(expected, actual, StringComparison.Ordinal))
         {
@@ -80,13 +88,20 @@ public sealed record BattleReplayRunResult(
     string EventLogHash,
     IReadOnlyList<BattleReplayMismatch> Mismatches)
 {
+    /// <summary>Identity of the runtime used by the replay, or <see langword="null"/> when none was passed.</summary>
+    public string? CustomEffectRuntimeIdentity { get; init; }
+
     public bool MatchesManifest => Mismatches.Count == 0;
 }
 
+/// <summary>
+/// One replay drift. <see cref="Expected"/> and <see cref="Actual"/> are <see langword="null"/> only for
+/// <see cref="BattleReplayMismatchKind.CustomEffectRuntime"/>, when that side has no runtime identity.
+/// </summary>
 public sealed record BattleReplayMismatch(
     BattleReplayMismatchKind Kind,
-    string Expected,
-    string Actual);
+    string? Expected,
+    string? Actual);
 
 public enum BattleReplayMismatchKind
 {
@@ -94,4 +109,7 @@ public enum BattleReplayMismatchKind
     RulesetVersion,
     ContentHash,
     EventLogHash,
+
+    /// <summary>The custom-effect runtime identity differs (see <see cref="ICustomEffectRuntime.Identity"/>).</summary>
+    CustomEffectRuntime,
 }

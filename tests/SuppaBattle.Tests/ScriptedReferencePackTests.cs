@@ -290,7 +290,7 @@ public sealed class ScriptedReferencePackTests
             var choices = ReferenceBattleChoices[index];
             var result = new BattleEngine(Rules, new SeededRandomSource(seed), proposalInterceptor: null, runtime)
                 .ExecuteRound(state, choices);
-            rounds.Add((state, BattleReplayManifest.Capture("aether-reference", Pack.Value.ContentHash, seed, choices, result, "engine-test"), result));
+            rounds.Add((state, BattleReplayManifest.Capture("aether-reference", Pack.Value.ContentHash, seed, choices, result, "engine-test", runtime), result));
             state = result.State;
         }
 
@@ -338,14 +338,16 @@ public sealed class ScriptedReferencePackTests
     }
 
     [Fact]
-    public void Replaying_a_scripted_round_with_the_no_op_runtime_reports_event_log_drift()
+    public void Replaying_a_scripted_round_with_the_no_op_runtime_reports_runtime_and_event_log_drift()
     {
         var round = RecordReferenceBattle()[0];
 
         var replay = BattleReplayRunner.Run(
             Rules, round.Initial, round.Manifest, "aether-reference", Pack.Value.ContentHash, "engine-test", NoOpCustomEffectRuntime.Instance);
 
-        Assert.Equal([BattleReplayMismatchKind.EventLogHash], replay.Mismatches.Select(x => x.Kind));
+        Assert.Equal(
+            [BattleReplayMismatchKind.CustomEffectRuntime, BattleReplayMismatchKind.EventLogHash],
+            replay.Mismatches.Select(x => x.Kind));
     }
 
     private static string FindRepositoryRoot()

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Reflection;
 using System.Runtime.ExceptionServices;
 using Lua;
 using Lua.Runtime;
@@ -32,6 +33,14 @@ public sealed record LuaScriptRuntimeOptions
     /// operator is not limited. Default: 65 536 characters.
     /// </summary>
     public int MaxStringLength { get; init; } = 65_536;
+
+    /// <summary>
+    /// Canonical, culture-independent form of every option, used in <see cref="LuaScriptRuntime.Identity"/>. Any new
+    /// option that can change hook behaviour must be appended here.
+    /// </summary>
+    internal string ToCanonicalString() => string.Create(
+        CultureInfo.InvariantCulture,
+        $"instructionBudget={InstructionBudget};maxCallDepth={MaxCallDepth};maxStringLength={MaxStringLength}");
 }
 
 /// <summary>
@@ -124,6 +133,7 @@ public sealed class LuaScriptRuntime : ICustomEffectRuntime
         ArgumentOutOfRangeException.ThrowIfLessThan(this.options.InstructionBudget, 1, nameof(options));
         ArgumentOutOfRangeException.ThrowIfLessThan(this.options.MaxCallDepth, 1, nameof(options));
         ArgumentOutOfRangeException.ThrowIfLessThan(this.options.MaxStringLength, 0, nameof(options));
+        Identity = $"suppabattle-lua/{AssemblyVersion(typeof(LuaScriptRuntime))};luacsharp/{AssemblyVersion(typeof(LuaState))};{this.options.ToCanonicalString()}";
 
         sandbox = new LuaSandbox(this.options, new LuaFunction("budget", OnInstructionCheck), ChargeHostWork);
         foreach (var script in scripts)
@@ -157,6 +167,21 @@ public sealed class LuaScriptRuntime : ICustomEffectRuntime
 
             this.scripts.Add(id, new CompiledScript(id, prototype));
         }
+    }
+
+    /// <summary>
+    /// Replay identity: <c>suppabattle-lua/&lt;adapter version&gt;;luacsharp/&lt;interpreter version&gt;;</c> followed by the
+    /// canonical options (<c>instructionBudget=…;maxCallDepth=…;maxStringLength=…</c>). Runtimes built with equal options
+    /// from the same assemblies share it; script sources are not part of it (they are covered by <c>ContentHash</c>).
+    /// </summary>
+    public string Identity { get; }
+
+    private static string AssemblyVersion(Type type)
+    {
+        var assembly = type.Assembly;
+        return assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+               ?? assembly.GetName().Version?.ToString()
+               ?? "0.0.0";
     }
 
     /// <summary>

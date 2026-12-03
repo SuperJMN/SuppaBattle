@@ -26,6 +26,14 @@ public interface ICustomEffectRuntime
     /// <see cref="IProposalContext.Operations"/>) is valid only for the duration of the call.
     /// </summary>
     void Invoke(CustomEffectInvocation invocation, IProposalContext context);
+
+    /// <summary>
+    /// Opaque replay identity of this runtime: its implementation and version plus every option that can change hook
+    /// behaviour (script sources are covered by the pack <c>ContentHash</c> instead). <see cref="BattleReplayManifest.Capture"/>
+    /// records it and <see cref="BattleReplayRunner"/> compares it ordinally, reporting
+    /// <see cref="BattleReplayMismatchKind.CustomEffectRuntime"/> drift. Defaults to <see langword="null"/> (unidentified).
+    /// </summary>
+    string? Identity => null;
 }
 
 /// <summary>
@@ -41,6 +49,9 @@ public sealed class NoOpCustomEffectRuntime : ICustomEffectRuntime
 
     /// <summary>Shared stateless instance.</summary>
     public static NoOpCustomEffectRuntime Instance { get; } = new();
+
+    /// <summary>Always <c>no-op</c>, so replaying a scripted manifest without its scripts reports runtime drift.</summary>
+    public string Identity => "no-op";
 
     /// <inheritdoc />
     public void Invoke(CustomEffectInvocation invocation, IProposalContext context)

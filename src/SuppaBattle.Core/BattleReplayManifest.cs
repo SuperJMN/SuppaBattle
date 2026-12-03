@@ -12,13 +12,24 @@ public sealed record BattleReplayManifest(
     IReadOnlyList<TurnChoice> Choices,
     string EventLogHash)
 {
+    /// <summary>
+    /// <see cref="ICustomEffectRuntime.Identity"/> of the runtime that played the battle, or <see langword="null"/> when
+    /// none was used (unscripted battles) or the runtime does not declare an identity.
+    /// </summary>
+    public string? CustomEffectRuntimeIdentity { get; init; }
+
+    /// <summary>
+    /// Captures a manifest for <paramref name="result"/>. Pass the same <paramref name="customEffectRuntime"/> that played
+    /// the battle so its <see cref="ICustomEffectRuntime.Identity"/> is recorded; omit it for unscripted battles.
+    /// </summary>
     public static BattleReplayManifest Capture(
         string rulesetVersion,
         string contentHash,
         int seed,
         IReadOnlyList<TurnChoice> choices,
         TurnResult result,
-        string? engineVersion = null)
+        string? engineVersion = null,
+        ICustomEffectRuntime? customEffectRuntime = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(rulesetVersion);
         ArgumentException.ThrowIfNullOrWhiteSpace(contentHash);
@@ -31,7 +42,10 @@ public sealed record BattleReplayManifest(
             contentHash,
             seed,
             choices.ToArray(),
-            ComputeEventLogHash(result.Messages));
+            ComputeEventLogHash(result.Messages))
+        {
+            CustomEffectRuntimeIdentity = customEffectRuntime?.Identity,
+        };
     }
 
     public static string ComputeEventLogHash(IReadOnlyList<BattleEvent> events)

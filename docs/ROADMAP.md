@@ -424,9 +424,11 @@ Implemented:
   without making the pack invalid.
 - Public tests scan tracked files for private compatibility vocabulary.
 - Battle replay manifests capture engine version, ruleset version, content hash,
-  seed, turn choices, and a deterministic event-log hash.
+  optional custom-effect runtime identity, seed, turn choices, and a
+  deterministic event-log hash.
 - Battle replay runner fixtures execute manifests from a starting state and
-  report engine-version, ruleset-version, content-hash, and event-log drift.
+  report engine-version, ruleset-version, content-hash, custom-effect-runtime
+  identity, and event-log drift.
 - `SuppaBattle.Arena` can load container pack roots with ordered child packs,
   compose them into one session, and resolve presentation assets relative to the
   declaring child pack or its declared asset roots.
