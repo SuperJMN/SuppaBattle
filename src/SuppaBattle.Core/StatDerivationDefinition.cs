@@ -81,11 +81,46 @@ public sealed record StatDerivationDefinition(
 
 public sealed record StatProfileDefinition(string Id)
 {
+    private readonly IReadOnlyDictionary<string, string> displayNames =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+    public IReadOnlyDictionary<string, string> DisplayNames
+    {
+        get => displayNames;
+        init => displayNames = CopyStringMap(value, nameof(DisplayNames));
+    }
+
     public IReadOnlyDictionary<string, decimal> StatMultipliers { get; init; } =
         new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
 
     public decimal GetMultiplier(string statId)
     {
         return StatMultipliers.TryGetValue(statId, out var multiplier) ? multiplier : 1m;
+    }
+
+    public string GetDisplayName(string? locale)
+    {
+        return LocalizedDisplayName.Resolve(DisplayNames, locale, string.Empty, Id);
+    }
+
+    private static IReadOnlyDictionary<string, string> CopyStringMap(
+        IReadOnlyDictionary<string, string>? source,
+        string paramName)
+    {
+        if (source is null || source.Count == 0)
+        {
+            return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        var copy = new Dictionary<string, string>(source.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in source)
+        {
+            if (!copy.TryAdd(key, value))
+            {
+                throw new ArgumentException($"Duplicate key '{key}' in {paramName}.", paramName);
+            }
+        }
+
+        return copy;
     }
 }

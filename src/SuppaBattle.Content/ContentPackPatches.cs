@@ -381,6 +381,7 @@ public sealed record CombatantPresetPatchDefinition(string Id)
     private readonly StringListPatch techniqueIds = StringListPatch.Empty;
     private readonly MapPatch<int> individualValues = MapPatch<int>.Empty;
     private readonly MapPatch<int> effortValues = MapPatch<int>.Empty;
+    private readonly MapPatch<string> traitsBySlot = MapPatch<string>.Empty;
 
     public string? DisplayName { get; init; }
 
@@ -412,6 +413,12 @@ public sealed record CombatantPresetPatchDefinition(string Id)
         init => effortValues = value ?? MapPatch<int>.Empty;
     }
 
+    public MapPatch<string> TraitsBySlot
+    {
+        get => traitsBySlot;
+        init => traitsBySlot = value ?? MapPatch<string>.Empty;
+    }
+
     public bool IsEmpty =>
         DisplayName is null &&
         DisplayNames.IsEmpty &&
@@ -419,7 +426,8 @@ public sealed record CombatantPresetPatchDefinition(string Id)
         !StatProfileId.IsSet &&
         !Level.IsSet &&
         IndividualValues.IsEmpty &&
-        EffortValues.IsEmpty;
+        EffortValues.IsEmpty &&
+        TraitsBySlot.IsEmpty;
 }
 
 public sealed record CombatantArchetypePatchDefinition(string Id)

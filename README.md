@@ -88,8 +88,9 @@ The current implementation supports:
   empty;
 - typed combatant level/default stats, base stats, presets, stat-profile aliases,
   and effort values;
-- content-defined stat profiles and stat derivation for preset combatant
-  creation from base stats, level, individual values, and effort values;
+- content-defined stat profiles (with localized `displayNames`) and stat
+  derivation for preset combatant creation from base stats, level, individual
+  values, effort values, and preset `traitsBySlot` overrides;
 - authoring validation that reports unresolved partial-pack references as
   warnings while preserving strict composed-pack errors;
 - guarded atoms for action failure, token application, direct damage, healing,
@@ -119,8 +120,9 @@ The current implementation supports:
   turn choices, and a deterministic event-log hash;
 - replay runner verification that re-executes manifests and reports metadata or
   event-log drift;
-- pack version and dependency metadata with validation for missing or outdated
-  required packs;
+- pack manifest `schemaVersion` (current: `1`), pack `version`, and dependency
+  metadata with validation for unsupported schema versions and missing,
+  outdated, or circular required packs;
 - presentation JSON with asset roots, main-menu and battle theme asset ids,
   sequence, parallel, sound, projectile, flash, sprite-frame, animated-sprite,
   battle-event sync, camera-shake, camera-zoom, token-overlay, and

@@ -22,6 +22,13 @@ public static class ContentPackLoader
     {
         using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { AllowTrailingCommas = true });
         var root = doc.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            throw new ContentValidationException("Pack root must be a JSON object.");
+        }
+
+        var packLabel = OptionalString(root, "id") ?? "<unknown>";
+        var schemaVersion = ReadSchemaVersion(root, packLabel);
         var packId = RequiredString(root, "id");
         var declaredPolicies = RulesetPolicyFlags.None;
         var patches = RulesetPatchSet.Empty;
@@ -40,9 +47,38 @@ public static class ContentPackLoader
             OptionalString(root, "version") ?? "0.0.0",
             OptionalArray(root, "dependencies").Select(LoadDependency).ToArray())
         {
+            SchemaVersion = schemaVersion,
             DeclaredRulesetPolicies = declaredPolicies,
             Patches = patches,
         };
+    }
+
+    private static int ReadSchemaVersion(JsonElement root, string packLabel)
+    {
+        if (!root.TryGetProperty("schemaVersion", out var value))
+        {
+            return ContentPackDefinition.CurrentSchemaVersion;
+        }
+
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var schemaVersion))
+        {
+            throw new ContentValidationException(
+                $"Pack '{packLabel}' property 'schemaVersion' must be an integer (supported: {ContentPackDefinition.MinimumSupportedSchemaVersion}..{ContentPackDefinition.CurrentSchemaVersion}).");
+        }
+
+        if (schemaVersion < ContentPackDefinition.MinimumSupportedSchemaVersion)
+        {
+            throw new ContentValidationException(
+                $"Pack '{packLabel}' declares unsupported schemaVersion {schemaVersion}; minimum supported schemaVersion is {ContentPackDefinition.MinimumSupportedSchemaVersion} (current: {ContentPackDefinition.CurrentSchemaVersion}).");
+        }
+
+        if (schemaVersion > ContentPackDefinition.CurrentSchemaVersion)
+        {
+            throw new ContentValidationException(
+                $"Pack '{packLabel}' declares unsupported future schemaVersion {schemaVersion}; maximum supported schemaVersion is {ContentPackDefinition.CurrentSchemaVersion}.");
+        }
+
+        return schemaVersion;
     }
 
     private static PackDependencyDefinition LoadDependency(JsonElement element)
@@ -233,6 +269,8 @@ public static class ContentPackLoader
         "removeIndividualValues",
         "effortValues",
         "removeEffortValues",
+        "traitsBySlot",
+        "removeTraitsBySlot",
     };
 
     private static RulesetDefinition LoadRuleset(
@@ -644,6 +682,7 @@ public static class ContentPackLoader
                 Level = ReadOptionalPatchNullableInt(item, "level", presetContext),
                 IndividualValues = ReadIntMapPatch(item, "individualValues", "removeIndividualValues", presetContext),
                 EffortValues = ReadIntMapPatch(item, "effortValues", "removeEffortValues", presetContext),
+                TraitsBySlot = ReadStringMapPatch(item, "traitsBySlot", "removeTraitsBySlot", presetContext),
             });
         }
 
@@ -1180,8 +1219,10 @@ public static class ContentPackLoader
 
     private static StatProfileDefinition LoadStatProfile(JsonElement element)
     {
-        return new StatProfileDefinition(RequiredString(element, "id"))
+        var id = RequiredString(element, "id");
+        return new StatProfileDefinition(id)
         {
+            DisplayNames = ReadOptionalNullableStrictStringMap(element, "displayNames", $"Stat profile '{id}'"),
             StatMultipliers = ReadDecimalMap(element, "statMultipliers"),
         };
     }
@@ -1315,7 +1356,56 @@ public static class ContentPackLoader
             EffortValues = element.TryGetProperty("effortValues", out var effortValues) && effortValues.ValueKind == JsonValueKind.Object
                 ? ReadIntMap(effortValues)
                 : new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase),
+            TraitsBySlot = ReadOptionalNullableStrictStringMap(
+                element,
+                "traitsBySlot",
+                $"Combatant preset '{id}'",
+                requireNonWhitespaceEntries: true),
         };
+    }
+
+    private static IReadOnlyDictionary<string, string> ReadOptionalNullableStrictStringMap(
+        JsonElement element,
+        string property,
+        string context,
+        bool requireNonWhitespaceEntries = false)
+    {
+        if (!element.TryGetProperty(property, out var value) || value.ValueKind == JsonValueKind.Null)
+        {
+            return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        if (value.ValueKind != JsonValueKind.Object)
+        {
+            throw new ContentValidationException($"{context} property '{property}' must be an object of strings.");
+        }
+
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in value.EnumerateObject())
+        {
+            if (string.IsNullOrWhiteSpace(entry.Name))
+            {
+                throw new ContentValidationException($"{context} property '{property}' cannot contain a blank key.");
+            }
+
+            if (entry.Value.ValueKind != JsonValueKind.String)
+            {
+                throw new ContentValidationException($"{context} property '{property}.{entry.Name}' must be a string.");
+            }
+
+            var text = entry.Value.GetString() ?? string.Empty;
+            if (requireNonWhitespaceEntries && string.IsNullOrWhiteSpace(text))
+            {
+                throw new ContentValidationException($"{context} property '{property}.{entry.Name}' cannot be empty or whitespace.");
+            }
+
+            if (!result.TryAdd(entry.Name, text))
+            {
+                throw new ContentValidationException($"{context} property '{property}' contains duplicate key '{entry.Name}'.");
+            }
+        }
+
+        return result;
     }
 
     private static EffectAtom LoadEffect(JsonElement element)
@@ -2218,8 +2308,13 @@ public sealed record ContentPackDefinition(
     string Version = "0.0.0",
     IReadOnlyList<PackDependencyDefinition>? Dependencies = null)
 {
+    public const int MinimumSupportedSchemaVersion = 1;
+    public const int CurrentSchemaVersion = 1;
+
     private readonly RulesetPolicyFlags? declaredRulesetPolicies;
     private readonly RulesetPatchSet patches = RulesetPatchSet.Empty;
+
+    public int SchemaVersion { get; init; } = CurrentSchemaVersion;
 
     public IReadOnlyList<PackDependencyDefinition> Dependencies { get; init; } = Dependencies?.ToArray() ?? [];
 
@@ -2253,21 +2348,24 @@ public sealed record ContentPackDefinition(
                string.Equals(ContentHash, other.ContentHash, StringComparison.Ordinal) &&
                string.Equals(Version, other.Version, StringComparison.Ordinal) &&
                EqualityComparer<IReadOnlyList<PackDependencyDefinition>>.Default.Equals(Dependencies, other.Dependencies) &&
+               SchemaVersion == other.SchemaVersion &&
                DeclaredRulesetPolicies == other.DeclaredRulesetPolicies &&
                Patches.Equals(other.Patches);
     }
 
     public override int GetHashCode()
     {
-        return HashCode.Combine(
-            Id,
-            Ruleset,
-            Presentation,
-            ContentHash,
-            Version,
-            Dependencies,
-            DeclaredRulesetPolicies,
-            Patches);
+        var hash = new HashCode();
+        hash.Add(Id, StringComparer.Ordinal);
+        hash.Add(Ruleset);
+        hash.Add(Presentation);
+        hash.Add(ContentHash, StringComparer.Ordinal);
+        hash.Add(Version, StringComparer.Ordinal);
+        hash.Add(Dependencies);
+        hash.Add(SchemaVersion);
+        hash.Add(DeclaredRulesetPolicies);
+        hash.Add(Patches);
+        return hash.ToHashCode();
     }
 
     private static RulesetPolicyFlags InferDeclaredRulesetPolicies(RulesetDefinition? ruleset)

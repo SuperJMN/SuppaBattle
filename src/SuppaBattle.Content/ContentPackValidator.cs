@@ -100,16 +100,45 @@ public static class ContentPackValidator
         PackDependencyGraph.ValidateNonNullElements(packs);
 
         var issues = new List<ContentPackValidationIssue>();
+        foreach (var pack in packs)
+        {
+            ValidateSchemaVersion(pack, issues);
+        }
+
         ValidateDependencies(packs, issues);
         ValidateBaseRulesetConflicts(packs, issues);
         ValidatePatches(packs, issues);
         return new ContentPackValidationResult(issues);
     }
 
+    internal static void ValidateSchemaVersion(
+        ContentPackDefinition pack,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        if (pack.SchemaVersion < ContentPackDefinition.MinimumSupportedSchemaVersion)
+        {
+            AddError(
+                "unsupported-schema-version",
+                "schemaVersion",
+                $"Pack '{pack.Id}' declares unsupported schemaVersion {pack.SchemaVersion}; minimum supported schemaVersion is {ContentPackDefinition.MinimumSupportedSchemaVersion} (current: {ContentPackDefinition.CurrentSchemaVersion}).",
+                issues);
+        }
+        else if (pack.SchemaVersion > ContentPackDefinition.CurrentSchemaVersion)
+        {
+            AddError(
+                "unsupported-schema-version",
+                "schemaVersion",
+                $"Pack '{pack.Id}' declares unsupported future schemaVersion {pack.SchemaVersion}; maximum supported schemaVersion is {ContentPackDefinition.CurrentSchemaVersion}.",
+                issues);
+        }
+    }
+
     private static void ValidatePack(
         ContentPackDefinition pack,
         ICollection<ContentPackValidationIssue> issues)
     {
+        ValidateSchemaVersion(pack, issues);
+
         var ruleset = pack.Ruleset;
         var affinityIds = ruleset.Affinities.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var tokenIds = ruleset.Tokens.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -494,6 +523,7 @@ public static class ContentPackValidator
             ValidateStringListPatch(presetPatch.TechniqueIds, $"{presetPatchPath}.techniqueIds", issues);
             ValidateMapPatch(presetPatch.IndividualValues, $"{presetPatchPath}.individualValues", issues);
             ValidateMapPatch(presetPatch.EffortValues, $"{presetPatchPath}.effortValues", issues);
+            ValidateMapPatch(presetPatch.TraitsBySlot, $"{presetPatchPath}.traitsBySlot", requireNonWhitespaceValues: true, issues);
         }
 
         foreach (var id in addIds)
@@ -1593,37 +1623,14 @@ public static class ContentPackValidator
                 $"Combatant '{combatant.Id}' technique pool",
                 issues);
 
-            foreach (var (slotId, traitId) in combatant.TraitsBySlot)
-            {
-                if (traitSlotIds.Count > 0)
-                {
-                    RequireKnown(
-                        traitSlotIds,
-                        slotId,
-                        "missing-trait-slot",
-                        $"ruleset.combatants.{combatant.Id}.traitsBySlot.{slotId}",
-                        $"Combatant '{combatant.Id}' uses missing trait slot '{slotId}'.",
-                        issues);
-                }
-
-                RequireKnown(
-                    traitIds,
-                    traitId,
-                    "missing-trait",
-                    $"ruleset.combatants.{combatant.Id}.traitsBySlot.{slotId}",
-                    $"Combatant '{combatant.Id}' slot '{slotId}' references missing trait '{traitId}'.",
-                    issues);
-
-                if (traitsById.TryGetValue(traitId, out var trait) &&
-                    !string.Equals(trait.SlotId, slotId, StringComparison.OrdinalIgnoreCase))
-                {
-                    AddError(
-                        "trait-slot-mismatch",
-                        $"ruleset.combatants.{combatant.Id}.traitsBySlot.{slotId}",
-                        $"Combatant '{combatant.Id}' assigns trait '{traitId}' to slot '{slotId}', but the trait belongs to slot '{trait.SlotId}'.",
-                        issues);
-                }
-            }
+            ValidateTraitsBySlot(
+                combatant.TraitsBySlot,
+                traitSlotIds,
+                traitIds,
+                traitsById,
+                $"ruleset.combatants.{combatant.Id}.traitsBySlot",
+                $"Combatant '{combatant.Id}'",
+                issues);
 
             if (!string.IsNullOrWhiteSpace(combatant.PortraitAssetId))
             {
@@ -1636,7 +1643,69 @@ public static class ContentPackValidator
                     issues);
             }
 
-            ValidatePresets(combatant, techniqueIds, statProfileIds, issues);
+            ValidatePresets(combatant, traitSlotIds, traitIds, traitsById, techniqueIds, statProfileIds, issues);
+        }
+    }
+
+    private static void ValidateTraitsBySlot(
+        IReadOnlyDictionary<string, string> traitsBySlot,
+        ISet<string> traitSlotIds,
+        ISet<string> traitIds,
+        IReadOnlyDictionary<string, TraitDefinition> traitsById,
+        string path,
+        string owner,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        foreach (var (slotId, traitId) in traitsBySlot)
+        {
+            if (string.IsNullOrWhiteSpace(slotId))
+            {
+                AddError(
+                    "invalid-trait-assignment",
+                    path,
+                    $"{owner} contains a blank trait slot id.",
+                    issues);
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(traitId))
+            {
+                AddError(
+                    "invalid-trait-assignment",
+                    $"{path}.{slotId}",
+                    $"{owner} slot '{slotId}' cannot assign a blank trait id.",
+                    issues);
+                continue;
+            }
+
+            if (traitSlotIds.Count > 0)
+            {
+                RequireKnown(
+                    traitSlotIds,
+                    slotId,
+                    "missing-trait-slot",
+                    $"{path}.{slotId}",
+                    $"{owner} uses missing trait slot '{slotId}'.",
+                    issues);
+            }
+
+            RequireKnown(
+                traitIds,
+                traitId,
+                "missing-trait",
+                $"{path}.{slotId}",
+                $"{owner} slot '{slotId}' references missing trait '{traitId}'.",
+                issues);
+
+            if (traitsById.TryGetValue(traitId, out var trait) &&
+                !string.Equals(trait.SlotId, slotId, StringComparison.OrdinalIgnoreCase))
+            {
+                AddError(
+                    "trait-slot-mismatch",
+                    $"{path}.{slotId}",
+                    $"{owner} assigns trait '{traitId}' to slot '{slotId}', but the trait belongs to slot '{trait.SlotId}'.",
+                    issues);
+            }
         }
     }
 
@@ -1661,6 +1730,9 @@ public static class ContentPackValidator
 
     private static void ValidatePresets(
         CombatantArchetypeDefinition combatant,
+        ISet<string> traitSlotIds,
+        ISet<string> traitIds,
+        IReadOnlyDictionary<string, TraitDefinition> traitsById,
         ISet<string> techniqueIds,
         ISet<string> statProfileIds,
         ICollection<ContentPackValidationIssue> issues)
@@ -1709,6 +1781,15 @@ public static class ContentPackValidator
                         issues);
                 }
             }
+
+            ValidateTraitsBySlot(
+                preset.TraitsBySlot,
+                traitSlotIds,
+                traitIds,
+                traitsById,
+                $"ruleset.combatants.{combatant.Id}.presets[{presetIndex}].traitsBySlot",
+                $"Combatant '{combatant.Id}' preset '{preset.Id}'",
+                issues);
         }
     }
 

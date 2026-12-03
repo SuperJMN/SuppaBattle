@@ -1,5 +1,6 @@
 {
   "id": "aether-circuit",
+  "schemaVersion": 1,
   "ruleset": {
     "id": "aether-circuit-rules",
     "affinities": [

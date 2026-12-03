@@ -16,6 +16,7 @@ public sealed class PluggablePackTests
         var samePackFromDirectory = ContentPackLoader.LoadDirectory(Path.GetDirectoryName(PackPath)!);
 
         Assert.Equal("aether-circuit", pack.Id);
+        Assert.Equal(ContentPackDefinition.CurrentSchemaVersion, pack.SchemaVersion);
         Assert.Equal(pack.ContentHash, samePackFromDirectory.ContentHash);
         Assert.True(pack.Ruleset.CombatantArchetypes.Count >= 6);
         Assert.Contains(pack.Ruleset.Techniques, t => t.Id == "phase-guard");

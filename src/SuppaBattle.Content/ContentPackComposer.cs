@@ -11,6 +11,18 @@ public static class ContentPackComposer
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentNullException.ThrowIfNull(packs);
+        PackDependencyGraph.ValidateNonNullElements(packs);
+
+        var schemaIssues = new List<ContentPackValidationIssue>();
+        foreach (var pack in packs)
+        {
+            ContentPackValidator.ValidateSchemaVersion(pack, schemaIssues);
+        }
+
+        if (schemaIssues.Count > 0)
+        {
+            new ContentPackValidationResult(schemaIssues).ThrowIfInvalid();
+        }
 
         var orderedPacks = PackDependencyGraph.OrderTopologically(packs);
         var ruleset = ComposeRuleset(id, orderedPacks, out var declaredPolicies, out var unappliedPatches);
@@ -25,6 +37,7 @@ public static class ContentPackComposer
             ComputeHash(id, orderedPacks),
             Dependencies: externalDependencies)
         {
+            SchemaVersion = ContentPackDefinition.CurrentSchemaVersion,
             DeclaredRulesetPolicies = declaredPolicies,
             Patches = unappliedPatches,
         };
@@ -515,6 +528,7 @@ public static class ContentPackComposer
             Level = patch.Level.IsSet ? patch.Level.Value : current.Level,
             IndividualValues = ApplyMapPatch(current.IndividualValues, patch.IndividualValues),
             EffortValues = ApplyMapPatch(current.EffortValues, patch.EffortValues),
+            TraitsBySlot = ApplyMapPatch(current.TraitsBySlot, patch.TraitsBySlot),
         };
     }
 

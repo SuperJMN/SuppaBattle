@@ -133,7 +133,7 @@ public sealed class RulesetDefinition
     public CombatantState CreateCombatant(string id, string sideId, string archetypeId)
     {
         var archetype = GetCombatantArchetype(archetypeId);
-        return CreateCombatant(id, sideId, archetype, archetype.Stats, archetype.TechniqueIds);
+        return CreateCombatant(id, sideId, archetype, archetype.Stats, archetype.TechniqueIds, archetype.TraitsBySlot);
     }
 
     public CombatantState CreateCombatant(
@@ -148,7 +148,8 @@ public sealed class RulesetDefinition
             sideId,
             archetype,
             archetype.Stats,
-            ResolveSelectedTechniqueIds(archetype, archetype.TechniqueIds, selectedTechniqueIds));
+            ResolveSelectedTechniqueIds(archetype, archetype.TechniqueIds, selectedTechniqueIds),
+            archetype.TraitsBySlot);
     }
 
     public CombatantState CreateCombatant(string id, string sideId, string archetypeId, string presetId)
@@ -193,7 +194,31 @@ public sealed class RulesetDefinition
             sideId,
             archetype,
             stats,
-            ResolveSelectedTechniqueIds(archetype, effectivePreset.TechniqueIds, selectedTechniqueIds));
+            ResolveSelectedTechniqueIds(archetype, effectivePreset.TechniqueIds, selectedTechniqueIds),
+            ResolveTraitsBySlot(archetype, effectivePreset));
+    }
+
+    private static IReadOnlyDictionary<string, string> ResolveTraitsBySlot(
+        CombatantArchetypeDefinition archetype,
+        CombatantPresetDefinition preset)
+    {
+        if (preset.TraitsBySlot.Count == 0)
+        {
+            return archetype.TraitsBySlot;
+        }
+
+        var merged = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (slotId, traitId) in archetype.TraitsBySlot)
+        {
+            merged[slotId] = traitId;
+        }
+
+        foreach (var (slotId, traitId) in preset.TraitsBySlot)
+        {
+            merged[slotId] = traitId;
+        }
+
+        return merged;
     }
 
     private IReadOnlyList<string> ResolveSelectedTechniqueIds(
@@ -240,7 +265,8 @@ public sealed class RulesetDefinition
         string sideId,
         CombatantArchetypeDefinition archetype,
         IReadOnlyDictionary<string, int> stats,
-        IReadOnlyList<string> techniqueIds)
+        IReadOnlyList<string> techniqueIds,
+        IReadOnlyDictionary<string, string> traitsBySlot)
     {
         var techniqueResources = techniqueIds
             .Select(techniqueId => techniques.TryGetValue(techniqueId, out var technique) && technique.BaseResource is { } resource
@@ -258,7 +284,7 @@ public sealed class RulesetDefinition
             stats,
             GetMaxHealth(archetype, stats),
             techniqueIds,
-            archetype.TraitsBySlot,
+            traitsBySlot,
             archetype.TechniquePoolIds,
             techniqueResources);
     }

@@ -14,8 +14,8 @@ generated pack output.
 | `ContentHash` | Done | Loader/composer | Deterministic content identity for drift detection. |
 | Replay `EngineVersion` | Done | Core runtime | Records the runtime implementation version used by a replay manifest. |
 | Replay `RulesetVersion` | Done | Host/caller | Records caller-owned ruleset identity for replay manifests. |
-| Pack manifest schema version | Planned | Content contract | Will identify JSON schema/format generations once migration tooling exists. |
-| Schema snapshots and migrations | Planned | Tooling | Will support migration/version audits for authored packs. |
+| Pack manifest `schemaVersion` | Done | Content contract | Identifies the `pack.json` manifest format generation (`1`); separate from pack `version`, `RulesetVersion`, and `ContentHash`. |
+| Schema snapshots and migrations | Planned | Tooling | Will support migration/version audits for authored packs across future schema generations. |
 
 Do not collapse these concepts into one field. They answer different questions.
 
@@ -111,6 +111,7 @@ Validation issue codes:
 
 | Code | Severity in strict mode | Meaning |
 |---|---|---|
+| `unsupported-schema-version` | Error | A pack declares a manifest `schemaVersion` outside the supported range (`1..1`) in strict, authoring, or composition validation. |
 | `missing-dependency` | Error | A required dependency id is not present in the validation set. |
 | `outdated-dependency` | Error | A dependency is present but below `minVersion`. |
 | `dependency-cycle` | Error | Two or more packs (or a pack referencing itself) form a circular dependency chain. |
@@ -146,11 +147,12 @@ preceding pack in topological order without duplicating the full entity:
   value on the base entity.
 - **Map fields** (`displayNames`, `descriptions`, `traitsBySlot`, `stats`,
   `baseStats`, `affinityOverrides`, `aiHints.weights`, and preset
-  `individualValues` / `effortValues`) merge key-by-key case-insensitively. Keys
-  can be removed with `removeDisplayNames`, `removeDescriptions`,
-  `removeTraitsBySlot`, `removeStats`, `removeBaseStats`,
+  `individualValues` / `effortValues` / `traitsBySlot`) merge key-by-key
+  case-insensitively. Keys can be removed with `removeDisplayNames`,
+  `removeDescriptions`, `removeTraitsBySlot`, `removeStats`, `removeBaseStats`,
   `removeAffinityOverrides`, `aiHints.removeWeights`, `removeIndividualValues`,
-  and `removeEffortValues`. Maps are always merged rather than wholly replaced.
+  and `removeEffortValues` (plus `removeTraitsBySlot` inside `patchPresets`).
+  Maps are always merged rather than wholly replaced.
 - **List fields** (`tags`, `affinityIds`, `techniqueIds`, `techniquePoolIds`,
   `aiHints.roles`, and preset `techniqueIds`) support incremental `add<Field>` /
   `remove<Field>` (removing matches case-insensitively, then appending new items
@@ -226,29 +228,55 @@ Important boundaries:
 
 ## Schema Versioning
 
-Pack manifest schema versioning is not implemented yet.
+Packs may declare a top-level integer `schemaVersion` identifying the `pack.json`
+manifest format generation:
 
-Current state:
+```json
+{
+  "id": "roster-pack",
+  "schemaVersion": 1,
+  "version": "1.2.0"
+}
+```
 
-- There is no supported `schemaVersion` field.
-- There are no schema snapshots.
-- There are no migration-version rules.
-- Controlled/private packs may be updated in place while the format is still
-  pre-release.
+Rules:
 
-If schema versioning is introduced, agents must update all of these in the same
-change:
+- `ContentPackDefinition.MinimumSupportedSchemaVersion` and
+  `ContentPackDefinition.CurrentSchemaVersion` are currently `1`.
+- The loader exposes this as `ContentPackDefinition.SchemaVersion`.
+- If `schemaVersion` is omitted, `ContentPackLoader.LoadJson` defaults to
+  `ContentPackDefinition.CurrentSchemaVersion` (`1`) so existing packs and their
+  `ContentHash` remain unchanged.
+- `schemaVersion` is checked before `ruleset` and `presentation` are parsed, so
+  manifests declaring an unsupported future generation fail immediately with a
+  clear `ContentValidationException` rather than secondary shape errors.
+- Explicit `null`, non-integer JSON values, versions below
+  `MinimumSupportedSchemaVersion` (`< 1`), and unsupported future versions
+  (`> CurrentSchemaVersion`) are rejected by `ContentPackLoader.LoadJson`.
+- For programmatically constructed `ContentPackDefinition` instances,
+  `ContentPackValidator.ValidateStrict`, `ValidateAuthoring`, and
+  `ValidateComposition` report `unsupported-schema-version` errors at path
+  `schemaVersion`, and `ContentPackComposer.Compose` / `ComposeStrict` reject
+  packs with unsupported schema versions.
+- `schemaVersion` is strictly separate from pack `version` (semantic content
+  version), `ContentHash` (deterministic raw/composed content hash), and replay
+  `EngineVersion` / `RulesetVersion`. Adding `"schemaVersion": 1` to raw JSON
+  changes that file's `ContentHash` only because the raw JSON bytes changed.
+- Schema snapshots and multi-generation migration rules are still planned. When
+  a breaking format generation (`schemaVersion: 2`) or migration tooling is
+  introduced, agents must update all of these in the same change:
 
-- Loader and validator behavior.
-- Public tests for old/current/future schema behavior.
-- `docs/VERSIONING.md`.
-- `docs/ROADMAP.md`.
-- `docs/ENGINE_FEATURE_REGISTRY.md`.
-- Pack-author examples or tooling docs that mention the JSON shape.
+  - Loader and validator behavior.
+  - Public tests for old/current/future schema behavior.
+  - `docs/VERSIONING.md`.
+  - `docs/ROADMAP.md`.
+  - `docs/ENGINE_FEATURE_REGISTRY.md`.
+  - Pack-author examples or tooling docs that mention the JSON shape.
 
-Do not add backwards-compatibility shims unless the roadmap or user explicitly
-requires them. For controlled pack formats, prefer a strict new contract over
-silent compatibility paths.
+Do not add silent compatibility shims across breaking schema generations unless
+the roadmap or user explicitly requires them. For controlled pack formats,
+prefer an explicit schema version bump and strict contract over silent
+compatibility paths.
 
 ## Submodules and Publication
 

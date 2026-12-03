@@ -43,17 +43,17 @@ Status values:
 | Technique resources | Done | `baseResource` initializes tracked active-technique resources and `resourceCost` is consumed at runtime. |
 | Resource exhaustion fallback | Done | `resourceExhaustion.fallbackTechniqueId` can substitute a configured fallback technique when the chosen technique and every active technique are empty. |
 | Technique affinity overrides | Done | `affinityOverrides` lets a technique replace chart multipliers for specific defender affinities. |
-| Stat profile definitions | Done | `statProfiles` define named per-stat multipliers that presets can reference through `statProfileId`. |
+| Stat profile definitions | Done | `statProfiles` define named per-stat multipliers and optional localized `displayNames` (`GetDisplayName(locale)`) that presets can reference through `statProfileId`. |
 | Stat derivation definition | Done | `statDerivation` derives preset stats from base stats, level, individual values, effort values, and profile multipliers. |
-| Trait slot definitions | Done | `traitSlots` define content-owned categories such as passive, equipment, and innate; strict validation catches missing slots and slot/trait mismatches. |
-| Localized display names | Done | `displayNames` supports locale keys such as `en` and `es`. |
+| Trait slot definitions | Done | `traitSlots` define content-owned categories such as passive, equipment, and innate; archetypes and combatant presets (`traitsBySlot`, merged over the archetype in `CreateCombatant`) validate missing slots, missing traits, and slot/trait mismatches. |
+| Localized display names | Done | `displayNames` supports locale keys such as `en` and `es` on affinities, stat profiles, trait slots, traits, tokens, techniques, combatants, and presets. |
 | Localized descriptions/flavor | Partial | Techniques expose typed localized `descriptions`; trait/token/UI/log flavor is still planned. |
 | Technique AI hints | Done | Optional `aiHints` expose generic strategy roles and weights for host-owned AI without pack-specific code modules. |
 | Pack dependency metadata | Done | Packs can declare `version` and required or optional `dependencies` with `minVersion`; validation reports missing, outdated, or circular (`dependency-cycle`) dependencies and strict/composition validation reports ambiguous conflicting base ruleset policies (`conflicting-base-ruleset`). |
 | Authoring validation | Done | `ContentPackValidator.ValidateAuthoring` reports unresolved partial-pack references (including `missing-patch-target`) and AI-hint authoring guidance as warnings/info while reporting malformed patches (`malformed-patch`) and structural errors as errors. |
 | Strict validation mode | Done | `ContentPackValidator.ValidateStrict` and `ValidateComposition` report unresolved composed references, malformed patches, and dangling patch targets (`missing-patch-target`) without breaking partial pack loading. |
 | Asset resolver roots | Done | `presentation.assetRoots` declares reusable base paths and assets can opt into them with `assetRootId` so hosts can resolve files outside the pack folder without copying them. |
-| Pack manifest schema version | Planned | Needed before publishing pack tooling. |
+| Pack manifest schema version | Done | Top-level integer `schemaVersion` (current: `1`, defaulting to `1` when omitted) is parsed before `ruleset`/`presentation` and validated (`unsupported-schema-version`) separately from pack `version`, `RulesetVersion`, and `ContentHash`. |
 
 ## Battle Runtime
 
@@ -84,7 +84,7 @@ Status values:
 | Resources | Done | Tracked active-technique resources decrement when a technique is used, block individual empty choices with `resource.empty`, and can execute a ruleset fallback when every active technique is empty. |
 | Items/equipment | Partial | Equipment-style traits can heal, modify damage/action order, react after tagged hits, consume slots, and keep generic technique locks until switch-out. Broader catalog coverage remains private-pack work. |
 | Abilities/passives | Partial | Passive-style traits can run switch-in, switch-out, modify-damage, after-hit, upkeep, low-health, newly-applied-token, stat-stage-change, weather, survival, and immunity effects. |
-| Build/profile modifiers | Done | Presets can carry level, individual values, effort values, and agnostic `statProfileId`; `CreateCombatant(..., presetId)` derives stats from them. |
+| Build/profile modifiers | Done | Presets can carry level, individual values, effort values, agnostic `statProfileId` (with localized `displayNames`), and per-slot `traitsBySlot` overrides merged over the archetype; `CreateCombatant(..., presetId)` applies them cleanly. |
 | Level/stat derivation formulas | Done | Scaled stat derivation is generic and data-defined. |
 | Forced switch and drag effects | Partial | `ForceSwitch` can eject an active target into the first living reserve or a deterministic random living reserve on that side, run switch-out/switch-in hooks, clear pending continuations, and cancel the outgoing actor's planned action if it would otherwise resolve from the bench. Blockers, bypass policy, and multi-combatant drag rules remain planned. |
 | Multi-combatant formats | Planned | Singles first; multi-target formats require target selection and spread damage rules. |

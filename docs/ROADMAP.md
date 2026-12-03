@@ -139,10 +139,11 @@ Implemented:
   zero-affinity damage.
 - Added bounded stat stages with `modifyStatStage` atoms; stages affect damage
   stats, action ordering, accuracy, and evasion.
-- Added content-defined `statProfiles`, `statDerivation`, preset level,
-  individual values, and effort values. Preset combatant creation can now derive
-  playable stats from base stats plus profile/build data without source-specific
-  vocabulary.
+- Added content-defined `statProfiles` (with optional localized `displayNames`),
+  `statDerivation`, preset level, individual values, effort values, and preset
+  `traitsBySlot` overrides merged over archetype slots. Preset combatant
+  creation can now derive playable stats and passive/equipment loadouts from
+  base stats plus profile/build data without source-specific vocabulary.
 
 ## Milestone 3: Status, Field, And Side Systems
 
@@ -429,6 +430,10 @@ Implemented:
 - `SuppaBattle.Arena` can load container pack roots with ordered child packs,
   compose them into one session, and resolve presentation assets relative to the
   declaring child pack or its declared asset roots.
+- Packs can declare a top-level integer manifest `schemaVersion` (current: `1`,
+  defaulting to `1` when omitted) validated separately from pack `version`,
+  `RulesetVersion`, and `ContentHash`; unsupported old or future schema versions
+  fail at load time and via `unsupported-schema-version` validation.
 - Packs can declare `version` plus required or optional dependencies with
   `minVersion`; `ContentPackComposer` orders packs topologically with canonical
   pack-id tie-breaking (so arbitrary load orders compose identically), resolves

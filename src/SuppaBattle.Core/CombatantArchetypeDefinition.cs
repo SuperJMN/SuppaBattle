@@ -47,6 +47,9 @@ public sealed record CombatantPresetDefinition(
     string DisplayName,
     IReadOnlyList<string> TechniqueIds)
 {
+    private readonly IReadOnlyDictionary<string, string> traitsBySlot =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
     public IReadOnlyDictionary<string, string> DisplayNames { get; init; } =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
@@ -59,6 +62,12 @@ public sealed record CombatantPresetDefinition(
 
     public IReadOnlyDictionary<string, int> EffortValues { get; init; } =
         new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+    public IReadOnlyDictionary<string, string> TraitsBySlot
+    {
+        get => traitsBySlot;
+        init => traitsBySlot = CopyStringMap(value, nameof(TraitsBySlot));
+    }
 
     public int GetIndividualValue(string statId, int fallback)
     {
@@ -73,5 +82,26 @@ public sealed record CombatantPresetDefinition(
     public string GetDisplayName(string? locale)
     {
         return LocalizedDisplayName.Resolve(DisplayNames, locale, DisplayName, Id);
+    }
+
+    private static IReadOnlyDictionary<string, string> CopyStringMap(
+        IReadOnlyDictionary<string, string>? source,
+        string paramName)
+    {
+        if (source is null || source.Count == 0)
+        {
+            return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        var copy = new Dictionary<string, string>(source.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in source)
+        {
+            if (!copy.TryAdd(key, value))
+            {
+                throw new ArgumentException($"Duplicate key '{key}' in {paramName}.", paramName);
+            }
+        }
+
+        return copy;
     }
 }
