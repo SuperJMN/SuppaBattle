@@ -37,7 +37,7 @@ Status values:
 |---|---|---|
 | JSON content loading | Done | `ContentPackLoader` loads rules, tokens, traits, techniques, combatants, and presentation. |
 | Partial pack loading | Done | `ruleset` and `presentation` are optional. Missing cross-pack references are allowed. |
-| Pack composition | Done | `ContentPackComposer` topologically orders packs from `dependencies` (breaking ready-pack ties canonically by pack id) and explicitly resolves base ruleset policies (`statSchema`, `damageModel`, `statDerivation`, `resourceExhaustion`, `switchOutCleanup`) via `DeclaredRulesetPolicies`. |
+| Pack composition | Done | `ContentPackComposer` topologically orders packs from `dependencies` (breaking ready-pack ties canonically by pack id), explicitly resolves base ruleset policies (`statSchema`, `damageModel`, `statDerivation`, `resourceExhaustion`, `switchOutCleanup`) via `DeclaredRulesetPolicies`, and applies non-destructive `"mode": "patch"` entity overlays for combatants, techniques, tokens, traits, and affinities while preserving full replacement by default. |
 | Active technique loadout | Done | `techniqueIds` defines the default active technique set. |
 | Technique pool | Done | `techniquePoolIds` defines the legal pool and may reference future technique packs. |
 | Technique resources | Done | `baseResource` initializes tracked active-technique resources and `resourceCost` is consumed at runtime. |
@@ -50,8 +50,8 @@ Status values:
 | Localized descriptions/flavor | Partial | Techniques expose typed localized `descriptions`; trait/token/UI/log flavor is still planned. |
 | Technique AI hints | Done | Optional `aiHints` expose generic strategy roles and weights for host-owned AI without pack-specific code modules. |
 | Pack dependency metadata | Done | Packs can declare `version` and required or optional `dependencies` with `minVersion`; validation reports missing, outdated, or circular (`dependency-cycle`) dependencies and strict/composition validation reports ambiguous conflicting base ruleset policies (`conflicting-base-ruleset`). |
-| Authoring validation | Done | `ContentPackValidator.ValidateAuthoring` reports unresolved partial-pack references and AI-hint authoring guidance as warnings/info without making the result invalid. |
-| Strict validation mode | Done | `ContentPackValidator.ValidateStrict` reports unresolved composed references without breaking partial pack loading. |
+| Authoring validation | Done | `ContentPackValidator.ValidateAuthoring` reports unresolved partial-pack references (including `missing-patch-target`) and AI-hint authoring guidance as warnings/info while reporting malformed patches (`malformed-patch`) and structural errors as errors. |
+| Strict validation mode | Done | `ContentPackValidator.ValidateStrict` and `ValidateComposition` report unresolved composed references, malformed patches, and dangling patch targets (`missing-patch-target`) without breaking partial pack loading. |
 | Asset resolver roots | Done | `presentation.assetRoots` declares reusable base paths and assets can opt into them with `assetRootId` so hosts can resolve files outside the pack folder without copying them. |
 | Pack manifest schema version | Planned | Needed before publishing pack tooling. |
 

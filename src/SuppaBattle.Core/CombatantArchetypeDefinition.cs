@@ -9,14 +9,25 @@ public sealed record CombatantArchetypeDefinition(
     IReadOnlyDictionary<string, string> TraitsBySlot,
     string? PortraitAssetId = null)
 {
+    private readonly IReadOnlyDictionary<string, int>? baseStats;
+    private readonly IReadOnlyList<string>? techniquePoolIds;
+
     public IReadOnlyDictionary<string, string> DisplayNames { get; init; } =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-    public IReadOnlyDictionary<string, int> BaseStats { get; init; } = Stats;
+    public IReadOnlyDictionary<string, int> BaseStats
+    {
+        get => baseStats ?? Stats;
+        init => baseStats = value;
+    }
 
     public IReadOnlyList<CombatantPresetDefinition> Presets { get; init; } = [];
 
-    public IReadOnlyList<string> TechniquePoolIds { get; init; } = TechniqueIds;
+    public IReadOnlyList<string> TechniquePoolIds
+    {
+        get => techniquePoolIds ?? TechniqueIds;
+        init => techniquePoolIds = value;
+    }
 
     public int GetMaxHealth(string healthStatId)
     {

@@ -24,8 +24,9 @@ public static class ContentPackLoader
         var root = doc.RootElement;
         var packId = RequiredString(root, "id");
         var declaredPolicies = RulesetPolicyFlags.None;
+        var patches = RulesetPatchSet.Empty;
         var ruleset = root.TryGetProperty("ruleset", out var rulesetElement) && rulesetElement.ValueKind != JsonValueKind.Null
-            ? LoadRuleset(rulesetElement, packId, out declaredPolicies)
+            ? LoadRuleset(rulesetElement, packId, out declaredPolicies, out patches)
             : new RulesetDefinition(packId);
         var presentation = root.TryGetProperty("presentation", out var presentationElement)
             ? LoadPresentation(presentationElement)
@@ -40,6 +41,7 @@ public static class ContentPackLoader
             OptionalArray(root, "dependencies").Select(LoadDependency).ToArray())
         {
             DeclaredRulesetPolicies = declaredPolicies,
+            Patches = patches,
         };
     }
 
@@ -51,22 +53,209 @@ public static class ContentPackLoader
             OptionalBool(element, "optional", false));
     }
 
+    private static readonly HashSet<string> AffinityPatchAllowedProperties = new(StringComparer.Ordinal)
+    {
+        "id",
+        "mode",
+        "tags",
+        "addTags",
+        "removeTags",
+        "displayNames",
+        "removeDisplayNames",
+    };
+
+    private static readonly HashSet<string> AffinityPatchOnlyProperties = new(StringComparer.Ordinal)
+    {
+        "addTags",
+        "removeTags",
+        "removeDisplayNames",
+    };
+
+    private static readonly HashSet<string> TokenPatchAllowedProperties = new(StringComparer.Ordinal)
+    {
+        "id",
+        "mode",
+        "scope",
+        "tags",
+        "addTags",
+        "removeTags",
+        "displayNames",
+        "removeDisplayNames",
+        "effects",
+        "addEffects",
+        "tickWhileBenched",
+        "clearOnSwitchOut",
+    };
+
+    private static readonly HashSet<string> TokenPatchOnlyProperties = new(StringComparer.Ordinal)
+    {
+        "addTags",
+        "removeTags",
+        "removeDisplayNames",
+        "addEffects",
+    };
+
+    private static readonly HashSet<string> TraitPatchAllowedProperties = new(StringComparer.Ordinal)
+    {
+        "id",
+        "mode",
+        "slotId",
+        "tags",
+        "addTags",
+        "removeTags",
+        "displayNames",
+        "removeDisplayNames",
+        "effects",
+        "addEffects",
+    };
+
+    private static readonly HashSet<string> TraitPatchOnlyProperties = new(StringComparer.Ordinal)
+    {
+        "addTags",
+        "removeTags",
+        "removeDisplayNames",
+        "addEffects",
+    };
+
+    private static readonly HashSet<string> TechniquePatchAllowedProperties = new(StringComparer.Ordinal)
+    {
+        "id",
+        "mode",
+        "displayName",
+        "displayNames",
+        "removeDisplayNames",
+        "descriptions",
+        "removeDescriptions",
+        "affinityId",
+        "affinityOverrides",
+        "removeAffinityOverrides",
+        "checkAffinityImmunity",
+        "categoryId",
+        "power",
+        "accuracy",
+        "bypassAccuracyCheck",
+        "priority",
+        "resourceCost",
+        "baseResource",
+        "targeting",
+        "tags",
+        "addTags",
+        "removeTags",
+        "aiHints",
+        "effects",
+        "addEffects",
+    };
+
+    private static readonly HashSet<string> TechniquePatchOnlyProperties = new(StringComparer.Ordinal)
+    {
+        "removeDisplayNames",
+        "removeDescriptions",
+        "removeAffinityOverrides",
+        "addTags",
+        "removeTags",
+        "addEffects",
+    };
+
+    private static readonly HashSet<string> AiHintPatchAllowedProperties = new(StringComparer.Ordinal)
+    {
+        "roles",
+        "addRoles",
+        "removeRoles",
+        "weights",
+        "removeWeights",
+    };
+
+    private static readonly HashSet<string> AiHintPatchOnlyProperties = new(StringComparer.Ordinal)
+    {
+        "addRoles",
+        "removeRoles",
+        "removeWeights",
+    };
+
+    private static readonly HashSet<string> CombatantPatchAllowedProperties = new(StringComparer.Ordinal)
+    {
+        "id",
+        "mode",
+        "displayName",
+        "displayNames",
+        "removeDisplayNames",
+        "affinityIds",
+        "addAffinityIds",
+        "removeAffinityIds",
+        "stats",
+        "removeStats",
+        "baseStats",
+        "removeBaseStats",
+        "techniqueIds",
+        "addTechniqueIds",
+        "removeTechniqueIds",
+        "techniquePoolIds",
+        "addTechniquePoolIds",
+        "removeTechniquePoolIds",
+        "traitsBySlot",
+        "removeTraitsBySlot",
+        "portraitAssetId",
+        "presets",
+        "addPresets",
+        "removePresetIds",
+        "patchPresets",
+    };
+
+    private static readonly HashSet<string> CombatantPatchOnlyProperties = new(StringComparer.Ordinal)
+    {
+        "removeDisplayNames",
+        "addAffinityIds",
+        "removeAffinityIds",
+        "removeStats",
+        "removeBaseStats",
+        "addTechniqueIds",
+        "removeTechniqueIds",
+        "addTechniquePoolIds",
+        "removeTechniquePoolIds",
+        "removeTraitsBySlot",
+        "addPresets",
+        "removePresetIds",
+        "patchPresets",
+    };
+
+    private static readonly HashSet<string> PresetPatchAllowedProperties = new(StringComparer.Ordinal)
+    {
+        "id",
+        "displayName",
+        "displayNames",
+        "removeDisplayNames",
+        "techniqueIds",
+        "addTechniqueIds",
+        "removeTechniqueIds",
+        "statProfileId",
+        "level",
+        "individualValues",
+        "removeIndividualValues",
+        "effortValues",
+        "removeEffortValues",
+    };
+
     private static RulesetDefinition LoadRuleset(
         JsonElement element,
         string fallbackId,
-        out RulesetPolicyFlags declaredPolicies)
+        out RulesetPolicyFlags declaredPolicies,
+        out RulesetPatchSet patches)
     {
         if (element.ValueKind != JsonValueKind.Object)
         {
             throw new ContentValidationException("Pack property 'ruleset' must be an object.");
         }
 
-        var affinities = OptionalArray(element, "affinities")
-            .Select(a => new AffinityDefinition(RequiredString(a, "id"), OptionalStringArray(a, "tags"))
-            {
-                DisplayNames = ReadDisplayNames(a),
-            })
-            .ToArray();
+        LoadEntitiesAndPatches(
+            element,
+            "affinities",
+            AffinityPatchOnlyProperties,
+            LoadAffinity,
+            LoadAffinityPatch,
+            x => x.Id,
+            x => x.Id,
+            out var affinities,
+            out var affinityPatches);
 
         var chart = new AffinityChart(ReadNestedDecimalMap(OptionalObject(element, "affinityChart")));
         declaredPolicies = RulesetPolicyFlags.None;
@@ -108,10 +297,61 @@ public static class ContentPackLoader
 
         var statProfiles = OptionalArray(element, "statProfiles").Select(LoadStatProfile).ToArray();
         var traitSlots = OptionalArray(element, "traitSlots").Select(LoadTraitSlot).ToArray();
-        var tokens = OptionalArray(element, "tokens").Select(LoadToken).ToArray();
-        var traits = OptionalArray(element, "traits").Select(LoadTrait).ToArray();
-        var techniques = OptionalArray(element, "techniques").Select(LoadTechnique).ToArray();
-        var combatants = OptionalArray(element, "combatants").Select(LoadCombatantArchetype).ToArray();
+        LoadEntitiesAndPatches(
+            element,
+            "tokens",
+            TokenPatchOnlyProperties,
+            LoadToken,
+            LoadTokenPatch,
+            x => x.Id,
+            x => x.Id,
+            out var tokens,
+            out var tokenPatches);
+        LoadEntitiesAndPatches(
+            element,
+            "traits",
+            TraitPatchOnlyProperties,
+            LoadTrait,
+            LoadTraitPatch,
+            x => x.Id,
+            x => x.Id,
+            out var traits,
+            out var traitPatches);
+        LoadEntitiesAndPatches(
+            element,
+            "techniques",
+            TechniquePatchOnlyProperties,
+            LoadTechnique,
+            LoadTechniquePatch,
+            x => x.Id,
+            x => x.Id,
+            out var techniques,
+            out var techniquePatches);
+        LoadEntitiesAndPatches(
+            element,
+            "combatants",
+            CombatantPatchOnlyProperties,
+            LoadCombatantArchetype,
+            LoadCombatantArchetypePatch,
+            x => x.Id,
+            x => x.Id,
+            out var combatants,
+            out var combatantPatches);
+
+        patches = affinityPatches.Length == 0 &&
+                  tokenPatches.Length == 0 &&
+                  traitPatches.Length == 0 &&
+                  techniquePatches.Length == 0 &&
+                  combatantPatches.Length == 0
+            ? RulesetPatchSet.Empty
+            : new RulesetPatchSet
+            {
+                Affinities = affinityPatches,
+                Tokens = tokenPatches,
+                Traits = traitPatches,
+                Techniques = techniquePatches,
+                Combatants = combatantPatches,
+            };
 
         var ruleset = new RulesetDefinition(
             OptionalString(element, "id") ?? fallbackId,
@@ -129,6 +369,653 @@ public static class ContentPackLoader
             resourceExhaustion,
             switchOutCleanup);
         return ruleset;
+    }
+
+    private static AffinityDefinition LoadAffinity(JsonElement element)
+    {
+        return new AffinityDefinition(RequiredString(element, "id"), OptionalStringArray(element, "tags"))
+        {
+            DisplayNames = ReadDisplayNames(element),
+        };
+    }
+
+    private static void LoadEntitiesAndPatches<TEntity, TPatch>(
+        JsonElement rulesetElement,
+        string propertyName,
+        HashSet<string> patchOnlyProperties,
+        Func<JsonElement, TEntity> loadEntity,
+        Func<JsonElement, TPatch> loadPatch,
+        Func<TEntity, string> getEntityId,
+        Func<TPatch, string> getPatchId,
+        out TEntity[] entities,
+        out TPatch[] patches)
+    {
+        var entityList = new List<TEntity>();
+        var patchList = new List<TPatch>();
+        var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var item in OptionalArray(rulesetElement, propertyName))
+        {
+            if (item.ValueKind != JsonValueKind.Object)
+            {
+                throw new ContentValidationException($"Ruleset '{propertyName}' entries must be objects.");
+            }
+
+            var mode = ReadEntityMergeMode(item, propertyName);
+            if (mode == EntityMergeMode.Patch)
+            {
+                var patch = loadPatch(item);
+                var patchId = getPatchId(patch);
+                if (!seenIds.Add(patchId))
+                {
+                    throw new ContentValidationException(
+                        $"Ruleset '{propertyName}' cannot declare multiple entries or combine definitions and patches for id '{patchId}' in the same pack.");
+                }
+
+                patchList.Add(patch);
+            }
+            else
+            {
+                RejectPatchOnlyProperties(item, propertyName, patchOnlyProperties);
+                var entity = loadEntity(item);
+                var entityId = getEntityId(entity);
+                if (!seenIds.Add(entityId))
+                {
+                    throw new ContentValidationException(
+                        $"Ruleset '{propertyName}' cannot declare multiple entries or combine definitions and patches for id '{entityId}' in the same pack.");
+                }
+
+                entityList.Add(entity);
+            }
+        }
+
+        entities = entityList.ToArray();
+        patches = patchList.ToArray();
+    }
+
+    private static EntityMergeMode ReadEntityMergeMode(JsonElement element, string collectionName)
+    {
+        if (!element.TryGetProperty("mode", out var modeElement) || modeElement.ValueKind == JsonValueKind.Null)
+        {
+            return EntityMergeMode.Replace;
+        }
+
+        if (modeElement.ValueKind != JsonValueKind.String)
+        {
+            throw new ContentValidationException($"Ruleset '{collectionName}' entry property 'mode' must be a string ('replace' or 'patch').");
+        }
+
+        var modeText = modeElement.GetString() ?? string.Empty;
+        return ParseEnum<EntityMergeMode>(modeText);
+    }
+
+    private static void RejectPatchOnlyProperties(JsonElement element, string collectionName, HashSet<string> patchOnlyProperties)
+    {
+        foreach (var property in element.EnumerateObject())
+        {
+            if (patchOnlyProperties.Contains(property.Name))
+            {
+                throw new ContentValidationException(
+                    $"Ruleset '{collectionName}' property '{property.Name}' requires '\"mode\": \"patch\"'.");
+            }
+        }
+    }
+
+    private static void ValidateAllowedPatchProperties(JsonElement element, string context, HashSet<string> allowedProperties)
+    {
+        foreach (var property in element.EnumerateObject())
+        {
+            if (!allowedProperties.Contains(property.Name))
+            {
+                throw new ContentValidationException($"{context} contains unsupported patch property '{property.Name}'.");
+            }
+        }
+    }
+
+    private static AffinityPatchDefinition LoadAffinityPatch(JsonElement element)
+    {
+        var id = RequiredNonWhitespaceString(element, "id");
+        ValidateAllowedPatchProperties(element, $"Affinity patch '{id}'", AffinityPatchAllowedProperties);
+
+        return new AffinityPatchDefinition(id)
+        {
+            Tags = ReadStringListPatch(element, "tags", "addTags", "removeTags", $"Affinity patch '{id}'"),
+            DisplayNames = ReadStringMapPatch(element, "displayNames", "removeDisplayNames", $"Affinity patch '{id}'"),
+        };
+    }
+
+    private static TokenPatchDefinition LoadTokenPatch(JsonElement element)
+    {
+        var id = RequiredNonWhitespaceString(element, "id");
+        ValidateAllowedPatchProperties(element, $"Token patch '{id}'", TokenPatchAllowedProperties);
+
+        return new TokenPatchDefinition(id)
+        {
+            Scope = ReadOptionalPatchEnum<TokenScope>(element, "scope", $"Token patch '{id}'"),
+            Tags = ReadStringListPatch(element, "tags", "addTags", "removeTags", $"Token patch '{id}'"),
+            DisplayNames = ReadStringMapPatch(element, "displayNames", "removeDisplayNames", $"Token patch '{id}'"),
+            Effects = ReadEffectListPatch(element, "effects", "addEffects", $"Token patch '{id}'"),
+            TickWhileBenched = ReadOptionalPatchBool(element, "tickWhileBenched", $"Token patch '{id}'"),
+            ClearOnSwitchOut = ReadOptionalPatchBool(element, "clearOnSwitchOut", $"Token patch '{id}'"),
+        };
+    }
+
+    private static TraitPatchDefinition LoadTraitPatch(JsonElement element)
+    {
+        var id = RequiredNonWhitespaceString(element, "id");
+        ValidateAllowedPatchProperties(element, $"Trait patch '{id}'", TraitPatchAllowedProperties);
+
+        return new TraitPatchDefinition(id)
+        {
+            SlotId = ReadOptionalPatchNonWhitespaceString(element, "slotId", $"Trait patch '{id}'"),
+            Tags = ReadStringListPatch(element, "tags", "addTags", "removeTags", $"Trait patch '{id}'"),
+            DisplayNames = ReadStringMapPatch(element, "displayNames", "removeDisplayNames", $"Trait patch '{id}'"),
+            Effects = ReadEffectListPatch(element, "effects", "addEffects", $"Trait patch '{id}'"),
+        };
+    }
+
+    private static TechniquePatchDefinition LoadTechniquePatch(JsonElement element)
+    {
+        var id = RequiredNonWhitespaceString(element, "id");
+        ValidateAllowedPatchProperties(element, $"Technique patch '{id}'", TechniquePatchAllowedProperties);
+
+        return new TechniquePatchDefinition(id)
+        {
+            DisplayName = ReadOptionalPatchNonWhitespaceString(element, "displayName", $"Technique patch '{id}'"),
+            DisplayNames = ReadStringMapPatch(element, "displayNames", "removeDisplayNames", $"Technique patch '{id}'"),
+            Descriptions = ReadStringMapPatch(element, "descriptions", "removeDescriptions", $"Technique patch '{id}'"),
+            AffinityId = ReadOptionalPatchNullableString(element, "affinityId", $"Technique patch '{id}'"),
+            AffinityMultiplierOverrides = ReadDecimalMapPatch(element, "affinityOverrides", "removeAffinityOverrides", $"Technique patch '{id}'"),
+            CheckAffinityImmunity = ReadOptionalPatchBool(element, "checkAffinityImmunity", $"Technique patch '{id}'"),
+            CategoryId = ReadOptionalPatchNonWhitespaceString(element, "categoryId", $"Technique patch '{id}'"),
+            Power = ReadOptionalPatchInt(element, "power", $"Technique patch '{id}'"),
+            Accuracy = ReadOptionalPatchInt(element, "accuracy", $"Technique patch '{id}'"),
+            BypassAccuracyCheck = ReadOptionalPatchBool(element, "bypassAccuracyCheck", $"Technique patch '{id}'"),
+            Priority = ReadOptionalPatchInt(element, "priority", $"Technique patch '{id}'"),
+            ResourceCost = ReadOptionalPatchInt(element, "resourceCost", $"Technique patch '{id}'"),
+            BaseResource = ReadOptionalPatchNullableInt(element, "baseResource", $"Technique patch '{id}'"),
+            Targeting = ReadOptionalPatchEnum<TargetPolicy>(element, "targeting", $"Technique patch '{id}'"),
+            Tags = ReadStringListPatch(element, "tags", "addTags", "removeTags", $"Technique patch '{id}'"),
+            AiHints = ReadOptionalAiHintPatch(element, $"Technique patch '{id}'"),
+            Effects = ReadEffectListPatch(element, "effects", "addEffects", $"Technique patch '{id}'"),
+        };
+    }
+
+    private static AiHintPatchDefinition? ReadOptionalAiHintPatch(JsonElement element, string context)
+    {
+        if (!element.TryGetProperty("aiHints", out var value))
+        {
+            return null;
+        }
+
+        if (value.ValueKind != JsonValueKind.Object)
+        {
+            throw new ContentValidationException($"{context} property 'aiHints' must be an object.");
+        }
+
+        ValidateAllowedPatchProperties(value, $"{context} 'aiHints'", AiHintPatchAllowedProperties);
+
+        return new AiHintPatchDefinition
+        {
+            Roles = ReadStringListPatch(value, "roles", "addRoles", "removeRoles", $"{context} 'aiHints'"),
+            Weights = ReadDecimalMapPatch(value, "weights", "removeWeights", $"{context} 'aiHints'"),
+        };
+    }
+
+    private static CombatantArchetypePatchDefinition LoadCombatantArchetypePatch(JsonElement element)
+    {
+        var id = RequiredNonWhitespaceString(element, "id");
+        ValidateAllowedPatchProperties(element, $"Combatant patch '{id}'", CombatantPatchAllowedProperties);
+
+        return new CombatantArchetypePatchDefinition(id)
+        {
+            DisplayName = ReadOptionalPatchNonWhitespaceString(element, "displayName", $"Combatant patch '{id}'"),
+            DisplayNames = ReadStringMapPatch(element, "displayNames", "removeDisplayNames", $"Combatant patch '{id}'"),
+            AffinityIds = ReadStringListPatch(element, "affinityIds", "addAffinityIds", "removeAffinityIds", $"Combatant patch '{id}'"),
+            Stats = ReadIntMapPatch(element, "stats", "removeStats", $"Combatant patch '{id}'"),
+            BaseStats = ReadIntMapPatch(element, "baseStats", "removeBaseStats", $"Combatant patch '{id}'"),
+            TechniqueIds = ReadStringListPatch(element, "techniqueIds", "addTechniqueIds", "removeTechniqueIds", $"Combatant patch '{id}'"),
+            TechniquePoolIds = ReadStringListPatch(element, "techniquePoolIds", "addTechniquePoolIds", "removeTechniquePoolIds", $"Combatant patch '{id}'"),
+            TraitsBySlot = ReadStringMapPatch(element, "traitsBySlot", "removeTraitsBySlot", $"Combatant patch '{id}'"),
+            PortraitAssetId = ReadOptionalPatchNullableString(element, "portraitAssetId", $"Combatant patch '{id}'"),
+            Presets = ReadOptionalPresetArray(element, "presets", $"Combatant patch '{id}'"),
+            AddPresets = ReadOptionalPresetArray(element, "addPresets", $"Combatant patch '{id}'") ?? [],
+            DeletePresetIds = ReadOptionalStrictStringArray(element, "removePresetIds", $"Combatant patch '{id}'") ?? [],
+            PatchPresets = ReadOptionalPresetPatchArray(element, "patchPresets", $"Combatant patch '{id}'"),
+        };
+    }
+
+    private static CombatantPresetDefinition[]? ReadOptionalPresetArray(JsonElement element, string property, string context)
+    {
+        if (!element.TryGetProperty(property, out var value))
+        {
+            return null;
+        }
+
+        if (value.ValueKind != JsonValueKind.Array)
+        {
+            throw new ContentValidationException($"{context} property '{property}' must be an array.");
+        }
+
+        var result = new List<CombatantPresetDefinition>();
+        foreach (var item in value.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object)
+            {
+                throw new ContentValidationException($"{context} property '{property}' entries must be objects.");
+            }
+
+            result.Add(LoadCombatantPreset(item));
+        }
+
+        return result.ToArray();
+    }
+
+    private static CombatantPresetPatchDefinition[] ReadOptionalPresetPatchArray(JsonElement element, string property, string context)
+    {
+        if (!element.TryGetProperty(property, out var value))
+        {
+            return [];
+        }
+
+        if (value.ValueKind != JsonValueKind.Array)
+        {
+            throw new ContentValidationException($"{context} property '{property}' must be an array.");
+        }
+
+        var result = new List<CombatantPresetPatchDefinition>();
+        foreach (var item in value.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object)
+            {
+                throw new ContentValidationException($"{context} property '{property}' entries must be objects.");
+            }
+
+            var presetId = RequiredNonWhitespaceString(item, "id");
+            var presetContext = $"{context} preset patch '{presetId}'";
+            ValidateAllowedPatchProperties(item, presetContext, PresetPatchAllowedProperties);
+
+            result.Add(new CombatantPresetPatchDefinition(presetId)
+            {
+                DisplayName = ReadOptionalPatchNonWhitespaceString(item, "displayName", presetContext),
+                DisplayNames = ReadStringMapPatch(item, "displayNames", "removeDisplayNames", presetContext),
+                TechniqueIds = ReadStringListPatch(item, "techniqueIds", "addTechniqueIds", "removeTechniqueIds", presetContext),
+                StatProfileId = ReadOptionalPatchNullableString(item, "statProfileId", presetContext),
+                Level = ReadOptionalPatchNullableInt(item, "level", presetContext),
+                IndividualValues = ReadIntMapPatch(item, "individualValues", "removeIndividualValues", presetContext),
+                EffortValues = ReadIntMapPatch(item, "effortValues", "removeEffortValues", presetContext),
+            });
+        }
+
+        return result.ToArray();
+    }
+
+    private static StringListPatch ReadStringListPatch(
+        JsonElement element,
+        string replaceProperty,
+        string addProperty,
+        string removeProperty,
+        string context)
+    {
+        var replace = ReadOptionalStrictStringArray(element, replaceProperty, context);
+        var add = ReadOptionalStrictStringArray(element, addProperty, context);
+        var delete = ReadOptionalStrictStringArray(element, removeProperty, context);
+
+        if (replace is null && add is null && delete is null)
+        {
+            return StringListPatch.Empty;
+        }
+
+        return new StringListPatch
+        {
+            Replace = replace,
+            Add = add ?? [],
+            Delete = delete ?? [],
+        };
+    }
+
+    private static MapPatch<string> ReadStringMapPatch(
+        JsonElement element,
+        string setProperty,
+        string removeProperty,
+        string context)
+    {
+        var set = ReadOptionalStrictStringMap(element, setProperty, context);
+        var delete = ReadOptionalStrictStringArray(element, removeProperty, context);
+        if (set is null && delete is null)
+        {
+            return MapPatch<string>.Empty;
+        }
+
+        return new MapPatch<string>
+        {
+            Set = set ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+            Delete = delete ?? [],
+        };
+    }
+
+    private static MapPatch<int> ReadIntMapPatch(
+        JsonElement element,
+        string setProperty,
+        string removeProperty,
+        string context)
+    {
+        var set = ReadOptionalStrictIntMap(element, setProperty, context);
+        var delete = ReadOptionalStrictStringArray(element, removeProperty, context);
+        if (set is null && delete is null)
+        {
+            return MapPatch<int>.Empty;
+        }
+
+        return new MapPatch<int>
+        {
+            Set = set ?? new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase),
+            Delete = delete ?? [],
+        };
+    }
+
+    private static MapPatch<decimal> ReadDecimalMapPatch(
+        JsonElement element,
+        string setProperty,
+        string removeProperty,
+        string context)
+    {
+        var set = ReadOptionalStrictDecimalMap(element, setProperty, context);
+        var delete = ReadOptionalStrictStringArray(element, removeProperty, context);
+        if (set is null && delete is null)
+        {
+            return MapPatch<decimal>.Empty;
+        }
+
+        return new MapPatch<decimal>
+        {
+            Set = set ?? new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase),
+            Delete = delete ?? [],
+        };
+    }
+
+    private static EffectListPatch ReadEffectListPatch(
+        JsonElement element,
+        string replaceProperty,
+        string addProperty,
+        string context)
+    {
+        var replace = ReadOptionalStrictEffectsArray(element, replaceProperty, context);
+        var add = ReadOptionalStrictEffectsArray(element, addProperty, context);
+        if (replace is null && add is null)
+        {
+            return EffectListPatch.Empty;
+        }
+
+        return new EffectListPatch
+        {
+            Replace = replace,
+            Add = add ?? [],
+        };
+    }
+
+    private static EffectAtom[]? ReadOptionalStrictEffectsArray(JsonElement element, string property, string context)
+    {
+        if (!element.TryGetProperty(property, out var value))
+        {
+            return null;
+        }
+
+        if (value.ValueKind != JsonValueKind.Array)
+        {
+            throw new ContentValidationException($"{context} property '{property}' must be an array.");
+        }
+
+        var result = new List<EffectAtom>();
+        foreach (var item in value.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object)
+            {
+                throw new ContentValidationException($"{context} property '{property}' entries must be objects.");
+            }
+
+            result.Add(LoadEffect(item));
+        }
+
+        return result.ToArray();
+    }
+
+    private static string[]? ReadOptionalStrictStringArray(JsonElement element, string property, string context)
+    {
+        if (!element.TryGetProperty(property, out var value))
+        {
+            return null;
+        }
+
+        if (value.ValueKind != JsonValueKind.Array)
+        {
+            throw new ContentValidationException($"{context} property '{property}' must be an array of strings.");
+        }
+
+        var result = new List<string>();
+        var index = 0;
+        foreach (var item in value.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.String)
+            {
+                throw new ContentValidationException($"{context} property '{property}[{index}]' must be a string.");
+            }
+
+            result.Add(item.GetString() ?? string.Empty);
+            index++;
+        }
+
+        return result.ToArray();
+    }
+
+    private static Dictionary<string, string>? ReadOptionalStrictStringMap(JsonElement element, string property, string context)
+    {
+        if (!element.TryGetProperty(property, out var value))
+        {
+            return null;
+        }
+
+        if (value.ValueKind != JsonValueKind.Object)
+        {
+            throw new ContentValidationException($"{context} property '{property}' must be an object of strings.");
+        }
+
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in value.EnumerateObject())
+        {
+            if (entry.Value.ValueKind != JsonValueKind.String)
+            {
+                throw new ContentValidationException($"{context} property '{property}.{entry.Name}' must be a string.");
+            }
+
+            if (!result.TryAdd(entry.Name, entry.Value.GetString() ?? string.Empty))
+            {
+                throw new ContentValidationException($"{context} property '{property}' contains duplicate key '{entry.Name}'.");
+            }
+        }
+
+        return result;
+    }
+
+    private static Dictionary<string, int>? ReadOptionalStrictIntMap(JsonElement element, string property, string context)
+    {
+        if (!element.TryGetProperty(property, out var value))
+        {
+            return null;
+        }
+
+        if (value.ValueKind != JsonValueKind.Object)
+        {
+            throw new ContentValidationException($"{context} property '{property}' must be an object of integers.");
+        }
+
+        var result = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in value.EnumerateObject())
+        {
+            if (entry.Value.ValueKind != JsonValueKind.Number || !entry.Value.TryGetInt32(out var parsed))
+            {
+                throw new ContentValidationException($"{context} property '{property}.{entry.Name}' must be an integer.");
+            }
+
+            if (!result.TryAdd(entry.Name, parsed))
+            {
+                throw new ContentValidationException($"{context} property '{property}' contains duplicate key '{entry.Name}'.");
+            }
+        }
+
+        return result;
+    }
+
+    private static Dictionary<string, decimal>? ReadOptionalStrictDecimalMap(JsonElement element, string property, string context)
+    {
+        if (!element.TryGetProperty(property, out var value))
+        {
+            return null;
+        }
+
+        if (value.ValueKind != JsonValueKind.Object)
+        {
+            throw new ContentValidationException($"{context} property '{property}' must be an object of numbers.");
+        }
+
+        var result = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in value.EnumerateObject())
+        {
+            if (entry.Value.ValueKind != JsonValueKind.Number || !entry.Value.TryGetDecimal(out var parsed))
+            {
+                throw new ContentValidationException($"{context} property '{property}.{entry.Name}' must be a number.");
+            }
+
+            if (!result.TryAdd(entry.Name, parsed))
+            {
+                throw new ContentValidationException($"{context} property '{property}' contains duplicate key '{entry.Name}'.");
+            }
+        }
+
+        return result;
+    }
+
+    private static string RequiredNonWhitespaceString(JsonElement element, string property)
+    {
+        var value = RequiredString(element, property);
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            throw new ContentValidationException($"Property '{property}' cannot be empty or whitespace.");
+        }
+
+        return value.Trim();
+    }
+
+    private static string? ReadOptionalPatchNonWhitespaceString(JsonElement element, string property, string context)
+    {
+        if (!element.TryGetProperty(property, out var value))
+        {
+            return null;
+        }
+
+        if (value.ValueKind != JsonValueKind.String)
+        {
+            throw new ContentValidationException($"{context} property '{property}' must be a string.");
+        }
+
+        var text = value.GetString();
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            throw new ContentValidationException($"{context} property '{property}' cannot be empty or whitespace.");
+        }
+
+        return text;
+    }
+
+    private static OptionalPatch<string?> ReadOptionalPatchNullableString(JsonElement element, string property, string context)
+    {
+        if (!element.TryGetProperty(property, out var value))
+        {
+            return OptionalPatch<string?>.Unchanged;
+        }
+
+        if (value.ValueKind == JsonValueKind.Null)
+        {
+            return OptionalPatch<string?>.Set(null);
+        }
+
+        if (value.ValueKind != JsonValueKind.String)
+        {
+            throw new ContentValidationException($"{context} property '{property}' must be a string or null.");
+        }
+
+        var text = value.GetString();
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            throw new ContentValidationException($"{context} property '{property}' cannot be empty or whitespace (use null to clear).");
+        }
+
+        return OptionalPatch<string?>.Set(text);
+    }
+
+    private static int? ReadOptionalPatchInt(JsonElement element, string property, string context)
+    {
+        if (!element.TryGetProperty(property, out var value))
+        {
+            return null;
+        }
+
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var parsed))
+        {
+            throw new ContentValidationException($"{context} property '{property}' must be an integer.");
+        }
+
+        return parsed;
+    }
+
+    private static OptionalPatch<int?> ReadOptionalPatchNullableInt(JsonElement element, string property, string context)
+    {
+        if (!element.TryGetProperty(property, out var value))
+        {
+            return OptionalPatch<int?>.Unchanged;
+        }
+
+        if (value.ValueKind == JsonValueKind.Null)
+        {
+            return OptionalPatch<int?>.Set(null);
+        }
+
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var parsed))
+        {
+            throw new ContentValidationException($"{context} property '{property}' must be an integer or null.");
+        }
+
+        return OptionalPatch<int?>.Set(parsed);
+    }
+
+    private static bool? ReadOptionalPatchBool(JsonElement element, string property, string context)
+    {
+        if (!element.TryGetProperty(property, out var value))
+        {
+            return null;
+        }
+
+        if (value.ValueKind is not JsonValueKind.True and not JsonValueKind.False)
+        {
+            throw new ContentValidationException($"{context} property '{property}' must be a boolean.");
+        }
+
+        return value.GetBoolean();
+    }
+
+    private static T? ReadOptionalPatchEnum<T>(JsonElement element, string property, string context) where T : struct, Enum
+    {
+        if (!element.TryGetProperty(property, out var value))
+        {
+            return null;
+        }
+
+        if (value.ValueKind != JsonValueKind.String)
+        {
+            throw new ContentValidationException($"{context} property '{property}' must be a string.");
+        }
+
+        return ParseEnum<T>(value.GetString() ?? string.Empty);
     }
 
     private static bool TryGetPolicyObject(JsonElement element, string property, out JsonElement policyElement)
@@ -367,6 +1254,8 @@ public static class ContentPackLoader
             return AiHintDefinition.None;
         }
 
+        RejectPatchOnlyProperties(element.Value, "techniques.aiHints", AiHintPatchOnlyProperties);
+
         return new AiHintDefinition(
             OptionalStringArray(element.Value, "roles"),
             ReadDecimalMap(element.Value, "weights"));
@@ -377,7 +1266,7 @@ public static class ContentPackLoader
         var stats = ReadIntMap(element.GetProperty("stats"));
         var techniquePoolIds = OptionalStringArray(element, "techniquePoolIds");
 
-        return new CombatantArchetypeDefinition(
+        var archetype = new CombatantArchetypeDefinition(
             RequiredString(element, "id"),
             OptionalString(element, "displayName") ?? RequiredString(element, "id"),
             OptionalStringArray(element, "affinityIds"),
@@ -389,14 +1278,20 @@ public static class ContentPackLoader
             OptionalString(element, "portraitAssetId"))
         {
             DisplayNames = ReadDisplayNames(element),
-            BaseStats = element.TryGetProperty("baseStats", out var baseStats) && baseStats.ValueKind == JsonValueKind.Object
-                ? ReadIntMap(baseStats)
-                : stats,
             Presets = OptionalArray(element, "presets").Select(LoadCombatantPreset).ToArray(),
-            TechniquePoolIds = techniquePoolIds.Any()
-                ? techniquePoolIds
-                : OptionalStringArray(element, "techniqueIds"),
         };
+
+        if (element.TryGetProperty("baseStats", out var baseStats) && baseStats.ValueKind == JsonValueKind.Object)
+        {
+            archetype = archetype with { BaseStats = ReadIntMap(baseStats) };
+        }
+
+        if (techniquePoolIds.Count > 0)
+        {
+            archetype = archetype with { TechniquePoolIds = techniquePoolIds };
+        }
+
+        return archetype;
     }
 
     private static CombatantPresetDefinition LoadCombatantPreset(JsonElement element)
@@ -1324,6 +2219,7 @@ public sealed record ContentPackDefinition(
     IReadOnlyList<PackDependencyDefinition>? Dependencies = null)
 {
     private readonly RulesetPolicyFlags? declaredRulesetPolicies;
+    private readonly RulesetPatchSet patches = RulesetPatchSet.Empty;
 
     public IReadOnlyList<PackDependencyDefinition> Dependencies { get; init; } = Dependencies?.ToArray() ?? [];
 
@@ -1331,6 +2227,12 @@ public sealed record ContentPackDefinition(
     {
         get => declaredRulesetPolicies ?? InferDeclaredRulesetPolicies(Ruleset);
         init => declaredRulesetPolicies = value;
+    }
+
+    public RulesetPatchSet Patches
+    {
+        get => patches;
+        init => patches = value ?? RulesetPatchSet.Empty;
     }
 
     public bool Equals(ContentPackDefinition? other)
@@ -1351,7 +2253,8 @@ public sealed record ContentPackDefinition(
                string.Equals(ContentHash, other.ContentHash, StringComparison.Ordinal) &&
                string.Equals(Version, other.Version, StringComparison.Ordinal) &&
                EqualityComparer<IReadOnlyList<PackDependencyDefinition>>.Default.Equals(Dependencies, other.Dependencies) &&
-               DeclaredRulesetPolicies == other.DeclaredRulesetPolicies;
+               DeclaredRulesetPolicies == other.DeclaredRulesetPolicies &&
+               Patches.Equals(other.Patches);
     }
 
     public override int GetHashCode()
@@ -1363,7 +2266,8 @@ public sealed record ContentPackDefinition(
             ContentHash,
             Version,
             Dependencies,
-            DeclaredRulesetPolicies);
+            DeclaredRulesetPolicies,
+            Patches);
     }
 
     private static RulesetPolicyFlags InferDeclaredRulesetPolicies(RulesetDefinition? ruleset)

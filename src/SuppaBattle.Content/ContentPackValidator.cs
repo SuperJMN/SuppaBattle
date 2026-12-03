@@ -55,6 +55,7 @@ public static class ContentPackValidator
             .ToList();
 
         ValidateAiHints(pack.Ruleset, issues);
+        ValidatePatchAiHints(pack.Patches, issues);
         return new ContentPackValidationResult(issues);
     }
 
@@ -78,6 +79,7 @@ public static class ContentPackValidator
 
         ValidateDependencies(packs, issues);
         ValidateBaseRulesetConflicts(packs, issues);
+        ValidatePatches(packs, issues);
 
         return new ContentPackValidationResult(issues);
     }
@@ -100,6 +102,7 @@ public static class ContentPackValidator
         var issues = new List<ContentPackValidationIssue>();
         ValidateDependencies(packs, issues);
         ValidateBaseRulesetConflicts(packs, issues);
+        ValidatePatches(packs, issues);
         return new ContentPackValidationResult(issues);
     }
 
@@ -169,6 +172,934 @@ public static class ContentPackValidator
         foreach (var cycle in PackDependencyGraph.FindCycles(packs))
         {
             issues.Add(PackDependencyGraph.CreateCycleIssue(cycle));
+        }
+    }
+
+    private static void ValidatePatchAiHints(
+        RulesetPatchSet patches,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        foreach (var patch in patches.Techniques)
+        {
+            if (string.IsNullOrWhiteSpace(patch.Id) || patch.AiHints is null || patch.AiHints.IsEmpty)
+            {
+                continue;
+            }
+
+            var rolesToCheck = patch.AiHints.Roles.Replace ?? patch.AiHints.Roles.Add;
+            for (var index = 0; index < rolesToCheck.Count; index++)
+            {
+                var role = rolesToCheck[index];
+                if (!string.IsNullOrWhiteSpace(role) && !KnownAiHintRoles.Contains(role))
+                {
+                    AddWarning(
+                        "unknown-ai-hint-role",
+                        $"ruleset.techniques.{patch.Id}.aiHints.roles[{index}]",
+                        $"Technique patch '{patch.Id}' declares unknown AI hint role '{role}'.",
+                        issues);
+                }
+            }
+
+            foreach (var weight in patch.AiHints.Weights.Set.Keys)
+            {
+                if (!string.IsNullOrWhiteSpace(weight) && !KnownAiHintWeights.Contains(weight))
+                {
+                    AddWarning(
+                        "unknown-ai-hint-weight",
+                        $"ruleset.techniques.{patch.Id}.aiHints.weights.{weight}",
+                        $"Technique patch '{patch.Id}' declares unknown AI hint weight '{weight}'.",
+                        issues);
+                }
+            }
+        }
+    }
+
+    private static void ValidatePatches(
+        IReadOnlyList<ContentPackDefinition> packs,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        var hasAnyPatches = false;
+        foreach (var pack in packs)
+        {
+            if (!pack.Patches.IsEmpty)
+            {
+                hasAnyPatches = true;
+                ValidatePatchStructure(pack, issues);
+            }
+        }
+
+        if (!hasAnyPatches)
+        {
+            return;
+        }
+
+        ValidatePatchTargets(packs, issues);
+    }
+
+    private static void ValidatePatchStructure(
+        ContentPackDefinition pack,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        var patches = pack.Patches;
+
+        foreach (var patch in patches.Affinities)
+        {
+            if (string.IsNullOrWhiteSpace(patch.Id))
+            {
+                AddError("malformed-patch", "ruleset.affinities", "Affinity patch must declare a non-empty 'id'.", issues);
+                continue;
+            }
+
+            var path = $"ruleset.affinities.{patch.Id}";
+            if (patch.IsEmpty)
+            {
+                AddError("malformed-patch", path, $"Affinity patch '{patch.Id}' does not declare any patch operations.", issues);
+            }
+
+            ValidateStringListPatch(patch.Tags, $"{path}.tags", issues);
+            ValidateMapPatch(patch.DisplayNames, $"{path}.displayNames", requireNonWhitespaceValues: false, issues);
+        }
+
+        foreach (var patch in patches.Tokens)
+        {
+            if (string.IsNullOrWhiteSpace(patch.Id))
+            {
+                AddError("malformed-patch", "ruleset.tokens", "Token patch must declare a non-empty 'id'.", issues);
+                continue;
+            }
+
+            var path = $"ruleset.tokens.{patch.Id}";
+            if (patch.IsEmpty)
+            {
+                AddError("malformed-patch", path, $"Token patch '{patch.Id}' does not declare any patch operations.", issues);
+            }
+
+            if (patch.ClearOnSwitchOut == true && patch.Scope is { } scope && scope != TokenScope.Combatant)
+            {
+                AddError(
+                    "invalid-token-switch-cleanup",
+                    $"{path}.clearOnSwitchOut",
+                    $"Token patch '{patch.Id}' sets 'clearOnSwitchOut' with scope '{scope}'; only combatant-scoped tokens can clear on switch-out.",
+                    issues);
+            }
+
+            ValidateStringListPatch(patch.Tags, $"{path}.tags", issues);
+            ValidateMapPatch(patch.DisplayNames, $"{path}.displayNames", requireNonWhitespaceValues: false, issues);
+            ValidateEffectListPatch(patch.Effects, $"{path}.effects", issues);
+        }
+
+        foreach (var patch in patches.Traits)
+        {
+            if (string.IsNullOrWhiteSpace(patch.Id))
+            {
+                AddError("malformed-patch", "ruleset.traits", "Trait patch must declare a non-empty 'id'.", issues);
+                continue;
+            }
+
+            var path = $"ruleset.traits.{patch.Id}";
+            if (patch.IsEmpty)
+            {
+                AddError("malformed-patch", path, $"Trait patch '{patch.Id}' does not declare any patch operations.", issues);
+            }
+
+            if (patch.SlotId is not null && string.IsNullOrWhiteSpace(patch.SlotId))
+            {
+                AddError("malformed-patch", $"{path}.slotId", $"Trait patch '{patch.Id}' cannot set a blank 'slotId'.", issues);
+            }
+
+            ValidateStringListPatch(patch.Tags, $"{path}.tags", issues);
+            ValidateMapPatch(patch.DisplayNames, $"{path}.displayNames", requireNonWhitespaceValues: false, issues);
+            ValidateEffectListPatch(patch.Effects, $"{path}.effects", issues);
+        }
+
+        foreach (var patch in patches.Techniques)
+        {
+            if (string.IsNullOrWhiteSpace(patch.Id))
+            {
+                AddError("malformed-patch", "ruleset.techniques", "Technique patch must declare a non-empty 'id'.", issues);
+                continue;
+            }
+
+            var path = $"ruleset.techniques.{patch.Id}";
+            if (patch.IsEmpty)
+            {
+                AddError("malformed-patch", path, $"Technique patch '{patch.Id}' does not declare any patch operations.", issues);
+            }
+
+            if (patch.DisplayName is not null && string.IsNullOrWhiteSpace(patch.DisplayName))
+            {
+                AddError("malformed-patch", $"{path}.displayName", $"Technique patch '{patch.Id}' cannot set a blank 'displayName'.", issues);
+            }
+
+            if (patch.CategoryId is not null && string.IsNullOrWhiteSpace(patch.CategoryId))
+            {
+                AddError("malformed-patch", $"{path}.categoryId", $"Technique patch '{patch.Id}' cannot set a blank 'categoryId'.", issues);
+            }
+
+            if (patch.AffinityId.IsSet && patch.AffinityId.Value is not null && string.IsNullOrWhiteSpace(patch.AffinityId.Value))
+            {
+                AddError("malformed-patch", $"{path}.affinityId", $"Technique patch '{patch.Id}' cannot set a blank 'affinityId'.", issues);
+            }
+
+            ValidateMapPatch(patch.DisplayNames, $"{path}.displayNames", requireNonWhitespaceValues: false, issues);
+            ValidateMapPatch(patch.Descriptions, $"{path}.descriptions", requireNonWhitespaceValues: false, issues);
+            ValidateMapPatch(patch.AffinityMultiplierOverrides, $"{path}.affinityOverrides", issues);
+            ValidateStringListPatch(patch.Tags, $"{path}.tags", issues);
+
+            if (patch.AiHints is { } aiHints)
+            {
+                if (!patch.IsEmpty && aiHints.IsEmpty)
+                {
+                    AddError("malformed-patch", $"{path}.aiHints", $"Technique patch '{patch.Id}' declares an empty 'aiHints' patch.", issues);
+                }
+
+                ValidateStringListPatch(aiHints.Roles, $"{path}.aiHints.roles", issues);
+                ValidateMapPatch(aiHints.Weights, $"{path}.aiHints.weights", issues);
+            }
+
+            ValidateEffectListPatch(patch.Effects, $"{path}.effects", issues);
+        }
+
+        foreach (var patch in patches.Combatants)
+        {
+            if (string.IsNullOrWhiteSpace(patch.Id))
+            {
+                AddError("malformed-patch", "ruleset.combatants", "Combatant patch must declare a non-empty 'id'.", issues);
+                continue;
+            }
+
+            var path = $"ruleset.combatants.{patch.Id}";
+            if (patch.IsEmpty)
+            {
+                AddError("malformed-patch", path, $"Combatant patch '{patch.Id}' does not declare any patch operations.", issues);
+            }
+
+            if (patch.DisplayName is not null && string.IsNullOrWhiteSpace(patch.DisplayName))
+            {
+                AddError("malformed-patch", $"{path}.displayName", $"Combatant patch '{patch.Id}' cannot set a blank 'displayName'.", issues);
+            }
+
+            if (patch.PortraitAssetId.IsSet && patch.PortraitAssetId.Value is not null && string.IsNullOrWhiteSpace(patch.PortraitAssetId.Value))
+            {
+                AddError("malformed-patch", $"{path}.portraitAssetId", $"Combatant patch '{patch.Id}' cannot set a blank 'portraitAssetId'.", issues);
+            }
+
+            ValidateMapPatch(patch.DisplayNames, $"{path}.displayNames", requireNonWhitespaceValues: false, issues);
+            ValidateStringListPatch(patch.AffinityIds, $"{path}.affinityIds", issues);
+            ValidateMapPatch(patch.Stats, $"{path}.stats", issues);
+            ValidateMapPatch(patch.BaseStats, $"{path}.baseStats", issues);
+            ValidateStringListPatch(patch.TechniqueIds, $"{path}.techniqueIds", issues);
+            ValidateStringListPatch(patch.TechniquePoolIds, $"{path}.techniquePoolIds", issues);
+            ValidateMapPatch(patch.TraitsBySlot, $"{path}.traitsBySlot", requireNonWhitespaceValues: true, issues);
+            ValidateCombatantPresetsPatch(patch, path, issues);
+        }
+    }
+
+    private static void ValidateCombatantPresetsPatch(
+        CombatantArchetypePatchDefinition patch,
+        string combatantPath,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        var presetsPath = $"{combatantPath}.presets";
+        if (patch.Presets is not null &&
+            (patch.AddPresets.Count > 0 || patch.DeletePresetIds.Count > 0 || patch.PatchPresets.Count > 0))
+        {
+            AddError(
+                "malformed-patch",
+                presetsPath,
+                $"Combatant patch '{patch.Id}' cannot combine full 'presets' replacement with incremental preset operations.",
+                issues);
+        }
+
+        if (patch.Presets is not null)
+        {
+            var seenReplace = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (var index = 0; index < patch.Presets.Count; index++)
+            {
+                var preset = patch.Presets[index];
+                if (preset is null || string.IsNullOrWhiteSpace(preset.Id))
+                {
+                    AddError("malformed-patch", $"{presetsPath}[{index}]", $"Combatant patch '{patch.Id}' contains a preset with a blank id.", issues);
+                    continue;
+                }
+
+                if (!seenReplace.Add(preset.Id))
+                {
+                    AddError("malformed-patch", $"{presetsPath}[{index}]", $"Combatant patch '{patch.Id}' declares duplicate preset id '{preset.Id}'.", issues);
+                }
+            }
+        }
+
+        var addIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var index = 0; index < patch.AddPresets.Count; index++)
+        {
+            var preset = patch.AddPresets[index];
+            if (preset is null || string.IsNullOrWhiteSpace(preset.Id))
+            {
+                AddError("malformed-patch", $"{combatantPath}.addPresets[{index}]", $"Combatant patch '{patch.Id}' contains an added preset with a blank id.", issues);
+                continue;
+            }
+
+            if (!addIds.Add(preset.Id))
+            {
+                AddError("malformed-patch", $"{combatantPath}.addPresets[{index}]", $"Combatant patch '{patch.Id}' adds duplicate preset id '{preset.Id}'.", issues);
+            }
+        }
+
+        var deleteIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var index = 0; index < patch.DeletePresetIds.Count; index++)
+        {
+            var presetId = patch.DeletePresetIds[index];
+            if (string.IsNullOrWhiteSpace(presetId))
+            {
+                AddError("malformed-patch", $"{combatantPath}.removePresetIds[{index}]", $"Combatant patch '{patch.Id}' contains a blank preset id in 'removePresetIds'.", issues);
+                continue;
+            }
+
+            deleteIds.Add(presetId);
+        }
+
+        var patchIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var index = 0; index < patch.PatchPresets.Count; index++)
+        {
+            var presetPatch = patch.PatchPresets[index];
+            if (presetPatch is null || string.IsNullOrWhiteSpace(presetPatch.Id))
+            {
+                AddError("malformed-patch", $"{combatantPath}.patchPresets[{index}]", $"Combatant patch '{patch.Id}' contains a preset patch with a blank id.", issues);
+                continue;
+            }
+
+            var presetPatchPath = $"{combatantPath}.patchPresets.{presetPatch.Id}";
+            if (!patchIds.Add(presetPatch.Id))
+            {
+                AddError("malformed-patch", presetPatchPath, $"Combatant patch '{patch.Id}' patches duplicate preset id '{presetPatch.Id}'.", issues);
+            }
+
+            if (presetPatch.IsEmpty)
+            {
+                AddError("malformed-patch", presetPatchPath, $"Preset patch '{presetPatch.Id}' on combatant '{patch.Id}' does not declare any patch operations.", issues);
+            }
+
+            if (presetPatch.DisplayName is not null && string.IsNullOrWhiteSpace(presetPatch.DisplayName))
+            {
+                AddError("malformed-patch", $"{presetPatchPath}.displayName", $"Preset patch '{presetPatch.Id}' cannot set a blank 'displayName'.", issues);
+            }
+
+            if (presetPatch.StatProfileId.IsSet && presetPatch.StatProfileId.Value is not null && string.IsNullOrWhiteSpace(presetPatch.StatProfileId.Value))
+            {
+                AddError("malformed-patch", $"{presetPatchPath}.statProfileId", $"Preset patch '{presetPatch.Id}' cannot set a blank 'statProfileId'.", issues);
+            }
+
+            ValidateMapPatch(presetPatch.DisplayNames, $"{presetPatchPath}.displayNames", requireNonWhitespaceValues: false, issues);
+            ValidateStringListPatch(presetPatch.TechniqueIds, $"{presetPatchPath}.techniqueIds", issues);
+            ValidateMapPatch(presetPatch.IndividualValues, $"{presetPatchPath}.individualValues", issues);
+            ValidateMapPatch(presetPatch.EffortValues, $"{presetPatchPath}.effortValues", issues);
+        }
+
+        foreach (var id in addIds)
+        {
+            if (deleteIds.Contains(id))
+            {
+                AddError("malformed-patch", presetsPath, $"Combatant patch '{patch.Id}' both adds and removes preset '{id}'.", issues);
+            }
+
+            if (patchIds.Contains(id))
+            {
+                AddError("malformed-patch", presetsPath, $"Combatant patch '{patch.Id}' both adds and patches preset '{id}'.", issues);
+            }
+        }
+
+        foreach (var id in patchIds)
+        {
+            if (deleteIds.Contains(id))
+            {
+                AddError("malformed-patch", presetsPath, $"Combatant patch '{patch.Id}' both patches and removes preset '{id}'.", issues);
+            }
+        }
+    }
+
+    private static void ValidateStringListPatch(
+        StringListPatch patch,
+        string path,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        if (patch.IsEmpty)
+        {
+            return;
+        }
+
+        if (patch.Replace is not null && (patch.Add.Count > 0 || patch.Delete.Count > 0))
+        {
+            AddError(
+                "malformed-patch",
+                path,
+                $"Patch at '{path}' cannot combine full replacement with add/remove operations.",
+                issues);
+        }
+
+        if (patch.Replace is not null)
+        {
+            for (var index = 0; index < patch.Replace.Count; index++)
+            {
+                if (string.IsNullOrWhiteSpace(patch.Replace[index]))
+                {
+                    AddError("malformed-patch", $"{path}[{index}]", $"Patch at '{path}' contains a blank value.", issues);
+                }
+            }
+        }
+
+        var added = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var index = 0; index < patch.Add.Count; index++)
+        {
+            var value = patch.Add[index];
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                AddError("malformed-patch", $"{path}[{index}]", $"Patch at '{path}' contains a blank added value.", issues);
+                continue;
+            }
+
+            added.Add(value);
+        }
+
+        for (var index = 0; index < patch.Delete.Count; index++)
+        {
+            var value = patch.Delete[index];
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                AddError("malformed-patch", $"{path}[{index}]", $"Patch at '{path}' contains a blank removed value.", issues);
+                continue;
+            }
+
+            if (added.Contains(value))
+            {
+                AddError("malformed-patch", path, $"Patch at '{path}' both adds and removes '{value}'.", issues);
+            }
+        }
+    }
+
+    private static void ValidateMapPatch<TValue>(
+        MapPatch<TValue> patch,
+        string path,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        if (patch.IsEmpty)
+        {
+            return;
+        }
+
+        var setKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var key in patch.Set.Keys)
+        {
+            if (string.IsNullOrWhiteSpace(key))
+            {
+                AddError("malformed-patch", path, $"Patch at '{path}' contains a blank key.", issues);
+                continue;
+            }
+
+            setKeys.Add(key);
+        }
+
+        for (var index = 0; index < patch.Delete.Count; index++)
+        {
+            var key = patch.Delete[index];
+            if (string.IsNullOrWhiteSpace(key))
+            {
+                AddError("malformed-patch", $"{path}[{index}]", $"Patch at '{path}' contains a blank removed key.", issues);
+                continue;
+            }
+
+            if (setKeys.Contains(key))
+            {
+                AddError("malformed-patch", path, $"Patch at '{path}' both sets and removes key '{key}'.", issues);
+            }
+        }
+    }
+
+    private static void ValidateMapPatch(
+        MapPatch<string> patch,
+        string path,
+        bool requireNonWhitespaceValues,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        ValidateMapPatch<string>(patch, path, issues);
+
+        if (!requireNonWhitespaceValues)
+        {
+            return;
+        }
+
+        foreach (var (key, value) in patch.Set)
+        {
+            if (!string.IsNullOrWhiteSpace(key) && string.IsNullOrWhiteSpace(value))
+            {
+                AddError("malformed-patch", $"{path}.{key}", $"Patch at '{path}.{key}' cannot set a blank value.", issues);
+            }
+        }
+    }
+
+    private static void ValidateEffectListPatch(
+        EffectListPatch patch,
+        string path,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        if (patch.IsEmpty)
+        {
+            return;
+        }
+
+        if (patch.Replace is not null && patch.Add.Count > 0)
+        {
+            AddError(
+                "malformed-patch",
+                path,
+                $"Patch at '{path}' cannot combine full 'effects' replacement with 'addEffects'.",
+                issues);
+        }
+
+        if (patch.Replace is not null)
+        {
+            ValidatePatchEffectAtoms(patch.Replace, path, issues);
+        }
+
+        if (patch.Add.Count > 0)
+        {
+            ValidatePatchEffectAtoms(patch.Add, path, issues);
+        }
+    }
+
+    private static void ValidatePatchEffectAtoms(
+        IReadOnlyList<EffectAtom> effects,
+        string path,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        for (var index = 0; index < effects.Count; index++)
+        {
+            var effect = effects[index];
+            var effectPath = $"{path}[{index}]";
+            if (effect is null)
+            {
+                AddError("malformed-patch", effectPath, $"Patch at '{effectPath}' contains a null effect.", issues);
+                continue;
+            }
+
+            if (!BattleEngine.IsSupportedAtomKind(effect.Kind))
+            {
+                AddError(
+                    "unsupported-atom-kind",
+                    $"{effectPath}.kind",
+                    $"Effect uses unsupported atom kind '{effect.Kind}'.",
+                    issues);
+            }
+
+            if (effect.Kind == AtomKind.BlockTokenApplication)
+            {
+                if (string.IsNullOrWhiteSpace(effect.TokenTag))
+                {
+                    AddError(
+                        "missing-token-tag",
+                        $"{effectPath}.tokenTag",
+                        "Token application blockers require 'tokenTag'.",
+                        issues);
+                }
+
+                if (effect.ChancePercent is not null)
+                {
+                    AddError(
+                        "unsupported-blocker-chance",
+                        $"{effectPath}.chancePercent",
+                        "Token application blockers do not support 'chancePercent'.",
+                        issues);
+                }
+            }
+        }
+    }
+
+    private static void ValidatePatchTargets(
+        IReadOnlyList<ContentPackDefinition> packs,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        var hasCycles = PackDependencyGraph.FindCycles(packs).Count > 0;
+        var orderedPacks = hasCycles ? packs : PackDependencyGraph.OrderTopologically(packs);
+
+        var allAffinityDeclarers = BuildFirstDeclarerMap(orderedPacks, p => p.Ruleset.Affinities.Select(x => x.Id));
+        var allTokenDeclarers = BuildFirstDeclarerMap(orderedPacks, p => p.Ruleset.Tokens.Select(x => x.Id));
+        var allTraitDeclarers = BuildFirstDeclarerMap(orderedPacks, p => p.Ruleset.Traits.Select(x => x.Id));
+        var allTechniqueDeclarers = BuildFirstDeclarerMap(orderedPacks, p => p.Ruleset.Techniques.Select(x => x.Id));
+        var allCombatantDeclarers = BuildFirstDeclarerMap(orderedPacks, p => p.Ruleset.CombatantArchetypes.Select(x => x.Id));
+
+        if (hasCycles)
+        {
+            // When cycles prevent topological ordering, still report genuinely missing targets.
+            var affinityDeclarers = BuildDeclarerIndexMap(orderedPacks, p => p.Ruleset.Affinities.Select(x => x.Id));
+            var tokenDeclarers = BuildDeclarerIndexMap(orderedPacks, p => p.Ruleset.Tokens.Select(x => x.Id));
+            var traitDeclarers = BuildDeclarerIndexMap(orderedPacks, p => p.Ruleset.Traits.Select(x => x.Id));
+            var techniqueDeclarers = BuildDeclarerIndexMap(orderedPacks, p => p.Ruleset.Techniques.Select(x => x.Id));
+            var combatantDeclarers = BuildDeclarerIndexMap(orderedPacks, p => p.Ruleset.CombatantArchetypes.Select(x => x.Id));
+
+            for (var packIndex = 0; packIndex < orderedPacks.Count; packIndex++)
+            {
+                var pack = orderedPacks[packIndex];
+                if (pack.Patches.IsEmpty)
+                {
+                    continue;
+                }
+
+                ValidateCyclicTargets(pack.Id, packIndex, pack.Patches.Affinities.Select(x => x.Id), "affinity", "ruleset.affinities", affinityDeclarers, issues);
+                ValidateCyclicTargets(pack.Id, packIndex, pack.Patches.Tokens.Select(x => x.Id), "token", "ruleset.tokens", tokenDeclarers, issues);
+                ValidateCyclicTargets(pack.Id, packIndex, pack.Patches.Traits.Select(x => x.Id), "trait", "ruleset.traits", traitDeclarers, issues);
+                ValidateCyclicTargets(pack.Id, packIndex, pack.Patches.Techniques.Select(x => x.Id), "technique", "ruleset.techniques", techniqueDeclarers, issues);
+                ValidateCyclicTargets(pack.Id, packIndex, pack.Patches.Combatants.Select(x => x.Id), "combatant", "ruleset.combatants", combatantDeclarers, issues);
+            }
+
+            return;
+        }
+
+        var definedAffinities = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var definedTokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var definedTraits = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var definedTechniques = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var definedCombatants = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var combatantPresets = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var pack in orderedPacks)
+        {
+            var packPatches = pack.Patches;
+            if (!packPatches.IsEmpty)
+            {
+                var ownAffinities = packPatches.Affinities.Count > 0
+                    ? pack.Ruleset.Affinities.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase)
+                    : null;
+                foreach (var patch in packPatches.Affinities)
+                {
+                    if (ValidatePatchTarget(pack.Id, patch.Id, "affinity", "ruleset.affinities", definedAffinities, allAffinityDeclarers, issues) &&
+                        ownAffinities is not null &&
+                        ownAffinities.Contains(patch.Id))
+                    {
+                        AddSamePackClobberError(pack.Id, patch.Id, "affinity", "ruleset.affinities", issues);
+                    }
+                }
+
+                var ownTokens = packPatches.Tokens.Count > 0
+                    ? pack.Ruleset.Tokens.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase)
+                    : null;
+                foreach (var patch in packPatches.Tokens)
+                {
+                    if (ValidatePatchTarget(pack.Id, patch.Id, "token", "ruleset.tokens", definedTokens, allTokenDeclarers, issues) &&
+                        ownTokens is not null &&
+                        ownTokens.Contains(patch.Id))
+                    {
+                        AddSamePackClobberError(pack.Id, patch.Id, "token", "ruleset.tokens", issues);
+                    }
+                }
+
+                var ownTraits = packPatches.Traits.Count > 0
+                    ? pack.Ruleset.Traits.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase)
+                    : null;
+                foreach (var patch in packPatches.Traits)
+                {
+                    if (ValidatePatchTarget(pack.Id, patch.Id, "trait", "ruleset.traits", definedTraits, allTraitDeclarers, issues) &&
+                        ownTraits is not null &&
+                        ownTraits.Contains(patch.Id))
+                    {
+                        AddSamePackClobberError(pack.Id, patch.Id, "trait", "ruleset.traits", issues);
+                    }
+                }
+
+                var ownTechniques = packPatches.Techniques.Count > 0
+                    ? pack.Ruleset.Techniques.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase)
+                    : null;
+                foreach (var patch in packPatches.Techniques)
+                {
+                    if (ValidatePatchTarget(pack.Id, patch.Id, "technique", "ruleset.techniques", definedTechniques, allTechniqueDeclarers, issues) &&
+                        ownTechniques is not null &&
+                        ownTechniques.Contains(patch.Id))
+                    {
+                        AddSamePackClobberError(pack.Id, patch.Id, "technique", "ruleset.techniques", issues);
+                    }
+                }
+
+                var ownCombatants = packPatches.Combatants.Count > 0
+                    ? pack.Ruleset.CombatantArchetypes.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase)
+                    : null;
+                foreach (var patch in packPatches.Combatants)
+                {
+                    if (!definedCombatants.Contains(patch.Id))
+                    {
+                        if (!TryReportResidualPresetPatchTargets(pack, patch, issues))
+                        {
+                            ValidatePatchTarget(pack.Id, patch.Id, "combatant", "ruleset.combatants", definedCombatants, allCombatantDeclarers, issues);
+                        }
+
+                        continue;
+                    }
+
+                    if (ownCombatants is not null && ownCombatants.Contains(patch.Id))
+                    {
+                        AddSamePackClobberError(pack.Id, patch.Id, "combatant", "ruleset.combatants", issues);
+                        continue;
+                    }
+
+                    var presetIds = combatantPresets[patch.Id];
+                    if (patch.Presets is not null)
+                    {
+                        presetIds.Clear();
+                        foreach (var preset in patch.Presets)
+                        {
+                            if (preset is not null && !string.IsNullOrWhiteSpace(preset.Id))
+                            {
+                                presetIds.Add(preset.Id);
+                            }
+                        }
+
+                        continue;
+                    }
+
+                    foreach (var deleteId in patch.DeletePresetIds)
+                    {
+                        presetIds.Remove(deleteId);
+                    }
+
+                    foreach (var presetPatch in patch.PatchPresets)
+                    {
+                        if (presetPatch is null || string.IsNullOrWhiteSpace(presetPatch.Id))
+                        {
+                            continue;
+                        }
+
+                        if (!presetIds.Contains(presetPatch.Id))
+                        {
+                            AddError(
+                                "missing-patch-target",
+                                $"ruleset.combatants.{patch.Id}.patchPresets.{presetPatch.Id}",
+                                $"Patch for combatant '{patch.Id}' in pack '{pack.Id}' targets missing preset '{presetPatch.Id}'.",
+                                issues);
+                        }
+                    }
+
+                    foreach (var added in patch.AddPresets)
+                    {
+                        if (added is not null && !string.IsNullOrWhiteSpace(added.Id))
+                        {
+                            presetIds.Add(added.Id);
+                        }
+                    }
+                }
+            }
+
+            foreach (var affinity in pack.Ruleset.Affinities)
+            {
+                definedAffinities.Add(affinity.Id);
+            }
+
+            foreach (var token in pack.Ruleset.Tokens)
+            {
+                definedTokens.Add(token.Id);
+            }
+
+            foreach (var trait in pack.Ruleset.Traits)
+            {
+                definedTraits.Add(trait.Id);
+            }
+
+            foreach (var technique in pack.Ruleset.Techniques)
+            {
+                definedTechniques.Add(technique.Id);
+            }
+
+            foreach (var combatant in pack.Ruleset.CombatantArchetypes)
+            {
+                definedCombatants.Add(combatant.Id);
+                combatantPresets[combatant.Id] = combatant.Presets
+                    .Select(p => p.Id)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            }
+        }
+    }
+
+    private static Dictionary<string, string> BuildFirstDeclarerMap(
+        IReadOnlyList<ContentPackDefinition> orderedPacks,
+        Func<ContentPackDefinition, IEnumerable<string>> getIds)
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pack in orderedPacks)
+        {
+            foreach (var id in getIds(pack))
+            {
+                map.TryAdd(id, pack.Id);
+            }
+        }
+
+        return map;
+    }
+
+    private static bool ValidatePatchTarget(
+        string packId,
+        string targetId,
+        string entityKind,
+        string pathPrefix,
+        ISet<string> definedSoFar,
+        IReadOnlyDictionary<string, string> allDeclarers,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        if (string.IsNullOrWhiteSpace(targetId))
+        {
+            return false;
+        }
+
+        if (definedSoFar.Contains(targetId))
+        {
+            return true;
+        }
+
+        var path = $"{pathPrefix}.{targetId}";
+        if (allDeclarers.TryGetValue(targetId, out var laterPackId) &&
+            !string.Equals(laterPackId, packId, StringComparison.OrdinalIgnoreCase))
+        {
+            AddError(
+                "missing-patch-target",
+                path,
+                $"Patch for {entityKind} '{targetId}' in pack '{packId}' cannot be applied because '{targetId}' is not defined by any preceding pack (defined later by pack '{laterPackId}'; declare a dependency on '{laterPackId}').",
+                issues);
+        }
+        else
+        {
+            AddError(
+                "missing-patch-target",
+                path,
+                $"Patch for {entityKind} '{targetId}' in pack '{packId}' targets missing {entityKind} '{targetId}'.",
+                issues);
+        }
+
+        return false;
+    }
+
+    private static void AddSamePackClobberError(
+        string packId,
+        string targetId,
+        string entityKind,
+        string pathPrefix,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        AddError(
+            "malformed-patch",
+            $"{pathPrefix}.{targetId}",
+            $"Pack '{packId}' cannot both patch and define {entityKind} '{targetId}' (the patch would be overwritten by the pack's own definition).",
+            issues);
+    }
+
+    private static bool TryReportResidualPresetPatchTargets(
+        ContentPackDefinition pack,
+        CombatantArchetypePatchDefinition patch,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        if (string.IsNullOrWhiteSpace(patch.Id) || !IsPresetPatchOnly(patch))
+        {
+            return false;
+        }
+
+        var localCombatant = pack.Ruleset.CombatantArchetypes.FirstOrDefault(
+            c => string.Equals(c.Id, patch.Id, StringComparison.OrdinalIgnoreCase));
+        if (localCombatant is null)
+        {
+            return false;
+        }
+
+        var localPresetIds = localCombatant.Presets
+            .Select(p => p.Id)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var reportedMissingPreset = false;
+        var hasPresentPreset = false;
+        foreach (var presetPatch in patch.PatchPresets)
+        {
+            if (presetPatch is null || string.IsNullOrWhiteSpace(presetPatch.Id))
+            {
+                continue;
+            }
+
+            if (!localPresetIds.Contains(presetPatch.Id))
+            {
+                AddError(
+                    "missing-patch-target",
+                    $"ruleset.combatants.{patch.Id}.patchPresets.{presetPatch.Id}",
+                    $"Patch for combatant '{patch.Id}' in pack '{pack.Id}' targets missing preset '{presetPatch.Id}'.",
+                    issues);
+                reportedMissingPreset = true;
+            }
+            else
+            {
+                hasPresentPreset = true;
+            }
+        }
+
+        return reportedMissingPreset && !hasPresentPreset;
+    }
+
+    private static bool IsPresetPatchOnly(CombatantArchetypePatchDefinition patch)
+    {
+        return patch.PatchPresets.Count > 0 &&
+               patch.DisplayName is null &&
+               patch.DisplayNames.IsEmpty &&
+               patch.AffinityIds.IsEmpty &&
+               patch.Stats.IsEmpty &&
+               patch.BaseStats.IsEmpty &&
+               patch.TechniqueIds.IsEmpty &&
+               patch.TechniquePoolIds.IsEmpty &&
+               patch.TraitsBySlot.IsEmpty &&
+               !patch.PortraitAssetId.IsSet &&
+               patch.Presets is null &&
+               patch.AddPresets.Count == 0 &&
+               patch.DeletePresetIds.Count == 0;
+    }
+
+    private static Dictionary<string, HashSet<int>> BuildDeclarerIndexMap(
+        IReadOnlyList<ContentPackDefinition> packs,
+        Func<ContentPackDefinition, IEnumerable<string>> getIds)
+    {
+        var map = new Dictionary<string, HashSet<int>>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < packs.Count; i++)
+        {
+            foreach (var id in getIds(packs[i]))
+            {
+                if (!map.TryGetValue(id, out var set))
+                {
+                    set = [];
+                    map[id] = set;
+                }
+
+                set.Add(i);
+            }
+        }
+
+        return map;
+    }
+
+    private static void ValidateCyclicTargets(
+        string packId,
+        int packIndex,
+        IEnumerable<string> patchTargetIds,
+        string entityKind,
+        string pathPrefix,
+        IReadOnlyDictionary<string, HashSet<int>> declarersByTarget,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        foreach (var targetId in patchTargetIds)
+        {
+            if (string.IsNullOrWhiteSpace(targetId))
+            {
+                continue;
+            }
+
+            var definedByOtherPack = declarersByTarget.TryGetValue(targetId, out var indices) &&
+                                     indices.Any(index => index != packIndex);
+            if (!definedByOtherPack)
+            {
+                AddError(
+                    "missing-patch-target",
+                    $"{pathPrefix}.{targetId}",
+                    $"Patch for {entityKind} '{targetId}' in pack '{packId}' targets missing {entityKind} '{targetId}'.",
+                    issues);
+            }
         }
     }
 
@@ -283,7 +1214,7 @@ public static class ContentPackValidator
             issues);
     }
 
-    private static bool IsVersionAtLeast(string actual, string required)
+    internal static bool IsVersionAtLeast(string actual, string required)
     {
         if (Version.TryParse(actual, out var actualVersion)
             && Version.TryParse(required, out var requiredVersion))

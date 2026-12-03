@@ -13,13 +13,20 @@ public static class ContentPackComposer
         ArgumentNullException.ThrowIfNull(packs);
 
         var orderedPacks = PackDependencyGraph.OrderTopologically(packs);
-        var ruleset = ComposeRuleset(id, orderedPacks, out var declaredPolicies);
+        var ruleset = ComposeRuleset(id, orderedPacks, out var declaredPolicies, out var unappliedPatches);
         var presentation = ComposePresentation(orderedPacks.Select(x => x.Presentation));
         presentation.Validate();
+        var externalDependencies = ComposeExternalDependencies(orderedPacks);
 
-        return new ContentPackDefinition(id, ruleset, presentation, ComputeHash(id, orderedPacks))
+        return new ContentPackDefinition(
+            id,
+            ruleset,
+            presentation,
+            ComputeHash(id, orderedPacks),
+            Dependencies: externalDependencies)
         {
             DeclaredRulesetPolicies = declaredPolicies,
+            Patches = unappliedPatches,
         };
     }
 
@@ -34,7 +41,8 @@ public static class ContentPackComposer
     private static RulesetDefinition ComposeRuleset(
         string id,
         IReadOnlyList<ContentPackDefinition> orderedPacks,
-        out RulesetPolicyFlags declaredPolicies)
+        out RulesetPolicyFlags declaredPolicies,
+        out RulesetPatchSet unappliedPatches)
     {
         var affinities = new Dictionary<string, AffinityDefinition>(StringComparer.OrdinalIgnoreCase);
         var tokens = new Dictionary<string, TokenDefinition>(StringComparer.OrdinalIgnoreCase);
@@ -42,8 +50,15 @@ public static class ContentPackComposer
         var traits = new Dictionary<string, TraitDefinition>(StringComparer.OrdinalIgnoreCase);
         var techniques = new Dictionary<string, TechniqueDefinition>(StringComparer.OrdinalIgnoreCase);
         var combatants = new Dictionary<string, CombatantArchetypeDefinition>(StringComparer.OrdinalIgnoreCase);
+        var combatantTracks = new Dictionary<string, ImplicitCombatantTrack>(StringComparer.OrdinalIgnoreCase);
         var statProfiles = new Dictionary<string, StatProfileDefinition>(StringComparer.OrdinalIgnoreCase);
         var chart = new AffinityChart();
+
+        var unappliedAffinities = new List<AffinityPatchDefinition>();
+        var unappliedTokens = new List<TokenPatchDefinition>();
+        var unappliedTraits = new List<TraitPatchDefinition>();
+        var unappliedTechniques = new List<TechniquePatchDefinition>();
+        var unappliedCombatants = new List<CombatantArchetypePatchDefinition>();
 
         declaredPolicies = RulesetPolicyFlags.None;
         StatSchema? statSchema = null;
@@ -81,6 +96,98 @@ public static class ContentPackComposer
             if (policies.HasFlag(RulesetPolicyFlags.SwitchOutCleanup))
             {
                 switchOutCleanup = ruleset.SwitchOutCleanup;
+            }
+
+            // Apply patches first against entities defined by preceding packs.
+            // If this pack also defines the same entity id in its own ruleset, keep the patch
+            // unapplied so it is never silently clobbered by the pack's own definition.
+            var packPatches = pack.Patches;
+            if (!packPatches.IsEmpty)
+            {
+                var ownAffinities = packPatches.Affinities.Count > 0
+                    ? ruleset.Affinities.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase)
+                    : null;
+                foreach (var patch in packPatches.Affinities)
+                {
+                    if ((ownAffinities is null || !ownAffinities.Contains(patch.Id)) &&
+                        affinities.TryGetValue(patch.Id, out var existing))
+                    {
+                        affinities[existing.Id] = ApplyAffinityPatch(existing, patch);
+                    }
+                    else
+                    {
+                        unappliedAffinities.Add(patch);
+                    }
+                }
+
+                var ownTokens = packPatches.Tokens.Count > 0
+                    ? ruleset.Tokens.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase)
+                    : null;
+                foreach (var patch in packPatches.Tokens)
+                {
+                    if ((ownTokens is null || !ownTokens.Contains(patch.Id)) &&
+                        tokens.TryGetValue(patch.Id, out var existing))
+                    {
+                        tokens[existing.Id] = ApplyTokenPatch(existing, patch);
+                    }
+                    else
+                    {
+                        unappliedTokens.Add(patch);
+                    }
+                }
+
+                var ownTraits = packPatches.Traits.Count > 0
+                    ? ruleset.Traits.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase)
+                    : null;
+                foreach (var patch in packPatches.Traits)
+                {
+                    if ((ownTraits is null || !ownTraits.Contains(patch.Id)) &&
+                        traits.TryGetValue(patch.Id, out var existing))
+                    {
+                        traits[existing.Id] = ApplyTraitPatch(existing, patch);
+                    }
+                    else
+                    {
+                        unappliedTraits.Add(patch);
+                    }
+                }
+
+                var ownTechniques = packPatches.Techniques.Count > 0
+                    ? ruleset.Techniques.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase)
+                    : null;
+                foreach (var patch in packPatches.Techniques)
+                {
+                    if ((ownTechniques is null || !ownTechniques.Contains(patch.Id)) &&
+                        techniques.TryGetValue(patch.Id, out var existing))
+                    {
+                        techniques[existing.Id] = ApplyTechniquePatch(existing, patch);
+                    }
+                    else
+                    {
+                        unappliedTechniques.Add(patch);
+                    }
+                }
+
+                var ownCombatants = packPatches.Combatants.Count > 0
+                    ? ruleset.CombatantArchetypes.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase)
+                    : null;
+                foreach (var patch in packPatches.Combatants)
+                {
+                    if ((ownCombatants is null || !ownCombatants.Contains(patch.Id)) &&
+                        combatants.TryGetValue(patch.Id, out var existing))
+                    {
+                        var track = combatantTracks[existing.Id];
+                        combatants[existing.Id] = ApplyCombatantPatch(existing, patch, track, out var residualPatch);
+                        if (residualPatch is not null)
+                        {
+                            unappliedCombatants.Add(residualPatch);
+                        }
+                    }
+                    else
+                    {
+                        unappliedCombatants.Add(patch);
+                    }
+                }
             }
 
             foreach (var affinity in ruleset.Affinities)
@@ -124,8 +231,24 @@ public static class ContentPackComposer
             foreach (var combatant in ruleset.CombatantArchetypes)
             {
                 combatants[combatant.Id] = combatant;
+                combatantTracks[combatant.Id] = ImplicitCombatantTrack.FromArchetype(combatant);
             }
         }
+
+        unappliedPatches = unappliedAffinities.Count == 0 &&
+                           unappliedTokens.Count == 0 &&
+                           unappliedTraits.Count == 0 &&
+                           unappliedTechniques.Count == 0 &&
+                           unappliedCombatants.Count == 0
+            ? RulesetPatchSet.Empty
+            : new RulesetPatchSet
+            {
+                Affinities = unappliedAffinities,
+                Tokens = unappliedTokens,
+                Traits = unappliedTraits,
+                Techniques = unappliedTechniques,
+                Combatants = unappliedCombatants,
+            };
 
         return new RulesetDefinition(
             id,
@@ -142,6 +265,403 @@ public static class ContentPackComposer
             combatants.Values.ToArray(),
             resourceExhaustion,
             switchOutCleanup);
+    }
+
+    private static AffinityDefinition ApplyAffinityPatch(AffinityDefinition current, AffinityPatchDefinition patch)
+    {
+        return current with
+        {
+            Tags = ApplyStringListPatch(current.Tags.ToArray(), patch.Tags),
+            DisplayNames = ApplyMapPatch(current.DisplayNames, patch.DisplayNames),
+        };
+    }
+
+    private static TokenDefinition ApplyTokenPatch(TokenDefinition current, TokenPatchDefinition patch)
+    {
+        return new TokenDefinition(current.Id, patch.Scope ?? current.Scope)
+        {
+            Tags = ApplyStringListPatch(current.Tags.ToArray(), patch.Tags),
+            DisplayNames = ApplyMapPatch(current.DisplayNames, patch.DisplayNames),
+            Effects = ApplyEffectListPatch(current.Effects, patch.Effects),
+            TickWhileBenched = patch.TickWhileBenched ?? current.TickWhileBenched,
+            ClearOnSwitchOut = patch.ClearOnSwitchOut ?? current.ClearOnSwitchOut,
+        };
+    }
+
+    private static TraitDefinition ApplyTraitPatch(TraitDefinition current, TraitPatchDefinition patch)
+    {
+        return new TraitDefinition(current.Id, patch.SlotId ?? current.SlotId)
+        {
+            Tags = ApplyStringListPatch(current.Tags.ToArray(), patch.Tags),
+            DisplayNames = ApplyMapPatch(current.DisplayNames, patch.DisplayNames),
+            Effects = ApplyEffectListPatch(current.Effects, patch.Effects),
+        };
+    }
+
+    private static TechniqueDefinition ApplyTechniquePatch(TechniqueDefinition current, TechniquePatchDefinition patch)
+    {
+        return new TechniqueDefinition(current.Id)
+        {
+            DisplayName = patch.DisplayName ?? current.DisplayName,
+            DisplayNames = ApplyMapPatch(current.DisplayNames, patch.DisplayNames),
+            Descriptions = ApplyMapPatch(current.Descriptions, patch.Descriptions),
+            AffinityId = patch.AffinityId.IsSet ? patch.AffinityId.Value : current.AffinityId,
+            AffinityMultiplierOverrides = ApplyMapPatch(current.AffinityMultiplierOverrides, patch.AffinityMultiplierOverrides),
+            CheckAffinityImmunity = patch.CheckAffinityImmunity ?? current.CheckAffinityImmunity,
+            CategoryId = patch.CategoryId ?? current.CategoryId,
+            Power = patch.Power ?? current.Power,
+            Accuracy = patch.Accuracy ?? current.Accuracy,
+            BypassAccuracyCheck = patch.BypassAccuracyCheck ?? current.BypassAccuracyCheck,
+            Priority = patch.Priority ?? current.Priority,
+            ResourceCost = patch.ResourceCost ?? current.ResourceCost,
+            BaseResource = patch.BaseResource.IsSet ? patch.BaseResource.Value : current.BaseResource,
+            Targeting = patch.Targeting ?? current.Targeting,
+            Tags = ApplyStringListPatch(current.Tags.ToArray(), patch.Tags),
+            AiHints = ApplyAiHintPatch(current.AiHints, patch.AiHints),
+            Effects = ApplyEffectListPatch(current.Effects, patch.Effects),
+        };
+    }
+
+    private static AiHintDefinition ApplyAiHintPatch(AiHintDefinition current, AiHintPatchDefinition? patch)
+    {
+        if (patch is null || patch.IsEmpty)
+        {
+            return current;
+        }
+
+        return new AiHintDefinition(
+            ApplyStringListPatch(current.Roles.ToArray(), patch.Roles),
+            ApplyMapPatch(current.Weights, patch.Weights));
+    }
+
+    private static CombatantArchetypeDefinition ApplyCombatantPatch(
+        CombatantArchetypeDefinition current,
+        CombatantArchetypePatchDefinition patch,
+        ImplicitCombatantTrack track,
+        out CombatantArchetypePatchDefinition? residualPatch)
+    {
+        var updatedPresets = ApplyPresetsPatch(current.Presets, patch, out var unappliedPresetPatches);
+        residualPatch = unappliedPresetPatches.Count > 0
+            ? new CombatantArchetypePatchDefinition(patch.Id) { PatchPresets = unappliedPresetPatches }
+            : null;
+
+        var updatedStats = ApplyMapPatch(current.Stats, patch.Stats);
+        var updatedTechniqueIds = ApplyStringListPatch(current.TechniqueIds, patch.TechniqueIds);
+
+        var updated = current with
+        {
+            DisplayName = patch.DisplayName ?? current.DisplayName,
+            DisplayNames = ApplyMapPatch(current.DisplayNames, patch.DisplayNames),
+            AffinityIds = ApplyStringListPatch(current.AffinityIds, patch.AffinityIds),
+            Stats = updatedStats,
+            TechniqueIds = updatedTechniqueIds,
+            TraitsBySlot = ApplyMapPatch(current.TraitsBySlot, patch.TraitsBySlot),
+            PortraitAssetId = patch.PortraitAssetId.IsSet ? patch.PortraitAssetId.Value : current.PortraitAssetId,
+            Presets = updatedPresets,
+        };
+
+        if (!patch.BaseStats.IsEmpty)
+        {
+            if (track.HasExplicitBaseStats)
+            {
+                updated = updated with { BaseStats = ApplyMapPatch(current.BaseStats, patch.BaseStats) };
+            }
+            else
+            {
+                track.DeferredBaseStatsPatches.Add(patch.BaseStats);
+                updated = updated with { BaseStats = ReplayMapPatches(updatedStats, track.DeferredBaseStatsPatches) };
+            }
+        }
+        else if (!track.HasExplicitBaseStats && track.DeferredBaseStatsPatches.Count > 0 && !patch.Stats.IsEmpty)
+        {
+            updated = updated with { BaseStats = ReplayMapPatches(updatedStats, track.DeferredBaseStatsPatches) };
+        }
+
+        if (!patch.TechniquePoolIds.IsEmpty)
+        {
+            if (patch.TechniquePoolIds.Replace is not null)
+            {
+                track.HasExplicitTechniquePoolIds = true;
+                track.DeferredTechniquePoolPatches.Clear();
+                updated = updated with { TechniquePoolIds = patch.TechniquePoolIds.Replace.ToArray() };
+            }
+            else if (track.HasExplicitTechniquePoolIds)
+            {
+                updated = updated with { TechniquePoolIds = ApplyStringListPatch(current.TechniquePoolIds, patch.TechniquePoolIds) };
+            }
+            else
+            {
+                track.DeferredTechniquePoolPatches.Add(patch.TechniquePoolIds);
+                updated = updated with { TechniquePoolIds = ReplayStringListPatches(updatedTechniqueIds, track.DeferredTechniquePoolPatches) };
+            }
+        }
+        else if (!track.HasExplicitTechniquePoolIds && track.DeferredTechniquePoolPatches.Count > 0 && !patch.TechniqueIds.IsEmpty)
+        {
+            updated = updated with { TechniquePoolIds = ReplayStringListPatches(updatedTechniqueIds, track.DeferredTechniquePoolPatches) };
+        }
+
+        return updated;
+    }
+
+    private static IReadOnlyDictionary<string, TValue> ReplayMapPatches<TValue>(
+        IReadOnlyDictionary<string, TValue> seed,
+        IReadOnlyList<MapPatch<TValue>> patches)
+    {
+        var current = seed;
+        foreach (var patch in patches)
+        {
+            current = ApplyMapPatch(current, patch);
+        }
+
+        return current;
+    }
+
+    private static IReadOnlyList<string> ReplayStringListPatches(
+        IReadOnlyList<string> seed,
+        IReadOnlyList<StringListPatch> patches)
+    {
+        var current = seed;
+        foreach (var patch in patches)
+        {
+            current = ApplyStringListPatch(current, patch);
+        }
+
+        return current;
+    }
+
+    private sealed class ImplicitCombatantTrack
+    {
+        public bool HasExplicitBaseStats { get; set; }
+
+        public bool HasExplicitTechniquePoolIds { get; set; }
+
+        public List<MapPatch<int>> DeferredBaseStatsPatches { get; } = [];
+
+        public List<StringListPatch> DeferredTechniquePoolPatches { get; } = [];
+
+        public static ImplicitCombatantTrack FromArchetype(CombatantArchetypeDefinition archetype)
+        {
+            return new ImplicitCombatantTrack
+            {
+                HasExplicitBaseStats = !ReferenceEquals(archetype.BaseStats, archetype.Stats),
+                HasExplicitTechniquePoolIds = !ReferenceEquals(archetype.TechniquePoolIds, archetype.TechniqueIds),
+            };
+        }
+    }
+
+    private static IReadOnlyList<CombatantPresetDefinition> ApplyPresetsPatch(
+        IReadOnlyList<CombatantPresetDefinition> current,
+        CombatantArchetypePatchDefinition patch,
+        out List<CombatantPresetPatchDefinition> unappliedPresetPatches)
+    {
+        unappliedPresetPatches = [];
+        if (patch.Presets is not null)
+        {
+            return patch.Presets.ToArray();
+        }
+
+        if (patch.DeletePresetIds.Count == 0 && patch.PatchPresets.Count == 0 && patch.AddPresets.Count == 0)
+        {
+            return current;
+        }
+
+        var list = current.ToList();
+
+        if (patch.DeletePresetIds.Count > 0)
+        {
+            var deleteSet = patch.DeletePresetIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            list.RemoveAll(preset => deleteSet.Contains(preset.Id));
+        }
+
+        foreach (var presetPatch in patch.PatchPresets)
+        {
+            var index = list.FindIndex(preset => string.Equals(preset.Id, presetPatch.Id, StringComparison.OrdinalIgnoreCase));
+            if (index >= 0)
+            {
+                list[index] = ApplyPresetPatch(list[index], presetPatch);
+            }
+            else
+            {
+                unappliedPresetPatches.Add(presetPatch);
+            }
+        }
+
+        foreach (var addedPreset in patch.AddPresets)
+        {
+            var index = list.FindIndex(preset => string.Equals(preset.Id, addedPreset.Id, StringComparison.OrdinalIgnoreCase));
+            if (index >= 0)
+            {
+                list[index] = addedPreset;
+            }
+            else
+            {
+                list.Add(addedPreset);
+            }
+        }
+
+        return list;
+    }
+
+    private static CombatantPresetDefinition ApplyPresetPatch(
+        CombatantPresetDefinition current,
+        CombatantPresetPatchDefinition patch)
+    {
+        return current with
+        {
+            DisplayName = patch.DisplayName ?? current.DisplayName,
+            DisplayNames = ApplyMapPatch(current.DisplayNames, patch.DisplayNames),
+            TechniqueIds = ApplyStringListPatch(current.TechniqueIds, patch.TechniqueIds),
+            StatProfileId = patch.StatProfileId.IsSet ? patch.StatProfileId.Value : current.StatProfileId,
+            Level = patch.Level.IsSet ? patch.Level.Value : current.Level,
+            IndividualValues = ApplyMapPatch(current.IndividualValues, patch.IndividualValues),
+            EffortValues = ApplyMapPatch(current.EffortValues, patch.EffortValues),
+        };
+    }
+
+    private static PackDependencyDefinition[] ComposeExternalDependencies(IReadOnlyList<ContentPackDefinition> orderedPacks)
+    {
+        if (orderedPacks.Count == 0)
+        {
+            return [];
+        }
+
+        var includedIds = orderedPacks
+            .Select(pack => pack.Id)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var merged = new Dictionary<string, PackDependencyDefinition>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pack in orderedPacks)
+        {
+            foreach (var dependency in pack.Dependencies)
+            {
+                if (includedIds.Contains(dependency.Id))
+                {
+                    continue;
+                }
+
+                if (!merged.TryGetValue(dependency.Id, out var existing))
+                {
+                    merged[dependency.Id] = dependency;
+                    continue;
+                }
+
+                merged[dependency.Id] = new PackDependencyDefinition(
+                    existing.Id,
+                    SelectStricterMinVersion(existing.MinVersion, dependency.MinVersion),
+                    existing.Optional && dependency.Optional);
+            }
+        }
+
+        if (merged.Count == 0)
+        {
+            return [];
+        }
+
+        return merged.Values
+            .OrderBy(dep => dep.Id, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(dep => dep.Id, StringComparer.Ordinal)
+            .ToArray();
+    }
+
+    private static string? SelectStricterMinVersion(string? left, string? right)
+    {
+        if (string.IsNullOrWhiteSpace(left))
+        {
+            return right;
+        }
+
+        if (string.IsNullOrWhiteSpace(right))
+        {
+            return left;
+        }
+
+        return ContentPackValidator.IsVersionAtLeast(right, left) ? right : left;
+    }
+
+    private static IReadOnlyList<string> ApplyStringListPatch(IReadOnlyList<string> current, StringListPatch patch)
+    {
+        if (patch.IsEmpty)
+        {
+            return current;
+        }
+
+        if (patch.Replace is not null)
+        {
+            return patch.Replace.ToArray();
+        }
+
+        var toDelete = patch.Delete.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var result = new List<string>(current.Count + patch.Add.Count);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var item in current)
+        {
+            if (toDelete.Contains(item))
+            {
+                continue;
+            }
+
+            result.Add(item);
+            seen.Add(item);
+        }
+
+        foreach (var item in patch.Add)
+        {
+            if (seen.Add(item))
+            {
+                result.Add(item);
+            }
+        }
+
+        return result;
+    }
+
+    private static IReadOnlyDictionary<string, TValue> ApplyMapPatch<TValue>(
+        IReadOnlyDictionary<string, TValue> current,
+        MapPatch<TValue> patch)
+    {
+        if (patch.IsEmpty)
+        {
+            return current;
+        }
+
+        var merged = new Dictionary<string, TValue>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in current)
+        {
+            merged[key] = value;
+        }
+
+        foreach (var key in patch.Delete)
+        {
+            merged.Remove(key);
+        }
+
+        foreach (var (key, value) in patch.Set)
+        {
+            merged[key] = value;
+        }
+
+        return merged;
+    }
+
+    private static IReadOnlyList<EffectAtom> ApplyEffectListPatch(
+        IReadOnlyList<EffectAtom> current,
+        EffectListPatch patch)
+    {
+        if (patch.IsEmpty)
+        {
+            return current;
+        }
+
+        if (patch.Replace is not null)
+        {
+            return patch.Replace.ToArray();
+        }
+
+        var result = new List<EffectAtom>(current.Count + patch.Add.Count);
+        result.AddRange(current);
+        result.AddRange(patch.Add);
+        return result;
     }
 
     private static PresentationDefinition ComposePresentation(IEnumerable<PresentationDefinition> presentations)

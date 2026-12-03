@@ -41,7 +41,12 @@ packs/aether-circuit/
 The loader supports both `ContentPackLoader.LoadFile(path)` and
 `ContentPackLoader.LoadDirectory(directory)`. Packs may be partial: rules,
 techniques, combatant archetypes, localization, animations, and assets can be
-loaded separately and merged with `ContentPackComposer`.
+loaded separately and merged with `ContentPackComposer`. Overlay packs can also
+declare `"mode": "patch"` on entries in `ruleset.combatants`,
+`ruleset.techniques`, `ruleset.tokens`, `ruleset.traits`, and
+`ruleset.affinities` to patch existing entities non-destructively instead of
+replacing them; see [Versioning](docs/VERSIONING.md) for the patch keys,
+ordering rules, and validation codes.
 
 Combatant archetypes use `techniqueIds` for their active/default loadout and
 `techniquePoolIds` for the full legal pool. References are soft at pack-load

@@ -77,25 +77,32 @@ Validation behavior:
   only dependency metadata (missing/outdated dependencies and circular
   dependencies) across source packs. Hosts use this when partial packs are
   composed first and strict graph validation runs on the composed output.
-- `ContentPackValidator.ValidateComposition(packA, packB, ...)` validates both
-  source-pack dependency metadata and ambiguous base-ruleset policy conflicts
-  across partial source packs before composition.
+- `ContentPackValidator.ValidateComposition(packA, packB, ...)` validates
+  source-pack dependency metadata, ambiguous base-ruleset policy conflicts, and
+  entity patch structure/targets across partial source packs before composition.
 - `ContentPackComposer.Compose(...)` deterministically orders source packs
   topologically from `dependencies` (including present optional dependencies),
   breaking ties among ready packs canonically by pack id (`OrdinalIgnoreCase`,
   then `Ordinal`, then original input index for duplicate ids). It resolves base
   ruleset policies (`statSchema`, `damageModel`, `statDerivation`,
-  `resourceExhaustion`, `switchOutCleanup`) by explicit presence and throws
+  `resourceExhaustion`, `switchOutCleanup`) by explicit presence, applies
+  declarative `"mode": "patch"` entity patches (for affinities, tokens, traits,
+  techniques, and combatants) in topological order while preserving any
+  unapplied patches on the composed pack, and throws
   `ContentValidationException` on dependency cycles.
   Because ready-pack ties break by canonical pack id, any permutation of an
   acyclic pack set with unique pack ids—including fan-out siblings and
   multi-root layouts—produces the exact same composed ruleset, presentation, and
-  `ContentHash`. Packs that must override another pack whose id sorts later must
-  declare a dependency on it.
+  `ContentHash`. Packs that must override or patch another pack whose id sorts
+  later must declare a dependency on it. Composed packs also carry forward
+  unresolved external dependencies (retaining the strictest `minVersion` and
+  treating required as stricter than optional) so staged bundles preserve their
+  ordering relative to base packs composed later.
 - `ContentPackComposer.ComposeStrict(...)` runs
   `ValidateComposition(packs)` before composing (rejecting missing/outdated
-  dependencies, dependency cycles, and ambiguous base-ruleset conflicts) and
-  runs `ValidateStrict(composed)` on the merged output.
+  dependencies, dependency cycles, ambiguous base-ruleset conflicts, and
+  malformed or dangling entity patches) and runs `ValidateStrict(composed)` on
+  the merged output.
 - Optional dependencies may be absent. If an optional dependency is present and
   has a `minVersion`, the present pack still has to satisfy that minimum, and
   it participates in topological ordering and cycle detection.
@@ -108,14 +115,66 @@ Validation issue codes:
 | `outdated-dependency` | Error | A dependency is present but below `minVersion`. |
 | `dependency-cycle` | Error | Two or more packs (or a pack referencing itself) form a circular dependency chain. |
 | `conflicting-base-ruleset` | Error | Multiple unrelated packs declare conflicting values for the same base ruleset policy (`statSchema`, `damageModel`, `statDerivation`, `resourceExhaustion`, or `switchOutCleanup`) without a dependency ordering. |
+| `malformed-patch` | Error | An entity patch (`"mode": "patch"`) declares no operations, blank ids/keys, conflicting replace + incremental ops, conflicting add + remove of the same id/key, or duplicate/conflicting preset patch ids (error in both authoring and strict modes). |
+| `missing-patch-target` | Error | An entity patch (or combatant `patchPresets` entry) targets an entity or preset id not defined by any preceding pack in topological order (downgraded to a warning in single-pack `ValidateAuthoring`). |
 
-Paths use dependency ids or base ruleset policy names, for example:
+Paths use dependency ids, base ruleset policy names, or patched entity paths, for example:
 
 ```text
 dependencies.rules-core
 dependencies.rules-core.minVersion
 ruleset.damageModel
+ruleset.combatants.volt-runner
+ruleset.combatants.volt-runner.patchPresets.skirmisher
 ```
+
+## Entity Patches (`"mode": "patch"`)
+
+Entries in `ruleset.affinities`, `ruleset.tokens`, `ruleset.traits`,
+`ruleset.techniques`, and `ruleset.combatants` default to full replacement
+(`"mode": "replace"` or omitted `"mode"`). Setting `"mode": "patch"` (enum
+values are parsed case-insensitively like other pack enums, while JSON property
+names are strictly case-sensitive) patches an existing entity defined by a
+preceding pack in topological order without duplicating the full entity:
+
+- **Scalar fields** (`displayName`, `scope`, `slotId`, `categoryId`, `power`,
+  `accuracy`, `priority`, `resourceCost`, `targeting`, `checkAffinityImmunity`,
+  `bypassAccuracyCheck`, `tickWhileBenched`, `clearOnSwitchOut`, preset
+  `displayName`) override when present and are preserved when omitted.
+- **Nullable scalar fields** (`affinityId`, `baseResource`, `portraitAssetId`,
+  and preset `statProfileId` / `level`) accept explicit `null` to clear the
+  value on the base entity.
+- **Map fields** (`displayNames`, `descriptions`, `traitsBySlot`, `stats`,
+  `baseStats`, `affinityOverrides`, `aiHints.weights`, and preset
+  `individualValues` / `effortValues`) merge key-by-key case-insensitively. Keys
+  can be removed with `removeDisplayNames`, `removeDescriptions`,
+  `removeTraitsBySlot`, `removeStats`, `removeBaseStats`,
+  `removeAffinityOverrides`, `aiHints.removeWeights`, `removeIndividualValues`,
+  and `removeEffortValues`. Maps are always merged rather than wholly replaced.
+- **List fields** (`tags`, `affinityIds`, `techniqueIds`, `techniquePoolIds`,
+  `aiHints.roles`, and preset `techniqueIds`) support incremental `add<Field>` /
+  `remove<Field>` (removing matches case-insensitively, then appending new items
+  without duplicates) or full list replacement via `<field>` (mutually exclusive
+  with incremental operations in the same patch).
+- **Effect lists** (`effects` on techniques, tokens, and traits) support
+  non-destructive append via `addEffects` or full replacement via `effects`
+  (mutually exclusive in the same patch).
+- **Combatant presets** support full replacement via `presets` or incremental
+  operations applied in fixed order: `removePresetIds` -> `patchPresets`
+  (in-place field/technique/stat-map patching by preset `id`) -> `addPresets`
+  (upsert by preset `id`). A preset added by `addPresets` in the same patch
+  cannot also be targeted by `patchPresets` or `removePresetIds`.
+- **Implicit combatant defaults**: when a base combatant omits `techniquePoolIds`
+  or `baseStats`, those fields stay derived from `techniqueIds` and `stats`
+  across patches within a composition: incremental `addTechniquePoolIds` /
+  `removeTechniquePoolIds` or `baseStats` patches are applied as deltas on top
+  of the composed `techniqueIds` / `stats`, so independent loadout/pool or
+  `stats`/`baseStats` overlays compose identically regardless of pack-id
+  ordering. An explicit full `techniquePoolIds` replacement decouples the pool
+  from `techniqueIds` for subsequent patches. Once a staged composition has
+  already materialized a pool or `baseStats` delta onto a composed pack, those
+  fields are explicit for later composition stages, so independent loadout/pool
+  or `stats`/`baseStats` overlays should be composed in the same stage.
 
 ## Host Loading
 
@@ -127,8 +186,11 @@ things:
 2. The composed pack graph with `ContentPackValidator.ValidateStrict(composed)`.
 
 Agents must preserve this split. Validating only the composed pack loses
-source-pack dependency metadata because composed packs are a merged runtime view,
-not a manifest of every authored child pack.
+source-pack dependency metadata for internally satisfied dependencies and
+`minVersion` checks because composed packs carry forward only unresolved
+external dependencies (so `ValidateStrict(composed)` can still report
+`missing-dependency` for absent external packs, but does not re-check internal
+child-pack dependency versions).
 
 ## Content Hashes
 

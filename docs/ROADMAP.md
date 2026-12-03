@@ -431,12 +431,16 @@ Implemented:
   declaring child pack or its declared asset roots.
 - Packs can declare `version` plus required or optional dependencies with
   `minVersion`; `ContentPackComposer` orders packs topologically with canonical
-  pack-id tie-breaking (so arbitrary load orders compose identically) and
-  resolves base ruleset policies (`statSchema`, `damageModel`, `statDerivation`,
+  pack-id tie-breaking (so arbitrary load orders compose identically), resolves
+  base ruleset policies (`statSchema`, `damageModel`, `statDerivation`,
   `resourceExhaustion`, `switchOutCleanup`) via explicit presence tracking
-  (`DeclaredRulesetPolicies`); validation reports missing, outdated, or circular
-  (`dependency-cycle`) dependencies and ambiguous conflicting base rulesets
-  (`conflicting-base-ruleset`) before play.
+  (`DeclaredRulesetPolicies`), and supports non-destructive `"mode": "patch"`
+  entity overlays for combatants, techniques, tokens, traits, and affinities
+  (preserving full replacement by default); validation reports missing,
+  outdated, or circular (`dependency-cycle`) dependencies, ambiguous conflicting
+  base rulesets (`conflicting-base-ruleset`), malformed patches
+  (`malformed-patch`), and dangling patch targets (`missing-patch-target`)
+  before play.
 - `SuppaBattle.Arena` versions a self-contained local compatibility pack for
   repeatable host-level playback checks.
 - `SuppaBattle.Arena` desktop smoke tests cover local pack asset resolution,
