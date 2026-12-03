@@ -459,7 +459,7 @@ Implemented:
   `unresolved-script-source`, `missing-script`, `invalid-script`, and
   `invalid-script-hook`. `SuppaBattle.Scripting` provides `LuaScriptRuntime`, a
   deterministic sandboxed Lua 5.2 adapter (pure C# LuaCSharp interpreter,
-  AOT-compatible) with per-hook instruction budgets, engine-routed
+  AOT-compatible) with per-hook instruction and string memory budgets, engine-routed
   `math.random`, stateless per-invocation environments, read-only state
   snapshots, proposal views, and `IBattleOperations` bindings (see
   `docs/SCRIPTING.md`). The public `packs/aether-scripted` reference pack

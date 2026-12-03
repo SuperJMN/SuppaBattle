@@ -76,18 +76,18 @@ public sealed class CustomEffectRuntimeIdentityTests
         var identity = Lua().Identity;
 
         Assert.Equal(
-            $"suppabattle-lua/{InformationalVersion(typeof(LuaScriptRuntime))};luacsharp/{InformationalVersion(typeof(global::Lua.LuaState))};instructionBudget=100000;maxCallDepth=128;maxStringLength=65536",
+            $"suppabattle-lua/{InformationalVersion(typeof(LuaScriptRuntime))};luacsharp/{InformationalVersion(typeof(global::Lua.LuaState))};instructionBudget=100000;maxCallDepth=128;maxStringLength=65536;memoryBudget=4194304",
             identity);
     }
 
     [Fact]
     public void Lua_runtimes_with_equal_options_share_one_identity()
     {
-        var first = Lua(new LuaScriptRuntimeOptions { InstructionBudget = 5_000, MaxCallDepth = 16, MaxStringLength = 1_024 });
-        var second = Lua(new LuaScriptRuntimeOptions { InstructionBudget = 5_000, MaxCallDepth = 16, MaxStringLength = 1_024 });
+        var first = Lua(new LuaScriptRuntimeOptions { InstructionBudget = 5_000, MaxCallDepth = 16, MaxStringLength = 1_024, MemoryBudget = 2_048 });
+        var second = Lua(new LuaScriptRuntimeOptions { InstructionBudget = 5_000, MaxCallDepth = 16, MaxStringLength = 1_024, MemoryBudget = 2_048 });
 
         Assert.Equal(first.Identity, second.Identity);
-        Assert.EndsWith(";instructionBudget=5000;maxCallDepth=16;maxStringLength=1024", first.Identity);
+        Assert.EndsWith(";instructionBudget=5000;maxCallDepth=16;maxStringLength=1024;memoryBudget=2048", first.Identity);
     }
 
     [Fact]
@@ -133,10 +133,11 @@ public sealed class CustomEffectRuntimeIdentityTests
     }
 
     [Theory]
-    [InlineData(99_999, 128, 65_536)]
-    [InlineData(100_000, 127, 65_536)]
-    [InlineData(100_000, 128, 65_535)]
-    public void Replaying_with_different_runtime_options_reports_runtime_drift(int instructionBudget, int maxCallDepth, int maxStringLength)
+    [InlineData(99_999, 128, 65_536, 4_194_304)]
+    [InlineData(100_000, 127, 65_536, 4_194_304)]
+    [InlineData(100_000, 128, 65_535, 4_194_304)]
+    [InlineData(100_000, 128, 65_536, 4_194_303)]
+    public void Replaying_with_different_runtime_options_reports_runtime_drift(int instructionBudget, int maxCallDepth, int maxStringLength, int memoryBudget)
     {
         var recordedWith = Lua();
         var replayedWith = Lua(new LuaScriptRuntimeOptions
@@ -144,6 +145,7 @@ public sealed class CustomEffectRuntimeIdentityTests
             InstructionBudget = instructionBudget,
             MaxCallDepth = maxCallDepth,
             MaxStringLength = maxStringLength,
+            MemoryBudget = memoryBudget,
         });
 
         var replay = ReplayScripted(RecordScripted(recordedWith), replayedWith);

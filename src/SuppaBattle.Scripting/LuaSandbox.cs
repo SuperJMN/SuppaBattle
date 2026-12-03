@@ -42,6 +42,8 @@ internal sealed class LuaSandbox
     private readonly LuaState state;
     private readonly LuaFunction instructionHook;
     private readonly Action<long> charge;
+    private readonly Action<long> chargeMemory;
+    private readonly LuaConcatMeter concatMeter;
     private readonly int maxStringLength;
     private readonly KeyValuePair<string, LuaValue>[] basics;
     private readonly KeyValuePair<string, LuaValue>[] stringLibrary;
@@ -49,10 +51,12 @@ internal sealed class LuaSandbox
     private readonly KeyValuePair<string, LuaValue>[] mathLibrary;
     private readonly KeyValuePair<string, LuaValue>[] bitwiseLibrary;
 
-    public LuaSandbox(LuaScriptRuntimeOptions options, LuaFunction instructionHook, Action<long> charge)
+    public LuaSandbox(LuaScriptRuntimeOptions options, LuaFunction instructionHook, Action<long> charge, Action<long> chargeMemory)
     {
         this.instructionHook = instructionHook;
         this.charge = charge;
+        this.chargeMemory = chargeMemory;
+        concatMeter = new LuaConcatMeter(chargeMemory);
         maxStringLength = options.MaxStringLength;
         state = LuaState.Create();
         state.MaxCallDepth = options.MaxCallDepth;
@@ -109,7 +113,7 @@ internal sealed class LuaSandbox
         state.LoadedModules.Clear();
     }
 
-    public Prototype Compile(string source, string chunkName) => state.Load(source, chunkName).Proto;
+    public Prototype Compile(string source, string chunkName) => concatMeter.Instrument(state.Load(source, chunkName).Proto, chunkName);
 
     public void ResetInstructionCounter() => state.SetHook(instructionHook, string.Empty, LuaScriptRuntime.InstructionCheckInterval);
 
@@ -200,7 +204,8 @@ internal sealed class LuaSandbox
 
     /// <summary>
     /// Wraps a library function so the characters it scans (string arguments, array parts of table arguments) and
-    /// produces are charged against the budget, and string results longer than the configured maximum fail.
+    /// produces are charged against the budget, string results are charged against the memory budget, and string
+    /// results longer than the configured maximum fail.
     /// </summary>
     private LuaFunction Metered(string name, LuaFunction original, bool hideIdentities = false, bool capResults = true) => new(
         name,
@@ -235,6 +240,7 @@ internal sealed class LuaSandbox
                     var length = result.Read<string>().Length;
                     ThrowIfTooLong(context, $"string.{name}", length);
                     charge(length / CharactersPerInstruction);
+                    chargeMemory(length);
                 }
             }
 
@@ -280,6 +286,8 @@ internal sealed class LuaSandbox
                 // Charge the scan even when an oversized result is rejected part-way.
                 charge((count + length) / CharactersPerInstruction);
             }
+
+            chargeMemory(length);
 
             // Pass the resolved bounds so a __len metamethod is not evaluated twice.
             var results = await context.State.CallAsync(original, [table, separator, first, last], cancellationToken);
@@ -394,6 +402,7 @@ internal sealed class LuaSandbox
         var length = count * text.Length + (count - 1) * separator.Length;
         ThrowIfTooLong(context, "string.rep", length);
         charge((long)length / CharactersPerInstruction);
+        chargeMemory((long)length);
         var builder = new StringBuilder((int)length);
         for (var index = 0; index < (int)count; index++)
         {
@@ -413,6 +422,7 @@ internal sealed class LuaSandbox
     {
         var text = context.GetArgument<string>(0);
         charge(text.Length / CharactersPerInstruction);
+        chargeMemory(text.Length);
         var result = string.Create(text.Length, (text, upper), static (span, state) =>
         {
             for (var index = 0; index < span.Length; index++)

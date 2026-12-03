@@ -96,10 +96,11 @@ Determinism rules:
 | --- | --- | --- |
 | `InstructionBudget` | `100000` | Instructions per outermost hook invocation. The budget covers re-running the chunk, every hook that the invocation triggers re-entrantly through `ctx.ops`, and host string or table work, charged before the work runs. The rate is one instruction per 16 characters or array slots scanned or produced. A plain `find` charges subject length × needle length, `table.concat` its exact output length, `table.unpack` the number of values it returns, and `table.sort` n × ⌈log₂ n⌉ comparisons (multiplied by element string lengths when there is no comparator). VM instructions are charged in deterministic blocks of `LuaScriptRuntime.InstructionCheckInterval` (64), and a trailing partial block is not charged. The counter resets at each outermost invocation, so accounting does not depend on earlier battles or lookahead runs. |
 | `MaxCallDepth` | `128` | Lua call depth, host callbacks and metamethods included. Bounds recursion deterministically, before the platform stack limit. |
-| `MaxStringLength` | `65536` | Maximum length of any string returned by a `string` library function (including results that only pass an existing string through, such as `string.sub(s, 1)`) or by `table.concat`, which is checked before its result is built. The `..` operator is not limited. |
+| `MaxStringLength` | `65536` | Maximum length of any string returned by a `string` library function (including results that only pass an existing string through, such as `string.sub(s, 1)`) or by `table.concat`, which is checked before its result is built. The `..` operator is limited only by `MemoryBudget`. |
+| `MemoryBudget` | `4194304` | String characters (UTF-16 code units) that one outermost invocation, together with every nested hook it triggers, may create. A `..` is charged the total length of its string and number operands (numbers in their invariant form) before it runs, or, when a `__concat` metamethod takes part, the length of every intermediate join before that join is built. `string.rep`, `upper`, `lower` and `table.concat` are charged their result length before building it. The other `string` functions are charged right after, once their result has passed the `MaxStringLength` check, so an oversized `string.format` result is built and rejected by that check without being charged. The count is cumulative (discarded strings are not refunded), depends only on string lengths, and resets at each outermost invocation, so a script aborts at the same point on every device. `tostring` results and strings handed over by `ctx` are not counted. |
 
 These options change replay behavior. `LuaScriptRuntime.Identity`
-(`suppabattle-lua/<adapter version>;luacsharp/<interpreter version>;instructionBudget=…;maxCallDepth=…;maxStringLength=…`)
+(`suppabattle-lua/<adapter version>;luacsharp/<interpreter version>;instructionBudget=…;maxCallDepth=…;maxStringLength=…;memoryBudget=…`)
 records them: pass the runtime to `BattleReplayManifest.Capture`, and
 `BattleReplayRunner` reports `CustomEffectRuntime` drift when a replay uses a
 different adapter, interpreter or options (see `docs/VERSIONING.md`).
@@ -115,9 +116,11 @@ carries `Kind`, `ScriptId` and `HookName`:
 | `UnknownScript` | The invoked script id is not loaded. |
 | `UnknownHook` | The hook is missing or ambiguous. |
 | `InvalidModule` | The chunk does not return a table. |
+| `MemoryBudgetExceeded` | The script call chain created more string characters than `MemoryBudget`. The error names the hook that was running when the budget ran out. |
 
-- Budget aborts use cancellation, which `pcall` and `xpcall` re-throw. A
-  runaway loop therefore cannot swallow its own abort.
+- Budget aborts (instructions and memory) use cancellation, which `pcall` and
+  `xpcall` re-throw. A runaway loop therefore cannot swallow its own abort, not
+  even from inside a `__concat` metamethod.
 - If a hook triggered through `ctx.ops` (a nested hook) fails for any reason,
   the whole script call chain aborts. Outer `pcall` frames cannot swallow that
   failure either.
@@ -133,12 +136,28 @@ carries `Kind`, `ScriptId` and `HookName`:
 
 Known limits:
 
-- Memory is not metered. The `..` operator is a VM instruction, so a few dozen
-  doublings can reach gigabytes within the budget. On a phone that can kill the
-  host process. An `OutOfMemoryException` raised inside the interpreter (not in
-  an operation) can also be caught by `pcall`. Only run packs whose scripts you
-  trust not to allocate maliciously. Deterministic memory metering is tracked in
-  #43.
+- `MemoryBudget` meters string data, the only allocation a single instruction
+  can make arbitrarily large. The `..` operator is metered by rewriting each
+  compiled `CONCAT` instruction so that a host meter runs first: it charges the
+  operands' total length and lets the native instruction run, or, when an
+  operand is a table with a `__concat` metamethod, performs the Lua 5.2
+  concatenation itself and charges every intermediate join before building it.
+  Results, metamethod order and error messages are unchanged. Each `..` costs
+  three extra VM instructions against `InstructionBudget` (four when a
+  `__concat` metamethod takes part), and the meter adds one host call level
+  while it runs. When a `__concat` metamethod runs, the meter's level stays on
+  the stack underneath it, so recursion through `__concat` reaches
+  `MaxCallDepth` about twice as fast as before. A `..` whose operands occupy
+  register 255 cannot be metered and fails with `Compile`.
+- Tables and stack values are not charged in characters. A VM instruction adds
+  a bounded number of slots, and library functions that return many values
+  (`table.unpack`, `string.byte`, `table.pack`) are charged per value against
+  `InstructionBudget`, so their memory stays bounded by that budget.
+- An `OutOfMemoryException` is not a metered abort. If the device runs out of
+  memory inside the interpreter (not in an operation), `pcall` and `xpcall`
+  can still catch it, and the outcome then depends on the device. Only the
+  budgets make aborts deterministic, so keep them low enough for the weakest
+  target device.
 - Numbers cross the boundary as `double`. A `decimal` property read into Lua and
   written back is rounded to about 15 significant digits. The rounding is
   deterministic.

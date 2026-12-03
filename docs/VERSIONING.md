@@ -309,7 +309,7 @@ Runtime identity rules:
 - `NoOpCustomEffectRuntime` reports `no-op`, so replaying a scripted manifest
   without its scripts shows `CustomEffectRuntime` drift next to `EventLogHash`.
 - `LuaScriptRuntime` reports
-  `suppabattle-lua/<SuppaBattle.Scripting informational version>;luacsharp/<LuaCSharp version>;instructionBudget=<n>;maxCallDepth=<n>;maxStringLength=<n>`
+  `suppabattle-lua/<SuppaBattle.Scripting informational version>;luacsharp/<LuaCSharp version>;instructionBudget=<n>;maxCallDepth=<n>;maxStringLength=<n>;memoryBudget=<n>`
   (invariant culture). The adapter version is resolved like `EngineVersion`
   (assembly informational version, which includes the source revision when the
   build embeds it), so rebuilding at a new commit reports `CustomEffectRuntime`

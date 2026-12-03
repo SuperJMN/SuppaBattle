@@ -30,9 +30,19 @@ public sealed record LuaScriptRuntimeOptions
 
     /// <summary>
     /// Maximum length of a string returned by a <c>string</c> library function or <c>table.concat</c>. The <c>..</c>
-    /// operator is not limited. Default: 65 536 characters.
+    /// operator is limited only by <see cref="MemoryBudget"/>. Default: 65 536 characters.
     /// </summary>
     public int MaxStringLength { get; init; } = 65_536;
+
+    /// <summary>
+    /// Maximum number of string characters (UTF-16 code units) one outermost hook invocation may create before it is
+    /// aborted with <see cref="LuaScriptErrorKind.MemoryBudgetExceeded"/>. The budget is shared with every hook
+    /// triggered re-entrantly through operations and counts the results of the <c>..</c> operator (every intermediate
+    /// join, charged before it is built), of <c>string</c> library functions and of <c>table.concat</c>. It is
+    /// cumulative (discarded strings are not refunded) and depends only on string lengths, so it aborts at the same
+    /// point on every platform. Default: 4 194 304 characters.
+    /// </summary>
+    public int MemoryBudget { get; init; } = 4_194_304;
 
     /// <summary>
     /// Canonical, culture-independent form of every option, used in <see cref="LuaScriptRuntime.Identity"/>. Any new
@@ -40,7 +50,7 @@ public sealed record LuaScriptRuntimeOptions
     /// </summary>
     internal string ToCanonicalString() => string.Create(
         CultureInfo.InvariantCulture,
-        $"instructionBudget={InstructionBudget};maxCallDepth={MaxCallDepth};maxStringLength={MaxStringLength}");
+        $"instructionBudget={InstructionBudget};maxCallDepth={MaxCallDepth};maxStringLength={MaxStringLength};memoryBudget={MemoryBudget}");
 }
 
 /// <summary>
@@ -65,6 +75,9 @@ public enum LuaScriptErrorKind
 
     /// <summary>The script chunk did not return a table of hook functions.</summary>
     InvalidModule,
+
+    /// <summary>The hook created more string characters than <see cref="LuaScriptRuntimeOptions.MemoryBudget"/>.</summary>
+    MemoryBudgetExceeded,
 }
 
 /// <summary>
@@ -125,6 +138,7 @@ public sealed class LuaScriptRuntime : ICustomEffectRuntime
     private CancellationTokenSource? abortSource;
     private Exception? abortFailure;
     private long consumed;
+    private long allocated;
 
     public LuaScriptRuntime(IEnumerable<PackScriptDefinition> scripts, LuaScriptRuntimeOptions? options = null)
     {
@@ -133,9 +147,10 @@ public sealed class LuaScriptRuntime : ICustomEffectRuntime
         ArgumentOutOfRangeException.ThrowIfLessThan(this.options.InstructionBudget, 1, nameof(options));
         ArgumentOutOfRangeException.ThrowIfLessThan(this.options.MaxCallDepth, 1, nameof(options));
         ArgumentOutOfRangeException.ThrowIfLessThan(this.options.MaxStringLength, 0, nameof(options));
+        ArgumentOutOfRangeException.ThrowIfLessThan(this.options.MemoryBudget, 1, nameof(options));
         Identity = $"suppabattle-lua/{AssemblyVersion(typeof(LuaScriptRuntime))};luacsharp/{AssemblyVersion(typeof(LuaState))};{this.options.ToCanonicalString()}";
 
-        sandbox = new LuaSandbox(this.options, new LuaFunction("budget", OnInstructionCheck), ChargeHostWork);
+        sandbox = new LuaSandbox(this.options, new LuaFunction("budget", OnInstructionCheck), ChargeHostWork, ChargeMemory);
         foreach (var script in scripts)
         {
             ArgumentNullException.ThrowIfNull(script, nameof(scripts));
@@ -171,7 +186,7 @@ public sealed class LuaScriptRuntime : ICustomEffectRuntime
 
     /// <summary>
     /// Replay identity: <c>suppabattle-lua/&lt;adapter version&gt;;luacsharp/&lt;interpreter version&gt;;</c> followed by the
-    /// canonical options (<c>instructionBudget=…;maxCallDepth=…;maxStringLength=…</c>). Runtimes built with equal options
+    /// canonical options (<c>instructionBudget=…;maxCallDepth=…;maxStringLength=…;memoryBudget=…</c>). Runtimes built with equal options
     /// from the same assemblies share it; script sources are not part of it (they are covered by <c>ContentHash</c>).
     /// </summary>
     public string Identity { get; }
@@ -217,6 +232,7 @@ public sealed class LuaScriptRuntime : ICustomEffectRuntime
         abortSource = source;
         abortFailure = null;
         consumed = 0;
+        allocated = 0;
         sandbox.ResetInstructionCounter();
 
         // Culture-sensitive formatting and casing inside the interpreter must not depend on the device locale.
@@ -376,6 +392,33 @@ public sealed class LuaScriptRuntime : ICustomEffectRuntime
         if (Charge(units))
         {
             throw new OperationCanceledException("Script execution was aborted.", abortFailure, abortSource!.Token);
+        }
+    }
+
+    // Created string characters are charged before the string is built (or right after, for library results already
+    // capped by MaxStringLength) and abort the whole chain like an exhausted instruction budget.
+    private void ChargeMemory(long characters)
+    {
+        if (active.Count == 0 || abortSource is not { } source)
+        {
+            return;
+        }
+
+        allocated = characters > long.MaxValue - allocated ? long.MaxValue : allocated + characters;
+        if (allocated > options.MemoryBudget && abortFailure is null)
+        {
+            var frame = active[^1];
+            abortFailure = new LuaScriptException(
+                LuaScriptErrorKind.MemoryBudgetExceeded,
+                frame.ScriptId,
+                frame.HookName,
+                $"Script '{frame.ScriptId}' hook '{frame.HookName}' exhausted the memory budget of {options.MemoryBudget} string characters shared by its script call chain.");
+            source.Cancel();
+        }
+
+        if (source.IsCancellationRequested)
+        {
+            throw new OperationCanceledException("Script execution was aborted.", abortFailure, source.Token);
         }
     }
 
