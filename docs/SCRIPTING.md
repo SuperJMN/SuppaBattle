@@ -238,8 +238,19 @@ phase where it applies:
   `origin`; `scale`, `setAmount`, `preserveHealthFloor`, `cancel`.
 - `ctx.statStage`: `statId`, `delta`, `isCancelled`, `cancelDetailId`;
   `scaleDelta`, `setDelta`, `cancel`.
-- `ctx.tokenApplication`: `tokenId`, `target`, `isCancelled`,
-  `cancelDetailId`; `cancel`.
+- `ctx.tokenApplication`: `tokenId`, `target`, `sourceOwnerId`,
+  `isCancelled`, `cancelDetailId`; `cancel`. `sourceOwnerId` is the canonical
+  id of the source owner passed to `applyToken` (the one the applied token
+  records), or `nil` when the caller gave none. Declarative `applyToken`
+  effects pass the owner of their source, falling back to the acting
+  combatant: a technique effect reports its user; a trait or combatant-token
+  effect reports the combatant that owns the trait or holds the token (not
+  whoever planted that token); a side or field token effect reports the
+  combatant that planted that side or field token (the acting combatant when
+  it has none). A token that a defender's reaction applies during the attacker's
+  action therefore reports the defender even when `ctx.userId` (the combatant
+  the engine attributes the application to, e.g. whoever planted the token
+  whose effect is resolving) is the attacker.
 
 ## Reference Pack
 
@@ -258,10 +269,16 @@ variance. A `modifyDamage` effect that runs after it can still replace the
 zeroed amount. A zeroed hit skips the variance roll and makes the engine emit
 `techniqueHadNoEffect`.
 
-The decoy decides who applies a token from `ctx.userId`, which is the acting
-combatant of the surrounding action. A token that an opponent's reaction
-applies while the holder is acting is therefore attributed to the holder and
-lands.
+The decoy decides who applies a token from `ctx.tokenApplication.sourceOwnerId`,
+so a token that an opponent's reaction applies while the holder is acting is
+blocked as well. When there is no source owner, or it is the holder itself
+(the effect of a token the holder carries records the holder), it uses
+`ctx.userId` instead, so a token whose effect an opponent planted on the holder
+is still blocked and one an ally planted still lands. Side and field token
+effects already report the combatant that planted the side or field token.
+That planter is also the source owner recorded on the applied token, so its
+own `tokenSource` selectors, damage attribution and later `ctx.userId` refer
+to the planter.
 
 State that must survive between hooks (such as the decoy pool) is stored in
 battle properties, never in Lua, so clones and replays see it. The pack's

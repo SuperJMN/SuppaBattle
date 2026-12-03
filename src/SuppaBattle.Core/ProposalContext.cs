@@ -284,6 +284,18 @@ public interface ITokenApplicationProposal
 
     BattleTarget Target { get; }
 
+    /// <summary>
+    /// Canonical id of the source owner passed to <see cref="IBattleOperations.ApplyToken"/>, which the applied token
+    /// records as its source owner; <see langword="null"/> when the caller gave none. Declarative <c>applyToken</c> atoms
+    /// pass the source owner of the resolving effect, falling back to the acting combatant: a technique effect reports
+    /// its user; a trait or combatant-token effect reports the combatant that owns the trait or holds the token (not
+    /// whoever planted that token); a side or field token effect reports the combatant that planted the side or field
+    /// token, or the acting combatant when it has none. A token
+    /// applied by a defender's reaction during the attacker's action therefore reports the defender even when
+    /// <see cref="IProposalContext.UserId"/> (the combatant the engine attributes the mutation to) is the attacker.
+    /// </summary>
+    string? SourceOwnerId { get; }
+
     bool IsCancelled { get; }
 
     string? CancelDetailId { get; }
@@ -802,6 +814,8 @@ internal sealed class ProposalContext : IProposalContext
         public TokenDefinition? TokenDefinition => owner.context.EventTokenDefinition;
 
         public BattleTarget Target => target;
+
+        public string? SourceOwnerId => owner.context.ProposedTokenSourceOwnerId;
 
         public bool IsCancelled => owner.context.ProposalCancelled;
 

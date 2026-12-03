@@ -1180,6 +1180,7 @@ internal sealed class BattleOperations : IBattleOperations
                     EventTokenId = tokenId,
                     EventTokenDefinition = token,
                     ProposedTokenTarget = target,
+                    ProposedTokenSourceOwnerId = sourceOwnerId,
                     CurrentPhase = EffectPhase.BeforeTokenApply,
                 };
                 InheritActionOverrides(proposalContext, causeTechnique);

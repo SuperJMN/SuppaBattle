@@ -296,6 +296,7 @@ internal sealed class LuaBattleBindings
         {
             ["tokenId"] = () => view.TokenId,
             ["target"] = () => Target(view.Target),
+            ["sourceOwnerId"] = () => LuaValues.String(view.SourceOwnerId),
             ["isCancelled"] = () => view.IsCancelled,
             ["cancelDetailId"] = () => LuaValues.String(view.CancelDetailId),
         },

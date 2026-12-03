@@ -95,6 +95,143 @@ public sealed class ScriptedReferencePackTests
         Assert.Contains(new BattleEvent(BattleEventKind.TokenApplicationBlocked, "left", SourceId: "hex-mark", DetailId: "hexed"), second.Messages);
     }
 
+    private sealed class AfterHitReaction(Action<IProposalContext> reaction) : IProposalInterceptor
+    {
+        public void Intercept(IProposalContext context, EffectExecutionStage stage)
+        {
+            if (context.Phase == EffectPhase.AfterHit && stage == EffectExecutionStage.Standard)
+            {
+                reaction(context);
+            }
+        }
+    }
+
+    [Fact]
+    public void Decoy_blocks_tokens_an_opponent_reaction_applies_during_the_holder_action()
+    {
+        var first = Round(Duel("shade-weaver", "prism-warden"), "decoy-split", "focus-breath");
+        var barbs = new AfterHitReaction(ctx =>
+        {
+            if (ctx.UserId == "left")
+            {
+                ctx.Operations.ApplyToken(BattleTarget.Combatant("left"), "hexed", sourceOwnerId: "right", sourceId: "barbs");
+            }
+        });
+
+        var second = new BattleEngine(Rules, new SeededRandomSource(1), barbs, LuaScriptRuntime.FromPack(Pack.Value))
+            .ExecuteRound(
+                first.State,
+                TurnChoice.UseTechnique("left", "thorn-jab", "right"),
+                TurnChoice.UseTechnique("right", "focus-breath", "left"));
+
+        Assert.False(second.State.GetCombatant("left").HasToken("hexed"));
+        Assert.Contains(new BattleEvent(BattleEventKind.TokenApplicationBlocked, "left", SourceId: "barbs", DetailId: "hexed"), second.Messages);
+    }
+
+    // Tokens whose effects apply "hexed": a combatant token that targets its holder at end of round (the applied token
+    // records the holder as its source owner) and a field token that targets the target of every action (the applied token
+    // records whoever planted the field token). The decoy must attribute both to whoever planted the carrier token.
+    private static readonly Lazy<ContentPackDefinition> PlantedTokensPack = new(() => ContentPackComposer.ComposeStrict(
+        "aether-reference-planted",
+        BasePack.Value,
+        ReferencePack.Value,
+        ContentPackLoader.LoadJson("""
+            {
+              "id": "planted-tokens",
+              "schemaVersion": 1,
+              "version": "1.0.0",
+              "dependencies": [ { "id": "aether-scripted" } ],
+              "ruleset": {
+                "tokens": [
+                  {
+                    "id": "planted-curse",
+                    "scope": "combatant",
+                    "effects": [ { "phase": "endRound", "kind": "applyToken", "target": "user", "tokenId": "hexed" } ]
+                  },
+                  {
+                    "id": "planted-terrain",
+                    "scope": "field",
+                    "effects": [ { "phase": "afterAction", "kind": "applyToken", "target": "target", "tokenId": "hexed" } ]
+                  }
+                ]
+              }
+            }
+            """)));
+
+    // Splits a decoy on "left", then plants the carrier token directly (bypassing ApplyToken, so the decoy cannot block
+    // the carrier itself) and plays a round where the holder and "right" attack each other, so only "right"'s action
+    // targets the holder.
+    private static TurnResult RoundWithPlantedToken(Action<BattleState> plant)
+    {
+        var composed = PlantedTokensPack.Value;
+        var state = BattleState.Create(
+            [
+                composed.Ruleset.CreateCombatant("left", "left", "shade-weaver"),
+                composed.Ruleset.CreateCombatant("left-ally", "left", "prism-warden"),
+                composed.Ruleset.CreateCombatant("right", "right", "bulwark-seed"),
+            ],
+            ["left", "right"]);
+        var split = Engine(composed).ExecuteRound(
+            state,
+            TurnChoice.UseTechnique("left", "decoy-split", "right"),
+            TurnChoice.UseTechnique("right", "focus-breath", "left")).State;
+        plant(split);
+
+        return Engine(composed).ExecuteRound(
+            split,
+            TurnChoice.UseTechnique("left", "thorn-jab", "right"),
+            TurnChoice.UseTechnique("right", "thorn-jab", "left"));
+
+        static BattleEngine Engine(ContentPackDefinition pack) =>
+            new(pack.Ruleset, new SeededRandomSource(1), proposalInterceptor: null, LuaScriptRuntime.FromPack(pack));
+    }
+
+    private static TurnResult RoundWithPlantedCurse(string plantedBy) =>
+        RoundWithPlantedToken(state => state.GetCombatant("left").Tokens.Add(new StateToken("planted-curse", 1, null, plantedBy)));
+
+    private static TurnResult RoundWithPlantedTerrain(string plantedBy) =>
+        RoundWithPlantedToken(state => state.FieldTokens.Add(new StateToken("planted-terrain", 1, null, plantedBy)));
+
+    [Fact]
+    public void Decoy_blocks_tokens_applied_by_the_effect_of_a_token_an_opponent_planted_on_the_holder()
+    {
+        var result = RoundWithPlantedCurse(plantedBy: "right");
+
+        Assert.True(result.State.GetCombatant("left").HasToken("decoy"));
+        Assert.False(result.State.GetCombatant("left").HasToken("hexed"));
+        Assert.Contains(new BattleEvent(BattleEventKind.TokenApplicationBlocked, "left", SourceId: "planted-curse", DetailId: "hexed"), result.Messages);
+    }
+
+    [Fact]
+    public void Decoy_lets_tokens_applied_by_the_effect_of_a_token_an_ally_planted_on_the_holder_through()
+    {
+        var result = RoundWithPlantedCurse(plantedBy: "left-ally");
+
+        Assert.True(result.State.GetCombatant("left").HasToken("decoy"));
+        Assert.True(result.State.GetCombatant("left").HasToken("hexed"));
+    }
+
+    [Fact]
+    public void Decoy_blocks_tokens_applied_during_an_opponent_action_by_a_field_token_the_opponent_planted()
+    {
+        var result = RoundWithPlantedTerrain(plantedBy: "right");
+
+        Assert.True(result.State.GetCombatant("left").HasToken("decoy"));
+        Assert.False(result.State.GetCombatant("left").HasToken("hexed"));
+        Assert.Contains(new BattleEvent(BattleEventKind.TokenApplicationBlocked, "left", SourceId: "planted-terrain", DetailId: "hexed"), result.Messages);
+    }
+
+    [Theory]
+    [InlineData("left")]
+    [InlineData("left-ally")]
+    public void Decoy_lets_tokens_applied_during_an_opponent_action_by_a_field_token_its_own_side_planted_through(string plantedBy)
+    {
+        var result = RoundWithPlantedTerrain(plantedBy);
+
+        Assert.True(result.State.GetCombatant("left").HasToken("decoy"));
+        Assert.Equal(plantedBy, result.State.GetCombatant("left").GetToken("hexed")?.SourceOwnerId);
+    }
+
     private static BattleState DecoyHolderWithAlly()
     {
         var state = BattleState.Create(

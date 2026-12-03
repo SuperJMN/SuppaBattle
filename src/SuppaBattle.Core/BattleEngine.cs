@@ -1762,7 +1762,7 @@ public sealed class BattleEngine
         var tokenId = RulesetDefinition.RequireId(atom.TokenId, nameof(atom.TokenId));
         var definition = ruleset.FindToken(tokenId);
         var scope = definition?.Scope ?? InferScope(atom.Target);
-        var sourceOwnerId = context.SourceOwnerId ?? context.User.Id;
+        var sourceOwnerId = context.SourceOwnerId ?? TokenPlanterId(context) ?? context.User.Id;
         var sourceId = SourceId(context);
 
         switch (scope)
@@ -1801,6 +1801,13 @@ public sealed class BattleEngine
                 break;
         }
     }
+
+    // Side and field token effects have no owning combatant; a token they apply is attributed to the combatant that
+    // planted the side or field token (when that id is present in the battle state) rather than to the acting combatant.
+    private static string? TokenPlanterId(RuleExecutionContext context) =>
+        context.SourceToken?.SourceOwnerId is { } planterId
+            ? context.Runtime.State.Combatants.FirstOrDefault(c => string.Equals(c.Id, planterId, StringComparison.OrdinalIgnoreCase))?.Id
+            : null;
 
     private static void ActivateTrait(EffectAtom atom, RuleExecutionContext context)
     {
@@ -2635,6 +2642,8 @@ internal sealed record RuleExecutionContext(
     public TokenDefinition? EventTokenDefinition { get; set; }
 
     public TokenApplicationTarget? ProposedTokenTarget { get; set; }
+
+    public string? ProposedTokenSourceOwnerId { get; set; }
 
     public bool IsTraitSuppressed(string combatantId, string traitId, string? slotId, RulesetDefinition ruleset)
     {

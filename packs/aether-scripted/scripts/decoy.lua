@@ -7,10 +7,10 @@ local function decoy_of(holderId)
   return { combatant = holderId, token = "decoy" }
 end
 
--- True when the combatant acting in this hook is on the other side from the
--- holder. Allies (and the holder itself) are never absorbed or blocked.
-local function is_opponent(ctx, holderId)
-  local actor = ctx.combatant(ctx.userId)
+-- True when the combatant actorId is on the other side from the holder.
+-- Allies (and the holder itself) are never absorbed or blocked.
+local function is_opponent(ctx, actorId, holderId)
+  local actor = ctx.combatant(actorId)
   local holder = ctx.combatant(holderId)
   return actor ~= nil and holder ~= nil and actor.sideId ~= holder.sideId
 end
@@ -45,7 +45,7 @@ end
 -- pool is spent the decoy breaks and later hits reach the holder.
 function hooks.absorb(ctx)
   local holderId = ctx.sourceOwnerId
-  if ctx.targetId ~= holderId or not is_opponent(ctx, holderId) then
+  if ctx.targetId ~= holderId or not is_opponent(ctx, ctx.userId, holderId) then
     return
   end
 
@@ -66,10 +66,23 @@ end
 
 -- decoy token, beforeTokenApply: tokens that an opponent applies to the holder
 -- hit the decoy and are blocked. Self-applied and ally tokens still land.
+-- The applier is the proposal's source owner, so an opponent's reaction during
+-- the holder's own action is blocked too. When there is no source owner, or it
+-- is the holder itself (an effect of a token the holder carries records the
+-- holder), the combatant the engine attributes the application to (ctx.userId,
+-- e.g. whoever planted that token) decides instead.
 function hooks.shield(ctx)
   local holderId = ctx.sourceOwnerId
   local proposal = ctx.tokenApplication
-  if proposal == nil or not is_opponent(ctx, holderId) then
+  if proposal == nil then
+    return
+  end
+
+  local applierId = proposal.sourceOwnerId
+  if applierId == nil or applierId == holderId then
+    applierId = ctx.userId
+  end
+  if not is_opponent(ctx, applierId, holderId) then
     return
   end
 
