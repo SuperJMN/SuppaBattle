@@ -44,22 +44,44 @@ internal sealed class BattleRuntime
 
     public bool HasActed(string combatantId) => acted.Contains(combatantId);
 
-    public TurnDamageRecord RecordDamageReceived(string targetId, string? attackerId, string? categoryId, int amount)
+    public void RecordDamageReceived(
+        string targetId,
+        DamageOrigin origin,
+        int amount,
+        object? accumulationGroup = null)
     {
-        var normalizedCategory = string.IsNullOrWhiteSpace(categoryId) ? null : categoryId.Trim();
-        var record = new TurnDamageRecord(targetId, attackerId, normalizedCategory, amount);
-        damageReceived.Add(record);
-        return record;
+        if (amount <= 0)
+        {
+            return;
+        }
+
+        if (accumulationGroup is not null)
+        {
+            for (var index = damageReceived.Count - 1; index >= 0; index--)
+            {
+                var existing = damageReceived[index];
+                if (ReferenceEquals(existing.AccumulationGroup, accumulationGroup) &&
+                    string.Equals(existing.TargetId, targetId, StringComparison.OrdinalIgnoreCase) &&
+                    existing.Origin.Equals(origin))
+                {
+                    existing.Amount = SaturatingAddInt32(existing.Amount, amount);
+                    if (index != damageReceived.Count - 1)
+                    {
+                        damageReceived.RemoveAt(index);
+                        damageReceived.Add(existing);
+                    }
+
+                    return;
+                }
+            }
+        }
+
+        damageReceived.Add(new TurnDamageRecord(targetId, origin, amount, accumulationGroup));
     }
 
-    public void UpdateDamageRecord(TurnDamageRecord record, int totalAmount)
+    private static int SaturatingAddInt32(int current, int delta)
     {
-        record.Amount = totalAmount;
-        if (damageReceived.Count > 0 && !ReferenceEquals(damageReceived[^1], record))
-        {
-            damageReceived.Remove(record);
-            damageReceived.Add(record);
-        }
+        return (int)Math.Clamp((long)current + delta, int.MinValue, int.MaxValue);
     }
 
     public bool TookDamageThisTurn(string targetId, string? categoryId = null)
@@ -146,19 +168,25 @@ public enum BattleEventKind
 
 internal sealed class TurnDamageRecord
 {
-    public TurnDamageRecord(string targetId, string? attackerId, string? categoryId, int amount)
+    public TurnDamageRecord(string targetId, DamageOrigin origin, int amount, object? accumulationGroup = null)
     {
         TargetId = targetId;
-        AttackerId = attackerId;
-        CategoryId = categoryId;
+        Origin = origin;
         Amount = amount;
+        AccumulationGroup = accumulationGroup;
     }
 
     public string TargetId { get; }
 
-    public string? AttackerId { get; }
+    public DamageOrigin Origin { get; }
 
-    public string? CategoryId { get; }
+    public string? AttackerId => Origin.AttackerId;
+
+    public string? CategoryId => Origin.CategoryId;
+
+    public IReadOnlyList<string> SourceTags => Origin.SourceTags;
 
     public int Amount { get; set; }
+
+    public object? AccumulationGroup { get; }
 }

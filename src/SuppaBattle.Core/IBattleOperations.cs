@@ -1,3 +1,5 @@
+using System.Collections.ObjectModel;
+
 namespace SuppaBattle.Core;
 
 public enum BattleTargetScope
@@ -74,6 +76,107 @@ public sealed record BattleTarget
     }
 }
 
+public sealed record DamageOrigin
+{
+    public static DamageOrigin None { get; } = new();
+
+    public DamageOrigin(
+        string? attackerId = null,
+        string? categoryId = null,
+        IEnumerable<string>? sourceTags = null)
+    {
+        AttackerId = NormalizeOptionalId(attackerId, nameof(attackerId));
+        CategoryId = NormalizeOptionalId(categoryId, nameof(categoryId));
+        SourceTags = NormalizeSourceTags(sourceTags);
+    }
+
+    public string? AttackerId { get; }
+
+    public string? CategoryId { get; }
+
+    public IReadOnlyList<string> SourceTags { get; }
+
+    public bool HasSourceTag(string tag)
+    {
+        var normalized = RulesetDefinition.RequireId(tag, nameof(tag));
+        return SourceTags.Contains(normalized, StringComparer.OrdinalIgnoreCase);
+    }
+
+    public bool Equals(DamageOrigin? other)
+    {
+        if (ReferenceEquals(this, other))
+        {
+            return true;
+        }
+
+        if (other is null)
+        {
+            return false;
+        }
+
+        if (!string.Equals(AttackerId, other.AttackerId, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(CategoryId, other.CategoryId, StringComparison.OrdinalIgnoreCase) ||
+            SourceTags.Count != other.SourceTags.Count)
+        {
+            return false;
+        }
+
+        for (var index = 0; index < SourceTags.Count; index++)
+        {
+            if (!other.SourceTags.Contains(SourceTags[index], StringComparer.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(AttackerId, StringComparer.OrdinalIgnoreCase);
+        hash.Add(CategoryId, StringComparer.OrdinalIgnoreCase);
+
+        var tagHash = 0;
+        for (var index = 0; index < SourceTags.Count; index++)
+        {
+            tagHash ^= StringComparer.OrdinalIgnoreCase.GetHashCode(SourceTags[index]);
+        }
+
+        hash.Add(tagHash);
+        return hash.ToHashCode();
+    }
+
+    private static string? NormalizeOptionalId(string? value, string paramName)
+    {
+        return value is null ? null : RulesetDefinition.RequireId(value, paramName);
+    }
+
+    private static IReadOnlyList<string> NormalizeSourceTags(IEnumerable<string>? sourceTags)
+    {
+        if (sourceTags is null)
+        {
+            return ReadOnlyCollection<string>.Empty;
+        }
+
+        var normalized = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var tag in sourceTags)
+        {
+            var id = RulesetDefinition.RequireId(tag, nameof(sourceTags));
+            if (seen.Add(id))
+            {
+                normalized.Add(id);
+            }
+        }
+
+        return normalized.Count == 0
+            ? ReadOnlyCollection<string>.Empty
+            : Array.AsReadOnly(normalized.ToArray());
+    }
+}
+
 public interface IBattleOperations
 {
     BattleState State { get; }
@@ -84,7 +187,7 @@ public interface IBattleOperations
 
     IReadOnlyList<CalculationTrace> Calculations { get; }
 
-    int DealDamage(string combatantId, int amount, string? sourceId = null);
+    int DealDamage(string combatantId, int amount, string? sourceId = null, DamageOrigin? origin = null);
 
     int Heal(string combatantId, int amount, string? sourceId = null);
 

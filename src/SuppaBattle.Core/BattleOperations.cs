@@ -30,9 +30,22 @@ internal sealed class BattleOperations : IBattleOperations
         return new ContextScope(this, previous);
     }
 
-    public int DealDamage(string combatantId, int amount, string? sourceId = null)
+    public int DealDamage(string combatantId, int amount, string? sourceId = null, DamageOrigin? origin = null)
+    {
+        return DealDamageCore(combatantId, amount, sourceId, origin, accumulationGroup: null);
+    }
+
+    internal DamageSequence BeginDamageSequence() => new(this);
+
+    private int DealDamageCore(
+        string combatantId,
+        int amount,
+        string? sourceId,
+        DamageOrigin? origin,
+        object? accumulationGroup)
     {
         var target = Runtime.State.GetCombatant(RulesetDefinition.RequireId(combatantId, nameof(combatantId)));
+        var effectiveOrigin = ResolveDamageOrigin(origin);
         if (target.IsDefeated)
         {
             return 0;
@@ -41,6 +54,7 @@ internal sealed class BattleOperations : IBattleOperations
         var applied = target.ApplyDamage(amount);
         if (applied > 0)
         {
+            Runtime.RecordDamageReceived(target.Id, effectiveOrigin, applied, accumulationGroup);
             EmitEvent(BattleEventKind.DamageApplied, target.Id, sourceId: sourceId, value: applied);
         }
 
@@ -50,6 +64,24 @@ internal sealed class BattleOperations : IBattleOperations
         }
 
         return applied;
+    }
+
+    private DamageOrigin ResolveDamageOrigin(DamageOrigin? origin)
+    {
+        if (origin is null)
+        {
+            return DamageOrigin.None;
+        }
+
+        if (origin.AttackerId is null)
+        {
+            return origin;
+        }
+
+        var attacker = Runtime.State.GetCombatant(origin.AttackerId);
+        return string.Equals(attacker.Id, origin.AttackerId, StringComparison.Ordinal)
+            ? origin
+            : new DamageOrigin(attacker.Id, origin.CategoryId, origin.SourceTags);
     }
 
     public int Heal(string combatantId, int amount, string? sourceId = null)
@@ -618,7 +650,7 @@ internal sealed class BattleOperations : IBattleOperations
 
         var recipient = ResolveTokenApplicationRecipient(blockerContext, target);
 
-        foreach (var (blocker, blockerOwnerId, blockerSideId, blockerToken, blockerTraitId, blockerSlotId) in
+        foreach (var (blocker, blockerOwnerId, blockerSideId, blockerToken, blockerTraitId, blockerSlotId, _) in
                  CollectTokenApplicationBlockers(target))
         {
             if (string.IsNullOrWhiteSpace(blocker.TokenTag) ||
@@ -635,6 +667,7 @@ internal sealed class BattleOperations : IBattleOperations
                 SourceToken = blockerToken,
                 SourceTraitId = blockerTraitId,
                 SourceSlotId = blockerSlotId,
+                SourceTechnique = null,
             };
 
             if (blocker.Guard is not null && !GuardEvaluator.Evaluate(blocker.Guard, enriched))
@@ -829,6 +862,21 @@ internal sealed class BattleOperations : IBattleOperations
             TokenScope.Field or TokenScope.Battle => targetScope == BattleTargetScope.Field,
             _ => false,
         };
+    }
+
+    internal sealed class DamageSequence
+    {
+        private readonly BattleOperations operations;
+
+        public DamageSequence(BattleOperations operations)
+        {
+            this.operations = operations;
+        }
+
+        public int DealDamage(string combatantId, int amount, string? sourceId = null, DamageOrigin? origin = null)
+        {
+            return operations.DealDamageCore(combatantId, amount, sourceId, origin, accumulationGroup: this);
+        }
     }
 
     internal readonly struct ContextScope : IDisposable

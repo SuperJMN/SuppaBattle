@@ -359,7 +359,8 @@ public sealed class BattleEngine
         var technique = action.Technique!;
         ApplyEffects(EffectPhase.DetermineHitCount, context, includeTechnique: true);
 
-        TurnDamageRecord? actionDamageRecord = null;
+        var damageOrigin = new DamageOrigin(user.Id, NormalizeOptionalOriginId(technique.CategoryId));
+        var damageSequence = operations.BeginDamageSequence();
         for (var hit = 1; hit <= Math.Clamp(context.HitCount, 1, MaximumHitCount); hit++)
         {
             if (target.IsDefeated)
@@ -418,20 +419,9 @@ public sealed class BattleEngine
                 modifiers,
                 hit));
 
-            var applied = operations.DealDamage(target.Id, finalDamage, technique.Id);
+            var applied = damageSequence.DealDamage(target.Id, finalDamage, technique.Id, damageOrigin);
             operations.Runtime.LastDamage = applied;
             context.DamageDealt = SaturatingAddInt32(context.DamageDealt, applied);
-            if (applied > 0)
-            {
-                if (actionDamageRecord is null)
-                {
-                    actionDamageRecord = operations.Runtime.RecordDamageReceived(target.Id, user.Id, technique.CategoryId, applied);
-                }
-                else
-                {
-                    operations.Runtime.UpdateDamageRecord(actionDamageRecord, context.DamageDealt);
-                }
-            }
 
             ApplyEffects(EffectPhase.AfterHit, context, includeTechnique: true);
             if (applied == 0 && finalDamage == 0)
@@ -689,7 +679,7 @@ public sealed class BattleEngine
         var deferredCleanups = new List<PendingSwitchOutCleanup>();
         try
         {
-            foreach (var (atom, sourceOwnerId, sourceSideId, sourceToken, sourceTraitId, sourceSlotId) in effects)
+            foreach (var (atom, sourceOwnerId, sourceSideId, sourceToken, sourceTraitId, sourceSlotId, sourceTechnique) in effects)
             {
                 if (atom.Kind == AtomKind.BlockTokenApplication)
                 {
@@ -703,6 +693,7 @@ public sealed class BattleEngine
                     SourceToken = sourceToken,
                     SourceTraitId = sourceTraitId,
                     SourceSlotId = sourceSlotId,
+                    SourceTechnique = sourceTechnique,
                 };
 
                 if (atom.Guard is not null && !GuardEvaluator.Evaluate(atom.Guard, enriched))
@@ -777,7 +768,7 @@ public sealed class BattleEngine
         {
             effects.AddRange(technique.Effects
                 .Where(x => x.Phase == phase)
-                .Select(x => new ResolvedEffectAtom(x, context.User.Id, context.User.SideId, null, null, null)));
+                .Select(x => new ResolvedEffectAtom(x, context.User.Id, context.User.SideId, null, null, null, technique)));
         }
 
         foreach (var combatant in context.Runtime.State.Combatants)
@@ -1094,23 +1085,41 @@ public sealed class BattleEngine
         }
 
         var damage = FloorToInt32(FormulaEvaluator.Evaluate(atom.Amount, context));
-        var applied = context.Operations.DealDamage(target.Id, damage, atom.TokenId ?? SourceId(context));
-        if (applied > 0)
+        var origin = CreateDirectDamageOrigin(context, target);
+        context.Operations.DealDamage(target.Id, damage, atom.TokenId ?? SourceId(context), origin);
+    }
+
+    private static DamageOrigin CreateDirectDamageOrigin(RuleExecutionContext context, CombatantState target)
+    {
+        if (context.SourceTechnique is { } technique)
         {
-            var isDirectTechniqueAttack = context.SourceToken is null &&
-                                          context.SourceTraitId is null &&
-                                          context.Action.Technique is not null;
-            var attackerId = isDirectTechniqueAttack
-                ? context.User.Id
-                : context.SourceToken is not null
-                    ? context.SourceToken.SourceOwnerId ?? context.SourceOwnerId
-                    : context.SourceOwnerId;
-            var categoryId = isDirectTechniqueAttack &&
-                             !string.Equals(target.Id, context.User.Id, StringComparison.OrdinalIgnoreCase)
-                ? context.Action.Technique!.CategoryId
-                : null;
-            context.Runtime.RecordDamageReceived(target.Id, attackerId, categoryId, applied);
+            var categoryId = string.Equals(target.Id, context.User.Id, StringComparison.OrdinalIgnoreCase)
+                ? null
+                : NormalizeOptionalOriginId(technique.CategoryId);
+            return new DamageOrigin(context.User.Id, categoryId);
         }
+
+        var attackerId = context.SourceToken is not null
+            ? ResolveOptionalCombatantId(context.Runtime.State, context.SourceToken.SourceOwnerId) ??
+              ResolveOptionalCombatantId(context.Runtime.State, context.SourceOwnerId)
+            : ResolveOptionalCombatantId(context.Runtime.State, context.SourceOwnerId);
+        return new DamageOrigin(attackerId);
+    }
+
+    private static string? NormalizeOptionalOriginId(string? value)
+    {
+        return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    }
+
+    private static string? ResolveOptionalCombatantId(BattleState state, string? candidateId)
+    {
+        var normalized = NormalizeOptionalOriginId(candidateId);
+        if (normalized is null)
+        {
+            return null;
+        }
+
+        return state.Combatants.FirstOrDefault(c => string.Equals(c.Id, normalized, StringComparison.OrdinalIgnoreCase))?.Id;
     }
 
     private static void ApplyHealing(EffectAtom atom, RuleExecutionContext context)
@@ -1480,7 +1489,8 @@ internal sealed record ResolvedEffectAtom(
     string? SourceSideId,
     StateToken? SourceToken,
     string? SourceTraitId,
-    string? SourceSlotId);
+    string? SourceSlotId,
+    TechniqueDefinition? SourceTechnique = null);
 
 internal sealed record RuleExecutionContext(
     BattleOperations Operations,
@@ -1492,7 +1502,8 @@ internal sealed record RuleExecutionContext(
     string? SourceSideId,
     StateToken? SourceToken,
     string? SourceTraitId = null,
-    string? SourceSlotId = null)
+    string? SourceSlotId = null,
+    TechniqueDefinition? SourceTechnique = null)
 {
     public BattleRuntime Runtime => Operations.Runtime;
 

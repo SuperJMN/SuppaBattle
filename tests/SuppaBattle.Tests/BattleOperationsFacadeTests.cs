@@ -768,6 +768,611 @@ public sealed class BattleOperationsFacadeTests
         Assert.Equal(PropertyValue.FromNumber(1), result.State.GetCombatant("alpha").GetProperty("hits"));
     }
 
+    [Fact]
+    public void Facade_DealDamage_without_origin_records_unfiltered_damage_history_visible_to_guards_and_formulas()
+    {
+        var rules = TestRules.BasicBuilder()
+            .AddTraitSlot(new TraitSlotDefinition("passive"))
+            .AddTrait(new TraitDefinition("entry-probe", "passive")
+            {
+                Effects =
+                [
+                    EffectAtom.SetProperty(EffectPhase.SwitchIn, ActorSelector.OpponentActive, "sawAny", PropertyValue.FromBoolean(true))
+                        .When(GuardExpression.All(
+                            GuardExpression.SourceOwnerIsTarget(),
+                            GuardExpression.ActorTookDamageThisTurn(ActorSelector.OpponentActive))),
+                    EffectAtom.SetProperty(EffectPhase.SwitchIn, ActorSelector.OpponentActive, "sawMelee", PropertyValue.FromBoolean(true))
+                        .When(GuardExpression.All(
+                            GuardExpression.SourceOwnerIsTarget(),
+                            GuardExpression.ActorTookDamageThisTurn(ActorSelector.OpponentActive, "melee"))),
+                    EffectAtom.SetProperty(
+                        EffectPhase.SwitchIn,
+                        ActorSelector.OpponentActive,
+                        "lastAny",
+                        FormulaExpression.LastDamageReceived(ActorSelector.OpponentActive))
+                        .When(GuardExpression.SourceOwnerIsTarget()),
+                    EffectAtom.SetProperty(
+                        EffectPhase.SwitchIn,
+                        ActorSelector.OpponentActive,
+                        "lastMelee",
+                        FormulaExpression.LastDamageReceived(ActorSelector.OpponentActive, "melee"))
+                        .When(GuardExpression.SourceOwnerIsTarget()),
+                ],
+            })
+            .Build();
+
+        var state = BattleState.Create(
+            [
+                TestCombatant.Create("alpha", "left", ["neutral"], ["jab"], health: 100),
+                TestCombatant.Create(
+                    "gamma",
+                    "left",
+                    ["neutral"],
+                    ["jab"],
+                    health: 100,
+                    traitsBySlot: new Dictionary<string, string> { ["passive"] = "entry-probe" }),
+                TestCombatant.Create("beta", "right", ["neutral"], ["jab"], health: 100),
+            ],
+            ["left", "right"]);
+
+        var operations = new BattleEngine(rules, new SequenceRandomSource([0])).CreateOperations(state);
+
+        // Zero and negative damage must not record history.
+        Assert.Equal(0, operations.DealDamage("beta", 0, "glancing"));
+        Assert.Equal(0, operations.DealDamage("beta", -10, "negative"));
+        Assert.Equal(15, operations.DealDamage("beta", 15, "unattributed"));
+
+        // Trigger SwitchIn on the same operations session so guards/formulas inspect live turn history.
+        Assert.True(operations.ForceSwitch("alpha"));
+
+        var beta = state.GetCombatant("beta");
+        Assert.Equal(PropertyValue.FromBoolean(true), beta.GetProperty("sawAny"));
+        Assert.Null(beta.GetProperty("sawMelee"));
+        Assert.Equal(PropertyValue.FromNumber(15m), beta.GetProperty("lastAny"));
+        Assert.Equal(PropertyValue.FromNumber(0m), beta.GetProperty("lastMelee"));
+    }
+
+    [Fact]
+    public void DamageOrigin_normalizes_trims_deduplicates_tags_and_compares_case_insensitively()
+    {
+        Assert.Null(DamageOrigin.None.AttackerId);
+        Assert.Null(DamageOrigin.None.CategoryId);
+        Assert.Empty(DamageOrigin.None.SourceTags);
+        Assert.Equal(DamageOrigin.None, new DamageOrigin(null, null, []));
+        Assert.Equal(DamageOrigin.None.GetHashCode(), new DamageOrigin().GetHashCode());
+
+        var first = new DamageOrigin(" alpha ", " melee ", [" recoil ", "RECOIL", "indirect"]);
+        var second = new DamageOrigin("ALPHA", "MELEE", ["INDIRECT", "Recoil"]);
+        var differentCategory = new DamageOrigin("alpha", "ranged", ["recoil", "indirect"]);
+        var differentTag = new DamageOrigin("alpha", "melee", ["recoil", "hazard"]);
+
+        Assert.Equal("alpha", first.AttackerId);
+        Assert.Equal("melee", first.CategoryId);
+        Assert.Equal(["recoil", "indirect"], first.SourceTags);
+        Assert.True(first.HasSourceTag("RECOIL"));
+        Assert.True(first.HasSourceTag(" indirect "));
+        Assert.False(first.HasSourceTag("hazard"));
+
+        Assert.Equal(first, second);
+        Assert.Equal(first.GetHashCode(), second.GetHashCode());
+        Assert.NotEqual(first, differentCategory);
+        Assert.NotEqual(first, differentTag);
+
+        var copy = first with { };
+        Assert.Equal(first, copy);
+        Assert.Equal(first.GetHashCode(), copy.GetHashCode());
+
+        Assert.Throws<NotSupportedException>(() => ((IList<string>)first.SourceTags).Add("tampered"));
+        Assert.Throws<ArgumentException>(() => new DamageOrigin(attackerId: " "));
+        Assert.Throws<ArgumentException>(() => new DamageOrigin(categoryId: " "));
+        Assert.Throws<ArgumentException>(() => new DamageOrigin(sourceTags: ["recoil", " "]));
+        Assert.Throws<ArgumentException>(() => new DamageOrigin(sourceTags: [null!]));
+        Assert.Throws<ArgumentException>(() => first.HasSourceTag(" "));
+    }
+
+    [Fact]
+    public void Facade_DealDamage_with_origin_is_visible_to_ActorTookDamageThisTurn_and_LastDamageReceived_without_extra_code()
+    {
+        var rules = TestRules.BasicBuilder()
+            .AddTraitSlot(new TraitSlotDefinition("passive"))
+            .AddToken(new TokenDefinition("mark", TokenScope.Combatant) { Tags = ["affliction"] })
+            .AddTrait(new TraitDefinition("reactive-ward", "passive")
+            {
+                Effects =
+                [
+                    EffectAtom.BlockTokenApplication(EffectPhase.AfterAction, ActorSelector.SourceOwner, "affliction")
+                        .When(GuardExpression.ActorTookDamageThisTurn(ActorSelector.SourceOwner, "melee")),
+                ],
+            })
+            .AddTrait(new TraitDefinition("entry-probe", "passive")
+            {
+                Effects =
+                [
+                    EffectAtom.SetProperty(EffectPhase.SwitchIn, ActorSelector.OpponentActive, "sawAny", PropertyValue.FromBoolean(true))
+                        .When(GuardExpression.All(
+                            GuardExpression.SourceOwnerIsTarget(),
+                            GuardExpression.ActorTookDamageThisTurn(ActorSelector.OpponentActive))),
+                    EffectAtom.SetProperty(EffectPhase.SwitchIn, ActorSelector.OpponentActive, "sawMelee", PropertyValue.FromBoolean(true))
+                        .When(GuardExpression.All(
+                            GuardExpression.SourceOwnerIsTarget(),
+                            GuardExpression.ActorTookDamageThisTurn(ActorSelector.OpponentActive, "melee"))),
+                    EffectAtom.SetProperty(EffectPhase.SwitchIn, ActorSelector.OpponentActive, "sawRanged", PropertyValue.FromBoolean(true))
+                        .When(GuardExpression.All(
+                            GuardExpression.SourceOwnerIsTarget(),
+                            GuardExpression.ActorTookDamageThisTurn(ActorSelector.OpponentActive, "ranged"))),
+                    EffectAtom.SetProperty(
+                        EffectPhase.SwitchIn,
+                        ActorSelector.OpponentActive,
+                        "lastAny",
+                        FormulaExpression.LastDamageReceived(ActorSelector.OpponentActive))
+                        .When(GuardExpression.SourceOwnerIsTarget()),
+                    EffectAtom.SetProperty(
+                        EffectPhase.SwitchIn,
+                        ActorSelector.OpponentActive,
+                        "lastMelee",
+                        FormulaExpression.LastDamageReceived(ActorSelector.OpponentActive, "melee"))
+                        .When(GuardExpression.SourceOwnerIsTarget()),
+                    EffectAtom.SetProperty(
+                        EffectPhase.SwitchIn,
+                        ActorSelector.OpponentActive,
+                        "lastRanged",
+                        FormulaExpression.LastDamageReceived(ActorSelector.OpponentActive, "ranged"))
+                        .When(GuardExpression.SourceOwnerIsTarget()),
+                ],
+            })
+            .Build();
+
+        var state = BattleState.Create(
+            [
+                TestCombatant.Create("alpha", "left", ["neutral"], ["jab"], health: 100),
+                TestCombatant.Create(
+                    "gamma",
+                    "left",
+                    ["neutral"],
+                    ["jab"],
+                    health: 100,
+                    traitsBySlot: new Dictionary<string, string> { ["passive"] = "entry-probe" }),
+                TestCombatant.Create(
+                    "beta",
+                    "right",
+                    ["neutral"],
+                    ["jab"],
+                    health: 100,
+                    traitsBySlot: new Dictionary<string, string> { ["passive"] = "reactive-ward" }),
+            ],
+            ["left", "right"]);
+
+        var operations = new BattleEngine(rules, new SequenceRandomSource([0])).CreateOperations(state);
+
+        // Before taking melee damage, reactive-ward does not block.
+        Assert.True(operations.ApplyToken(BattleTarget.Combatant("beta"), "mark", sourceOwnerId: "alpha", sourceId: "hex-1"));
+        Assert.True(operations.ClearToken(BattleTarget.Combatant("beta"), "mark", "cleanse"));
+
+        // Deal damage solely through IBattleOperations.DealDamage with explicit origin.
+        var origin = new DamageOrigin(attackerId: "ALPHA", categoryId: "melee", sourceTags: ["direct", "script"]);
+        Assert.Equal(24, operations.DealDamage("beta", 24, "facade-strike", origin));
+
+        // Guard on BlockTokenApplication now sees beta's melee damage without any extra recording step.
+        Assert.False(operations.ApplyToken(BattleTarget.Combatant("beta"), "mark", sourceOwnerId: "alpha", sourceId: "hex-2"));
+        Assert.False(state.GetCombatant("beta").HasToken("mark"));
+
+        // SwitchIn probe on the same operations session verifies both guards and LastDamageReceived formulas.
+        Assert.True(operations.ForceSwitch("alpha"));
+
+        var beta = state.GetCombatant("beta");
+        Assert.Equal(PropertyValue.FromBoolean(true), beta.GetProperty("sawAny"));
+        Assert.Equal(PropertyValue.FromBoolean(true), beta.GetProperty("sawMelee"));
+        Assert.Null(beta.GetProperty("sawRanged"));
+        Assert.Equal(PropertyValue.FromNumber(24m), beta.GetProperty("lastAny"));
+        Assert.Equal(PropertyValue.FromNumber(24m), beta.GetProperty("lastMelee"));
+        Assert.Equal(PropertyValue.FromNumber(0m), beta.GetProperty("lastRanged"));
+    }
+
+    [Fact]
+    public void Facade_DealDamage_records_capped_lethal_damage_and_ignores_overkill_on_defeated_target()
+    {
+        var rules = TestRules.BasicBuilder()
+            .AddTraitSlot(new TraitSlotDefinition("passive"))
+            .AddTrait(new TraitDefinition("entry-probe", "passive")
+            {
+                Effects =
+                [
+                    EffectAtom.SetProperty(EffectPhase.SwitchIn, ActorSelector.User, "betaSawRanged", PropertyValue.FromBoolean(true))
+                        .When(GuardExpression.All(
+                            GuardExpression.SourceOwnerIsTarget(),
+                            GuardExpression.ActorTookDamageThisTurn(ActorSelector.OpponentActive, "ranged"))),
+                    EffectAtom.SetProperty(EffectPhase.SwitchIn, ActorSelector.User, "betaSawMelee", PropertyValue.FromBoolean(true))
+                        .When(GuardExpression.All(
+                            GuardExpression.SourceOwnerIsTarget(),
+                            GuardExpression.ActorTookDamageThisTurn(ActorSelector.OpponentActive, "melee"))),
+                    EffectAtom.SetProperty(
+                        EffectPhase.SwitchIn,
+                        ActorSelector.User,
+                        "betaLastAny",
+                        FormulaExpression.LastDamageReceived(ActorSelector.OpponentActive))
+                        .When(GuardExpression.SourceOwnerIsTarget()),
+                    EffectAtom.SetProperty(
+                        EffectPhase.SwitchIn,
+                        ActorSelector.User,
+                        "betaLastRanged",
+                        FormulaExpression.LastDamageReceived(ActorSelector.OpponentActive, "ranged"))
+                        .When(GuardExpression.SourceOwnerIsTarget()),
+                ],
+            })
+            .Build();
+
+        var state = BattleState.Create(
+            [
+                TestCombatant.Create("alpha", "left", ["neutral"], ["jab"], health: 100),
+                TestCombatant.Create(
+                    "gamma",
+                    "left",
+                    ["neutral"],
+                    ["jab"],
+                    health: 100,
+                    traitsBySlot: new Dictionary<string, string> { ["passive"] = "entry-probe" }),
+                TestCombatant.Create("beta", "right", ["neutral"], ["jab"], health: 25),
+            ],
+            ["left", "right"]);
+
+        var operations = new BattleEngine(rules, new SequenceRandomSource([0])).CreateOperations(state);
+
+        // Lethal hit deals 25 (capped from 100); overkill on defeated target returns 0 and records nothing.
+        Assert.Equal(25, operations.DealDamage("beta", 100, "finisher", new DamageOrigin("alpha", "ranged")));
+        Assert.True(state.GetCombatant("beta").IsDefeated);
+        Assert.Equal(0, operations.DealDamage("beta", 10, "overkill", new DamageOrigin("alpha", "melee")));
+
+        Assert.True(operations.ForceSwitch("alpha"));
+
+        var alpha = state.GetCombatant("alpha");
+        Assert.Equal(PropertyValue.FromBoolean(true), alpha.GetProperty("betaSawRanged"));
+        Assert.Null(alpha.GetProperty("betaSawMelee"));
+        Assert.Equal(PropertyValue.FromNumber(25m), alpha.GetProperty("betaLastAny"));
+        Assert.Equal(PropertyValue.FromNumber(25m), alpha.GetProperty("betaLastRanged"));
+    }
+
+    [Fact]
+    public void DealDamage_rejects_unknown_attackerId_in_origin_without_mutating_health_events_or_history()
+    {
+        var rules = TestRules.BasicBuilder()
+            .AddTraitSlot(new TraitSlotDefinition("passive"))
+            .AddTrait(new TraitDefinition("entry-probe", "passive")
+            {
+                Effects =
+                [
+                    EffectAtom.SetProperty(EffectPhase.SwitchIn, ActorSelector.OpponentActive, "sawAny", PropertyValue.FromBoolean(true))
+                        .When(GuardExpression.All(
+                            GuardExpression.SourceOwnerIsTarget(),
+                            GuardExpression.ActorTookDamageThisTurn(ActorSelector.OpponentActive))),
+                ],
+            })
+            .Build();
+
+        var state = BattleState.Create(
+            [
+                TestCombatant.Create("alpha", "left", ["neutral"], ["jab"], health: 100),
+                TestCombatant.Create(
+                    "gamma",
+                    "left",
+                    ["neutral"],
+                    ["jab"],
+                    health: 100,
+                    traitsBySlot: new Dictionary<string, string> { ["passive"] = "entry-probe" }),
+                TestCombatant.Create("beta", "right", ["neutral"], ["jab"], health: 100),
+            ],
+            ["left", "right"]);
+
+        var operations = new BattleEngine(rules, new SequenceRandomSource([0])).CreateOperations(state);
+
+        Assert.Throws<InvalidOperationException>(() =>
+            operations.DealDamage("beta", 20, "bad-origin", new DamageOrigin(attackerId: "ghost", categoryId: "melee")));
+
+        Assert.Equal(100, state.GetCombatant("beta").CurrentHealth);
+        Assert.Empty(operations.Events);
+
+        Assert.True(operations.ForceSwitch("alpha"));
+        Assert.Null(state.GetCombatant("beta").GetProperty("sawAny"));
+
+        // Unknown attackerId is still rejected upfront even when the target is already defeated.
+        Assert.True(operations.Defeat("beta", "test-ko"));
+        Assert.Throws<InvalidOperationException>(() =>
+            operations.DealDamage("beta", 10, "bad-origin-defeated", new DamageOrigin(attackerId: "ghost")));
+    }
+
+    [Fact]
+    public void MultiHit_attack_with_interleaved_AfterHit_direct_damage_preserves_accumulated_total_and_isolates_later_hits()
+    {
+        var rules = TestRules.BasicBuilder()
+            .AddTraitSlot(new TraitSlotDefinition("passive"))
+            .AddTrait(new TraitDefinition("after-hit-chip", "passive")
+            {
+                Effects =
+                [
+                    EffectAtom.DealDamage(EffectPhase.AfterHit, ActorSelector.Target, FormulaExpression.Constant(4m))
+                        .When(GuardExpression.SourceOwnerIsUser()),
+                ],
+            })
+            .AddTechnique(new TechniqueDefinition("melee-flurry")
+            {
+                DisplayName = "Melee Flurry",
+                CategoryId = "melee",
+                Power = 10,
+                Accuracy = 100,
+                Effects =
+                [
+                    EffectAtom.SetHitCount(EffectPhase.DetermineHitCount, FormulaExpression.Constant(3m)),
+                ],
+            })
+            .AddTechnique(new TechniqueDefinition("melee-flurry-plus-followup")
+            {
+                DisplayName = "Melee Flurry Plus Followup",
+                CategoryId = "melee",
+                Power = 10,
+                Accuracy = 100,
+                Effects =
+                [
+                    EffectAtom.SetHitCount(EffectPhase.DetermineHitCount, FormulaExpression.Constant(3m)),
+                    EffectAtom.DealDamage(EffectPhase.AfterAction, ActorSelector.Target, FormulaExpression.Constant(7m)),
+                ],
+            })
+            .AddTechnique(new TechniqueDefinition("inspect-damage")
+            {
+                DisplayName = "Inspect Damage",
+                CategoryId = "utility",
+                Power = 0,
+                Accuracy = 100,
+                Effects =
+                [
+                    EffectAtom.SetProperty(
+                        EffectPhase.AfterAction,
+                        ActorSelector.User,
+                        "lastAny",
+                        FormulaExpression.LastDamageReceived(ActorSelector.User)),
+                    EffectAtom.SetProperty(
+                        EffectPhase.AfterAction,
+                        ActorSelector.User,
+                        "lastMelee",
+                        FormulaExpression.LastDamageReceived(ActorSelector.User, "melee")),
+                ],
+            })
+            .Build();
+
+        var engine = new BattleEngine(rules, new SequenceRandomSource([0]));
+
+        // 1. 3x10 melee hits interleaved with 3x4 trait chip damage on the same target:
+        //    melee history accumulates to 30 without absorbing trait chip, while latest unfiltered hit is the final 4-damage chip.
+        var interleavedState = BattleState.Create(
+            [
+                TestCombatant.Create(
+                    "alpha",
+                    "left",
+                    ["neutral"],
+                    ["melee-flurry"],
+                    health: 200,
+                    force: 20,
+                    guard: 20,
+                    speed: 20,
+                    traitsBySlot: new Dictionary<string, string> { ["passive"] = "after-hit-chip" }),
+                TestCombatant.Create("beta", "right", ["neutral"], ["inspect-damage"], health: 200, force: 20, guard: 20, speed: 10),
+            ],
+            ["left", "right"]);
+
+        var interleavedResult = engine.ExecuteRound(
+            interleavedState,
+            TurnChoice.UseTechnique("alpha", "melee-flurry", "beta"),
+            TurnChoice.UseTechnique("beta", "inspect-damage", "alpha"));
+
+        var betaAfterInterleaved = interleavedResult.State.GetCombatant("beta");
+        Assert.Equal(158, betaAfterInterleaved.CurrentHealth); // 200 - (3*10 + 3*4)
+        Assert.Equal(PropertyValue.FromNumber(30m), betaAfterInterleaved.GetProperty("lastMelee"));
+        Assert.Equal(PropertyValue.FromNumber(4m), betaAfterInterleaved.GetProperty("lastAny"));
+
+        // 2. A separate AfterAction DealDamage from the same melee technique creates a new record (7),
+        //    rather than merging into the multi-hit sequence's 30.
+        var followupState = BattleState.Create(
+            [
+                TestCombatant.Create("alpha", "left", ["neutral"], ["melee-flurry-plus-followup"], health: 200, force: 20, guard: 20, speed: 20),
+                TestCombatant.Create("beta", "right", ["neutral"], ["inspect-damage"], health: 200, force: 20, guard: 20, speed: 10),
+            ],
+            ["left", "right"]);
+
+        var followupResult = engine.ExecuteRound(
+            followupState,
+            TurnChoice.UseTechnique("alpha", "melee-flurry-plus-followup", "beta"),
+            TurnChoice.UseTechnique("beta", "inspect-damage", "alpha"));
+
+        var betaAfterFollowup = followupResult.State.GetCombatant("beta");
+        Assert.Equal(163, betaAfterFollowup.CurrentHealth); // 200 - (3*10 + 7)
+        Assert.Equal(PropertyValue.FromNumber(7m), betaAfterFollowup.GetProperty("lastMelee"));
+        Assert.Equal(PropertyValue.FromNumber(7m), betaAfterFollowup.GetProperty("lastAny"));
+    }
+
+    [Fact]
+    public void DamageAndFailAction_from_token_records_unfiltered_damage_without_technique_category()
+    {
+        var rules = TestRules.BasicBuilder()
+            .AddToken(new TokenDefinition("daze", TokenScope.Combatant)
+            {
+                Effects =
+                [
+                    EffectAtom.DamageAndFailAction(
+                        EffectPhase.BeforeAction,
+                        ActorSelector.User,
+                        FormulaExpression.Constant(9m),
+                        "daze.self-hit")
+                        .When(GuardExpression.SourceOwnerIsUser()),
+                ],
+            })
+            .AddToken(new TokenDefinition("end-probe", TokenScope.Combatant)
+            {
+                Effects =
+                [
+                    EffectAtom.SetProperty(EffectPhase.EndRound, ActorSelector.User, "sawAny", PropertyValue.FromBoolean(true))
+                        .When(GuardExpression.ActorTookDamageThisTurn(ActorSelector.User)),
+                    EffectAtom.SetProperty(EffectPhase.EndRound, ActorSelector.User, "sawMelee", PropertyValue.FromBoolean(true))
+                        .When(GuardExpression.ActorTookDamageThisTurn(ActorSelector.User, "melee")),
+                    EffectAtom.SetProperty(
+                        EffectPhase.EndRound,
+                        ActorSelector.User,
+                        "lastAny",
+                        FormulaExpression.LastDamageReceived(ActorSelector.User)),
+                ],
+            })
+            .Build();
+
+        var state = BattleState.Create(
+            [
+                TestCombatant.Create("alpha", "left", ["neutral"], ["jab"], health: 100, speed: 20)
+                    .AddToken("daze")
+                    .AddToken("end-probe"),
+                TestCombatant.Create("beta", "right", ["neutral"], ["jab"], health: 100, speed: 10),
+            ],
+            ["left", "right"]);
+
+        var result = new BattleEngine(rules, new SequenceRandomSource([0])).ExecuteRound(
+            state,
+            TurnChoice.UseTechnique("alpha", "jab", "beta"));
+
+        var alpha = result.State.GetCombatant("alpha");
+        Assert.Equal(91, alpha.CurrentHealth);
+        Assert.Equal(PropertyValue.FromBoolean(true), alpha.GetProperty("sawAny"));
+        Assert.Null(alpha.GetProperty("sawMelee"));
+        Assert.Equal(PropertyValue.FromNumber(9m), alpha.GetProperty("lastAny"));
+    }
+
+    [Fact]
+    public void Engine_damage_paths_normalize_blank_technique_categories_and_unmatched_seeded_token_owners_without_throwing()
+    {
+        var rules = new RulesetBuilder("blank-category-rules")
+            .AddAffinity("neutral")
+            .WithStatSchema(new StatSchema(
+                "vitality",
+                "tempo",
+                new Dictionary<string, string> { ["default"] = "force" },
+                new Dictionary<string, string> { ["default"] = "guard" }))
+            .WithDamageModel(DamageModel.PowerPlusStatDelta(criticalMultiplier: 1.5m))
+            .AddTechnique(new TechniqueDefinition("blank-flurry")
+            {
+                DisplayName = "Blank Flurry",
+                CategoryId = " ",
+                Power = 10,
+                Accuracy = 100,
+                Effects =
+                [
+                    EffectAtom.SetHitCount(EffectPhase.DetermineHitCount, FormulaExpression.Constant(2m)),
+                ],
+            })
+            .AddTechnique(new TechniqueDefinition("blank-direct")
+            {
+                DisplayName = "Blank Direct",
+                CategoryId = "",
+                Power = 0,
+                Accuracy = 100,
+                Effects =
+                [
+                    EffectAtom.DealDamage(EffectPhase.AfterAction, ActorSelector.Target, FormulaExpression.Constant(11m)),
+                ],
+            })
+            .AddTechnique(new TechniqueDefinition("inspect-damage")
+            {
+                DisplayName = "Inspect Damage",
+                CategoryId = "utility",
+                Power = 0,
+                Accuracy = 100,
+                Effects =
+                [
+                    EffectAtom.SetProperty(EffectPhase.AfterAction, ActorSelector.User, "sawAny", PropertyValue.FromBoolean(true))
+                        .When(GuardExpression.ActorTookDamageThisTurn(ActorSelector.User)),
+                    EffectAtom.SetProperty(EffectPhase.AfterAction, ActorSelector.User, "sawDefault", PropertyValue.FromBoolean(true))
+                        .When(GuardExpression.ActorTookDamageThisTurn(ActorSelector.User, "default")),
+                    EffectAtom.SetProperty(
+                        EffectPhase.AfterAction,
+                        ActorSelector.User,
+                        "lastAny",
+                        FormulaExpression.LastDamageReceived(ActorSelector.User)),
+                ],
+            })
+            .AddToken(new TokenDefinition("seeded-hazard", TokenScope.Side)
+            {
+                Effects =
+                [
+                    EffectAtom.DealDamage(EffectPhase.SwitchIn, ActorSelector.Incoming, FormulaExpression.Constant(6m))
+                        .When(GuardExpression.SourceSideIsTargetSide()),
+                ],
+            })
+            .AddToken(new TokenDefinition("end-probe", TokenScope.Combatant)
+            {
+                Effects =
+                [
+                    EffectAtom.SetProperty(
+                        EffectPhase.EndRound,
+                        ActorSelector.User,
+                        "endLastAny",
+                        FormulaExpression.LastDamageReceived(ActorSelector.User)),
+                ],
+            })
+            .Build();
+
+        var engine = new BattleEngine(rules, new SequenceRandomSource([0]));
+
+        // 1. Multi-hit damaging technique with blank CategoryId resolves and accumulates unfiltered history (2x10 = 20).
+        var flurryState = BattleState.Create(
+            [
+                TestCombatant.Create("alpha", "left", ["neutral"], ["blank-flurry"], health: 100, force: 20, guard: 20, speed: 20),
+                TestCombatant.Create("beta", "right", ["neutral"], ["inspect-damage"], health: 100, force: 20, guard: 20, speed: 10),
+            ],
+            ["left", "right"]);
+
+        var flurryResult = engine.ExecuteRound(
+            flurryState,
+            TurnChoice.UseTechnique("alpha", "blank-flurry", "beta"),
+            TurnChoice.UseTechnique("beta", "inspect-damage", "alpha"));
+
+        var betaAfterFlurry = flurryResult.State.GetCombatant("beta");
+        Assert.Equal(80, betaAfterFlurry.CurrentHealth);
+        Assert.Equal(PropertyValue.FromBoolean(true), betaAfterFlurry.GetProperty("sawAny"));
+        Assert.Null(betaAfterFlurry.GetProperty("sawDefault"));
+        Assert.Equal(PropertyValue.FromNumber(20m), betaAfterFlurry.GetProperty("lastAny"));
+
+        // 2. Non-self DealDamage atom from a technique with empty CategoryId resolves and records unfiltered history (11).
+        var directState = BattleState.Create(
+            [
+                TestCombatant.Create("alpha", "left", ["neutral"], ["blank-direct"], health: 100, force: 20, guard: 20, speed: 20),
+                TestCombatant.Create("beta", "right", ["neutral"], ["inspect-damage"], health: 100, force: 20, guard: 20, speed: 10),
+            ],
+            ["left", "right"]);
+
+        var directResult = engine.ExecuteRound(
+            directState,
+            TurnChoice.UseTechnique("alpha", "blank-direct", "beta"),
+            TurnChoice.UseTechnique("beta", "inspect-damage", "alpha"));
+
+        var betaAfterDirect = directResult.State.GetCombatant("beta");
+        Assert.Equal(89, betaAfterDirect.CurrentHealth);
+        Assert.Equal(PropertyValue.FromBoolean(true), betaAfterDirect.GetProperty("sawAny"));
+        Assert.Null(betaAfterDirect.GetProperty("sawDefault"));
+        Assert.Equal(PropertyValue.FromNumber(11m), betaAfterDirect.GetProperty("lastAny"));
+
+        // 3. Host-seeded token with an external/non-combatant SourceOwnerId deals direct damage without throwing.
+        var seededTokenState = BattleState.Create(
+            [
+                TestCombatant.Create("alpha", "left", ["neutral"], ["inspect-damage"], health: 100, speed: 20),
+                TestCombatant.Create("gamma", "left", ["neutral"], ["inspect-damage"], health: 100, speed: 20)
+                    .AddToken("end-probe"),
+                TestCombatant.Create("beta", "right", ["neutral"], ["inspect-damage"], health: 100, speed: 10),
+            ],
+            ["left", "right"]);
+        seededTokenState.GetSide("left").Tokens.Add(new StateToken("seeded-hazard", sourceOwnerId: "external-setter"));
+
+        var seededResult = engine.ExecuteRound(
+            seededTokenState,
+            TurnChoice.Switch("alpha", "gamma"));
+
+        var gammaAfterSeeded = seededResult.State.GetCombatant("gamma");
+        Assert.Equal(94, gammaAfterSeeded.CurrentHealth);
+        Assert.Equal(PropertyValue.FromNumber(6m), gammaAfterSeeded.GetProperty("endLastAny"));
+    }
+
     private sealed class CountingRandomSource(int seed) : IRandomSource
     {
         private readonly SeededRandomSource inner = new(seed);
