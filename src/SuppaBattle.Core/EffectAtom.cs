@@ -9,6 +9,8 @@ public sealed class EffectAtom
 
     public AtomKind Kind { get; init; }
 
+    public EffectExecutionStage ExecutionStage => BattleEngine.GetExecutionStage(Kind);
+
     public ActorSelector Target { get; init; } = ActorSelector.Target;
 
     public ActorSelector? SourceActor { get; init; }

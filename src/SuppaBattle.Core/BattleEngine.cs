@@ -4,15 +4,32 @@ namespace SuppaBattle.Core;
 
 public sealed class BattleEngine
 {
-    private const int MaximumHitCount = 100;
+    internal const int MaximumHitCount = 100;
+
+    private static readonly EffectExecutionStage[] OrderedExecutionStages =
+    [
+        EffectExecutionStage.ScopeModifier,
+        EffectExecutionStage.Standard,
+    ];
 
     private readonly RulesetDefinition ruleset;
     private readonly IRandomSource random;
+    private readonly IProposalInterceptor? proposalInterceptor;
 
     public BattleEngine(RulesetDefinition ruleset, IRandomSource random)
+        : this(ruleset, random, proposalInterceptor: null)
+    {
+    }
+
+    /// <summary>
+    /// Creates an engine that additionally invokes <paramref name="proposalInterceptor"/> once per
+    /// <see cref="EffectExecutionStage"/> for every resolved effect phase, after the declarative atoms of that stage.
+    /// </summary>
+    public BattleEngine(RulesetDefinition ruleset, IRandomSource random, IProposalInterceptor? proposalInterceptor)
     {
         this.ruleset = ruleset;
         this.random = random;
+        this.proposalInterceptor = proposalInterceptor;
     }
 
     /// <summary>
@@ -80,6 +97,21 @@ public sealed class BattleEngine
             AtomKind.BypassTokenTag or
             AtomKind.ReverseActionOrder => true,
             _ => false,
+        };
+    }
+
+    /// <summary>
+    /// Returns the explicit intra-phase stage in which atoms of <paramref name="kind"/> resolve.
+    /// Scope modifiers (trait suppression, token-tag bypass, chance scaling) resolve before standard atoms.
+    /// </summary>
+    public static EffectExecutionStage GetExecutionStage(AtomKind kind)
+    {
+        return kind switch
+        {
+            AtomKind.SuppressTraits or
+            AtomKind.BypassTokenTag or
+            AtomKind.ModifyChance => EffectExecutionStage.ScopeModifier,
+            _ => EffectExecutionStage.Standard,
         };
     }
 
@@ -432,8 +464,18 @@ public sealed class BattleEngine
                 var finalDamage = CalculateModifiedDamage(effectiveAffinityId, user, baseDamage, affinity, modifiers);
                 context.DamageValue = finalDamage;
                 context.DamageModifiers = modifiers;
-                ApplyPreModifyDamageBypassMultipliers(context, target);
-                ApplyEffects(EffectPhase.ModifyDamage, context, includeTechnique: true);
+                var previousDamageOrigin = context.DamageOrigin;
+                context.DamageOrigin = damageOrigin;
+                try
+                {
+                    ApplyPreModifyDamageBypassMultipliers(context, target);
+                    ApplyEffects(EffectPhase.ModifyDamage, context, includeTechnique: true);
+                }
+                finally
+                {
+                    context.DamageOrigin = previousDamageOrigin;
+                }
+
                 finalDamage = Math.Max(0, FloorToInt32(context.DamageValue));
 
                 if (!ignoreUnfavorableStagesOnCrit)
@@ -746,90 +788,50 @@ public sealed class BattleEngine
         }
     }
 
-    private void ApplyResolvedEffects(IReadOnlyList<ResolvedEffectAtom> effects, RuleExecutionContext context)
+    private void ApplyResolvedEffects(
+        IReadOnlyList<ResolvedEffectAtom> effects,
+        RuleExecutionContext context,
+        bool preserveCollectionOrder = false)
     {
         var deferredCleanups = new List<PendingSwitchOutCleanup>();
+        var enteredBlocked = context.ActionBlocked;
+        var enteredCancelled = context.ProposalCancelled;
         try
         {
-            foreach (var (atom, sourceOwnerId, sourceSideId, sourceToken, sourceTraitId, sourceSlotId, sourceTechnique) in effects)
+            if (preserveCollectionOrder)
             {
-                if (atom.Kind == AtomKind.BlockTokenApplication && context.CurrentPhase != EffectPhase.BeforeTokenApply)
+                // Lists assembled outside CollectEffects (off-field EndRound, OnTokenExpired) keep their
+                // collection order for declarative atoms; interceptor stages still bracket them.
+                if (!InvokeProposalInterceptor(EffectExecutionStage.ScopeModifier, context, enteredBlocked, enteredCancelled))
                 {
-                    continue;
-                }
-
-                if (sourceOwnerId is not null &&
-                    sourceTraitId is not null &&
-                    context.IsTraitSuppressed(sourceOwnerId, sourceTraitId, sourceSlotId, ruleset))
-                {
-                    continue;
-                }
-
-                if (sourceToken is not null &&
-                    ruleset.FindToken(sourceToken.Id) is { } sourceTokenDef &&
-                    context.IsTokenBypassed(sourceTokenDef, sourceOwnerId, sourceSideId))
-                {
-                    continue;
-                }
-
-                var enriched = context with
-                {
-                    SourceOwnerId = sourceOwnerId,
-                    SourceSideId = sourceSideId,
-                    SourceToken = sourceToken,
-                    SourceTraitId = sourceTraitId,
-                    SourceSlotId = sourceSlotId,
-                    SourceTechnique = sourceTechnique,
-                };
-
-                if (atom.Guard is not null && !GuardEvaluator.Evaluate(atom.Guard, enriched))
-                {
-                    continue;
-                }
-
-                if (atom.ChancePercent is not null && !RollChance(atom, enriched))
-                {
-                    enriched.Operations.EmitEvent(BattleEventKind.ChanceFailed, enriched.User.Id, enriched.Target?.Id, SourceId(enriched), atom.TokenId);
-                    continue;
-                }
-
-                using (enriched.Operations.PushContext(enriched))
-                {
-                    ApplyAtom(atom, enriched, deferredCleanups);
-                }
-
-                context.Priority = enriched.Priority;
-                context.ActionStat = enriched.ActionStat;
-                context.DamageValue = enriched.DamageValue;
-                context.DamageModifiers = enriched.DamageModifiers;
-                context.ActionHit = enriched.ActionHit;
-                context.DamageDealt = enriched.DamageDealt;
-                context.HitCount = enriched.HitCount;
-                context.HitNumber = enriched.HitNumber;
-                context.CriticalStage = enriched.CriticalStage;
-                context.AccuracyMultiplier = enriched.AccuracyMultiplier;
-                context.ChanceMultiplier = enriched.ChanceMultiplier;
-                context.ResourceCost = enriched.ResourceCost;
-                context.EffectiveBasePower = enriched.EffectiveBasePower;
-                context.TechniqueAffinityOverride = enriched.TechniqueAffinityOverride;
-                context.OffenseStatOverrideId = enriched.OffenseStatOverrideId;
-                context.OffenseStatOverrideActor = enriched.OffenseStatOverrideActor;
-                context.DefenseStatOverrideId = enriched.DefenseStatOverrideId;
-                context.DefenseStatOverrideActor = enriched.DefenseStatOverrideActor;
-                context.ReverseActionOrder = enriched.ReverseActionOrder;
-                context.StatStageChanges = enriched.StatStageChanges;
-                context.ProposedStatStageDelta = enriched.ProposedStatStageDelta;
-                if (enriched.ProposalCancelled)
-                {
-                    context.ProposalCancelled = true;
-                    context.ProposalCancelDetailId = enriched.ProposalCancelDetailId;
                     return;
                 }
 
-                if (enriched.ActionBlocked)
+                ExecuteDeclarativeAtoms(effects, stage: null, context, deferredCleanups);
+                if (StoppedDuringPhase(context, enteredBlocked, enteredCancelled))
                 {
-                    context.ActionBlocked = true;
-                    context.BlockDetailId = enriched.BlockDetailId;
+                    return;
+                }
+
+                InvokeProposalInterceptor(EffectExecutionStage.Standard, context, enteredBlocked, enteredCancelled);
+                return;
+            }
+
+            var declarativeHalted = false;
+            foreach (var stage in OrderedExecutionStages)
+            {
+                if (!declarativeHalted)
+                {
+                    declarativeHalted = !ExecuteDeclarativeAtoms(effects, stage, context, deferredCleanups);
+                }
+
+                if (StoppedDuringPhase(context, enteredBlocked, enteredCancelled))
+                {
+                    return;
+                }
+
+                if (!InvokeProposalInterceptor(stage, context, enteredBlocked, enteredCancelled))
+                {
                     return;
                 }
             }
@@ -841,6 +843,158 @@ public sealed class BattleEngine
                 context.Operations.ApplySwitchOutCleanup(pending.Outgoing, pending.SourceId);
             }
         }
+    }
+
+    /// <summary>
+    /// Runs the declarative atoms of <paramref name="stage"/> (or all atoms in collection order when
+    /// <paramref name="stage"/> is <see langword="null"/>). Returns <see langword="false"/> when an atom left the
+    /// proposal cancelled or the action blocked, which halts the remaining declarative atoms of the phase.
+    /// </summary>
+    private bool ExecuteDeclarativeAtoms(
+        IReadOnlyList<ResolvedEffectAtom> effects,
+        EffectExecutionStage? stage,
+        RuleExecutionContext context,
+        List<PendingSwitchOutCleanup> deferredCleanups)
+    {
+        foreach (var resolved in effects)
+        {
+            if (stage is { } expected && resolved.Atom.ExecutionStage != expected)
+            {
+                continue;
+            }
+
+            if (!ExecuteResolvedAtom(resolved, context, deferredCleanups))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Invokes the optional interceptor for <paramref name="stage"/>. Returns <see langword="false"/> when the
+    /// phase became cancelled or blocked during this resolution, so later stages are skipped.
+    /// </summary>
+    private bool InvokeProposalInterceptor(
+        EffectExecutionStage stage,
+        RuleExecutionContext context,
+        bool enteredBlocked,
+        bool enteredCancelled)
+    {
+        if (proposalInterceptor is null)
+        {
+            return true;
+        }
+
+        var proposal = new ProposalContext(context);
+        try
+        {
+            using (context.Operations.PushContext(context))
+            {
+                proposalInterceptor.Intercept(proposal, stage);
+            }
+        }
+        finally
+        {
+            proposal.Deactivate();
+        }
+
+        return !StoppedDuringPhase(context, enteredBlocked, enteredCancelled);
+    }
+
+    private static bool StoppedDuringPhase(RuleExecutionContext context, bool enteredBlocked, bool enteredCancelled)
+    {
+        return (!enteredCancelled && context.ProposalCancelled) || (!enteredBlocked && context.ActionBlocked);
+    }
+
+    private bool ExecuteResolvedAtom(
+        ResolvedEffectAtom resolved,
+        RuleExecutionContext context,
+        List<PendingSwitchOutCleanup> deferredCleanups)
+    {
+        var (atom, sourceOwnerId, sourceSideId, sourceToken, sourceTraitId, sourceSlotId, sourceTechnique) = resolved;
+        if (atom.Kind == AtomKind.BlockTokenApplication && context.CurrentPhase != EffectPhase.BeforeTokenApply)
+        {
+            return true;
+        }
+
+        if (sourceOwnerId is not null &&
+            sourceTraitId is not null &&
+            context.IsTraitSuppressed(sourceOwnerId, sourceTraitId, sourceSlotId, ruleset))
+        {
+            return true;
+        }
+
+        if (sourceToken is not null &&
+            ruleset.FindToken(sourceToken.Id) is { } sourceTokenDef &&
+            context.IsTokenBypassed(sourceTokenDef, sourceOwnerId, sourceSideId))
+        {
+            return true;
+        }
+
+        var enriched = context with
+        {
+            SourceOwnerId = sourceOwnerId,
+            SourceSideId = sourceSideId,
+            SourceToken = sourceToken,
+            SourceTraitId = sourceTraitId,
+            SourceSlotId = sourceSlotId,
+            SourceTechnique = sourceTechnique,
+        };
+
+        if (atom.Guard is not null && !GuardEvaluator.Evaluate(atom.Guard, enriched))
+        {
+            return true;
+        }
+
+        if (atom.ChancePercent is not null && !RollChance(atom, enriched))
+        {
+            enriched.Operations.EmitEvent(BattleEventKind.ChanceFailed, enriched.User.Id, enriched.Target?.Id, SourceId(enriched), atom.TokenId);
+            return true;
+        }
+
+        using (enriched.Operations.PushContext(enriched))
+        {
+            ApplyAtom(atom, enriched, deferredCleanups);
+        }
+
+        context.Priority = enriched.Priority;
+        context.ActionStat = enriched.ActionStat;
+        context.DamageValue = enriched.DamageValue;
+        context.DamageModifiers = enriched.DamageModifiers;
+        context.ActionHit = enriched.ActionHit;
+        context.DamageDealt = enriched.DamageDealt;
+        context.HitCount = enriched.HitCount;
+        context.HitNumber = enriched.HitNumber;
+        context.CriticalStage = enriched.CriticalStage;
+        context.AccuracyMultiplier = enriched.AccuracyMultiplier;
+        context.ChanceMultiplier = enriched.ChanceMultiplier;
+        context.ResourceCost = enriched.ResourceCost;
+        context.EffectiveBasePower = enriched.EffectiveBasePower;
+        context.TechniqueAffinityOverride = enriched.TechniqueAffinityOverride;
+        context.OffenseStatOverrideId = enriched.OffenseStatOverrideId;
+        context.OffenseStatOverrideActor = enriched.OffenseStatOverrideActor;
+        context.DefenseStatOverrideId = enriched.DefenseStatOverrideId;
+        context.DefenseStatOverrideActor = enriched.DefenseStatOverrideActor;
+        context.ReverseActionOrder = enriched.ReverseActionOrder;
+        context.StatStageChanges = enriched.StatStageChanges;
+        context.ProposedStatStageDelta = enriched.ProposedStatStageDelta;
+        if (enriched.ProposalCancelled)
+        {
+            context.ProposalCancelled = true;
+            context.ProposalCancelDetailId = enriched.ProposalCancelDetailId;
+            return false;
+        }
+
+        if (enriched.ActionBlocked)
+        {
+            context.ActionBlocked = true;
+            context.BlockDetailId = enriched.BlockDetailId;
+            return false;
+        }
+
+        return true;
     }
 
     private static bool RollChance(EffectAtom atom, RuleExecutionContext context)
@@ -913,28 +1067,8 @@ public sealed class BattleEngine
                 .Select(x => new ResolvedEffectAtom(x, null, null, token, null, null)));
         }
 
-        if (effects.Count > 1 && effects.Any(e => e.Atom.Kind is AtomKind.SuppressTraits or AtomKind.BypassTokenTag or AtomKind.ModifyChance))
-        {
-            var ordered = new List<ResolvedEffectAtom>(effects.Count);
-            foreach (var effect in effects)
-            {
-                if (effect.Atom.Kind is AtomKind.SuppressTraits or AtomKind.BypassTokenTag or AtomKind.ModifyChance)
-                {
-                    ordered.Add(effect);
-                }
-            }
-
-            foreach (var effect in effects)
-            {
-                if (effect.Atom.Kind is not (AtomKind.SuppressTraits or AtomKind.BypassTokenTag or AtomKind.ModifyChance))
-                {
-                    ordered.Add(effect);
-                }
-            }
-
-            return ordered;
-        }
-
+        // Intra-phase ordering (scope modifiers before standard atoms) is applied explicitly by
+        // ApplyResolvedEffects through EffectExecutionStage.
         return effects;
     }
 
@@ -978,8 +1112,7 @@ public sealed class BattleEngine
         switch (atom.Kind)
         {
             case AtomKind.FailAction:
-                context.ActionBlocked = true;
-                context.BlockDetailId = atom.DetailId;
+                ProposalMutations.BlockAction(context, atom.DetailId);
                 break;
             case AtomKind.ApplyToken:
                 ApplyToken(atom, context);
@@ -998,13 +1131,11 @@ public sealed class BattleEngine
                 break;
             case AtomKind.DamageAndFailAction:
                 ApplyDirectDamage(atom, context);
-                context.ActionBlocked = true;
-                context.BlockDetailId = atom.DetailId;
+                ProposalMutations.BlockAction(context, atom.DetailId);
                 break;
             case AtomKind.QueueContinuation:
                 context.Operations.SetPendingTechnique(context.User.Id, atom.ContinuationTechniqueId ?? context.Action.Technique?.Id);
-                context.ActionBlocked = true;
-                context.BlockDetailId = atom.DetailId;
+                ProposalMutations.BlockAction(context, atom.DetailId);
                 break;
             case AtomKind.SwitchActive:
                 context.Operations.ExecuteSwitch(context.Action, fireSwitchInEffects: false, deferredCleanups);
@@ -1206,7 +1337,7 @@ public sealed class BattleEngine
         ApplyDamageFactor(context, factor, atom.DetailId ?? context.SourceToken?.Id ?? "damage.modified");
     }
 
-    private static void ApplyDamageFactor(RuleExecutionContext context, decimal factor, string label)
+    internal static void ApplyDamageFactor(RuleExecutionContext context, decimal factor, string label)
     {
         if (context.DamageValue <= 0)
         {
@@ -1251,7 +1382,7 @@ public sealed class BattleEngine
         }
     }
 
-    private static bool HasMatchingDefensiveToken(RuleExecutionContext context, CombatantState target, string tokenTag)
+    internal static bool HasMatchingDefensiveToken(RuleExecutionContext context, CombatantState target, string tokenTag)
     {
         var ruleset = context.Runtime.Ruleset;
         foreach (var token in target.Tokens)
@@ -1289,14 +1420,7 @@ public sealed class BattleEngine
             return;
         }
 
-        var factor = FormulaEvaluator.Evaluate(atom.Amount, context);
-        var modified = decimal.Floor(FormulaEvaluator.SafeMultiply(context.ActionStat, factor));
-        if (factor > 0)
-        {
-            modified = Math.Max(1, modified);
-        }
-
-        context.ActionStat = Math.Max(0, FloorToInt32(modified));
+        ProposalMutations.ScaleActionStat(context, FormulaEvaluator.Evaluate(atom.Amount, context));
     }
 
     private static void ApplyAccuracyModifier(EffectAtom atom, RuleExecutionContext context)
@@ -1306,9 +1430,7 @@ public sealed class BattleEngine
             return;
         }
 
-        context.AccuracyMultiplier = FormulaEvaluator.SafeMultiply(
-            context.AccuracyMultiplier,
-            Math.Max(0m, FormulaEvaluator.Evaluate(atom.Amount, context)));
+        ProposalMutations.ScaleAccuracy(context, FormulaEvaluator.Evaluate(atom.Amount, context));
     }
 
     private static void ApplyHealthFloor(EffectAtom atom, RuleExecutionContext context)
@@ -1319,20 +1441,8 @@ public sealed class BattleEngine
             return;
         }
 
-        var floor = Math.Max(0, FloorToInt32(FormulaEvaluator.Evaluate(atom.Amount, context)));
-        var maximumDamage = Math.Max(0, target.CurrentHealth - floor);
-        if (context.DamageValue <= maximumDamage)
-        {
-            return;
-        }
-
-        var before = context.DamageValue;
-        context.DamageValue = maximumDamage;
-        context.DamageModifiers.Add(new CalculationModifier(
-            atom.DetailId ?? "health-floor",
-            before,
-            context.DamageValue,
-            floor));
+        var floor = FloorToInt32(FormulaEvaluator.Evaluate(atom.Amount, context));
+        ProposalMutations.PreserveHealthFloor(context, target, floor, atom.DetailId ?? "health-floor");
     }
 
     private static void ApplyDirectDamage(EffectAtom atom, RuleExecutionContext context)
@@ -1405,16 +1515,7 @@ public sealed class BattleEngine
             return;
         }
 
-        context.ProposalCancelled = true;
-        context.ProposalCancelDetailId = atom.DetailId;
-        if (context.CurrentPhase == EffectPhase.BeforeDirectDamage)
-        {
-            context.DamageValue = 0m;
-        }
-        else if (context.CurrentPhase == EffectPhase.BeforeStatStageChange)
-        {
-            context.ProposedStatStageDelta = 0;
-        }
+        ProposalMutations.CancelProposal(context, atom.DetailId);
     }
 
     private static void ApplyStatStageDeltaModifier(EffectAtom atom, RuleExecutionContext context)
@@ -1424,13 +1525,7 @@ public sealed class BattleEngine
             return;
         }
 
-        var factor = FormulaEvaluator.Evaluate(atom.Amount, context);
-        var scaled = decimal.Truncate(FormulaEvaluator.SafeMultiply(context.ProposedStatStageDelta, factor));
-        context.ProposedStatStageDelta = scaled >= int.MaxValue
-            ? int.MaxValue
-            : scaled <= int.MinValue
-                ? int.MinValue
-                : (int)scaled;
+        ProposalMutations.ScaleStatStageDelta(context, FormulaEvaluator.Evaluate(atom.Amount, context));
     }
 
     private static void ApplyBlockTokenApplication(EffectAtom atom, RuleExecutionContext context)
@@ -1453,8 +1548,7 @@ public sealed class BattleEngine
             return;
         }
 
-        context.ProposalCancelled = true;
-        context.ProposalCancelDetailId = atom.DetailId ?? atom.TokenTag.Trim();
+        ProposalMutations.CancelProposal(context, atom.DetailId ?? atom.TokenTag.Trim());
     }
 
     private static string? NormalizeOptionalOriginId(string? value)
@@ -1510,7 +1604,7 @@ public sealed class BattleEngine
         return (int)floored;
     }
 
-    private static int SaturatingAddInt32(int current, int delta)
+    internal static int SaturatingAddInt32(int current, int delta)
     {
         return (int)Math.Clamp((long)current + delta, int.MinValue, int.MaxValue);
     }
@@ -1916,8 +2010,7 @@ public sealed class BattleEngine
             return;
         }
 
-        var factor = Math.Max(0m, FormulaEvaluator.Evaluate(atom.Amount, context));
-        context.ChanceMultiplier = FormulaEvaluator.SafeMultiply(context.ChanceMultiplier, factor);
+        ProposalMutations.ScaleChance(context, FormulaEvaluator.Evaluate(atom.Amount, context));
     }
 
     private static void ApplyModifyBasePower(EffectAtom atom, RuleExecutionContext context)
@@ -2003,33 +2096,12 @@ public sealed class BattleEngine
             return;
         }
 
-        var tag = atom.TokenTag.Trim();
-        var boundTargetId = context.Target?.Id;
-        var boundTargetSideId = context.Target?.SideId;
-        if (context.CurrentPhase == EffectPhase.ModifyDamage)
-        {
-            if (!context.BypassedTokenRules.Any(r =>
-                    r.DamageMultiplier is null &&
-                    string.Equals(r.TokenTag, tag, StringComparison.OrdinalIgnoreCase) &&
-                    string.Equals(r.TargetCombatantId, boundTargetId, StringComparison.OrdinalIgnoreCase) &&
-                    string.Equals(r.TargetSideId, boundTargetSideId, StringComparison.OrdinalIgnoreCase)))
-            {
-                context.BypassedTokenRules.Add(new TokenBypassRule(tag, damageMultiplier: null, detailId: null, boundTargetId, boundTargetSideId));
-            }
-
-            if (atom.Amount is not null &&
-                context.Target is not null &&
-                HasMatchingDefensiveToken(context, context.Target, tag))
-            {
-                var factor = FormulaEvaluator.Evaluate(atom.Amount, context);
-                ApplyDamageFactor(context, factor, atom.DetailId ?? $"bypass.{tag}");
-            }
-
-            return;
-        }
-
-        decimal? multiplier = atom.Amount is null ? null : FormulaEvaluator.Evaluate(atom.Amount, context);
-        context.BypassedTokenRules.Add(new TokenBypassRule(tag, multiplier, atom.DetailId, boundTargetId, boundTargetSideId));
+        var amount = atom.Amount;
+        ProposalMutations.BypassTokenTag(
+            context,
+            atom.TokenTag.Trim(),
+            amount is null ? null : () => FormulaEvaluator.Evaluate(amount, context),
+            atom.DetailId);
     }
 
     private static void ApplyForceSwitch(EffectAtom atom, RuleExecutionContext context)
@@ -2097,9 +2169,9 @@ public sealed class BattleEngine
             context.CurrentPhase = EffectPhase.EndRound;
             var effects = new List<ResolvedEffectAtom>();
             CollectCombatantEffects(effects, combatant, EffectPhase.EndRound, context, CombatantEffectScope.EligibleWithOptIns);
-            if (effects.Count > 0)
+            if (effects.Count > 0 || proposalInterceptor is not null)
             {
-                ApplyResolvedEffects(effects, context);
+                ApplyResolvedEffects(effects, context, preserveCollectionOrder: true);
             }
         }
     }
@@ -2324,9 +2396,9 @@ public sealed class BattleEngine
                 }
             }
 
-            if (effects.Count > 0)
+            if (effects.Count > 0 || proposalInterceptor is not null)
             {
-                ApplyResolvedEffects(effects, context);
+                ApplyResolvedEffects(effects, context, preserveCollectionOrder: true);
             }
         }
     }
