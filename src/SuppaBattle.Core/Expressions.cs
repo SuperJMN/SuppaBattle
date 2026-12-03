@@ -14,6 +14,10 @@ public sealed class GuardExpression
 
     public string? LockId { get; init; }
 
+    public string? PropertyKey { get; init; }
+
+    public PropertyValue? PropertyValue { get; init; }
+
     public string? Tag { get; init; }
 
     public IReadOnlyCollection<string> CategoryIds { get; init; } = [];
@@ -100,6 +104,36 @@ public sealed class GuardExpression
 
     public static GuardExpression TechniqueLockMismatch(ActorSelector actor, string lockId) =>
         new() { Kind = GuardKind.TechniqueLockMismatch, Actor = actor, LockId = lockId };
+
+    public static GuardExpression PropertyEquals(
+        ActorSelector actor,
+        string key,
+        PropertyValue value,
+        string? tokenId = null) =>
+        new()
+        {
+            Kind = GuardKind.PropertyEquals,
+            Actor = actor,
+            PropertyKey = RulesetDefinition.RequireId(key, nameof(key)),
+            PropertyValue = value,
+            TokenId = tokenId is null ? null : RulesetDefinition.RequireId(tokenId, nameof(tokenId)),
+        };
+
+    public static GuardExpression TechniquePropertyEquals(string key, PropertyValue value) =>
+        new()
+        {
+            Kind = GuardKind.TechniquePropertyEquals,
+            PropertyKey = RulesetDefinition.RequireId(key, nameof(key)),
+            PropertyValue = value,
+        };
+
+    public static GuardExpression TraitPropertyEquals(string key, PropertyValue value) =>
+        new()
+        {
+            Kind = GuardKind.TraitPropertyEquals,
+            PropertyKey = RulesetDefinition.RequireId(key, nameof(key)),
+            PropertyValue = value,
+        };
 }
 
 public enum GuardKind
@@ -130,6 +164,9 @@ public enum GuardKind
     IsSwitchAction,
     IsContinuationRelease,
     TechniqueLockMismatch,
+    PropertyEquals,
+    TechniquePropertyEquals,
+    TraitPropertyEquals,
 }
 
 public sealed class FormulaExpression
@@ -141,6 +178,10 @@ public sealed class FormulaExpression
     public ActorSelector Actor { get; init; }
 
     public string? TokenId { get; init; }
+
+    public string? PropertyKey { get; init; }
+
+    public FormulaExpression? Fallback { get; init; }
 
     public FormulaExpression? Left { get; init; }
 
@@ -181,6 +222,75 @@ public sealed class FormulaExpression
 
         return new FormulaExpression { Kind = FormulaKind.WeightedRandom, Choices = choices.ToArray() };
     }
+
+    public static FormulaExpression Property(
+        ActorSelector actor,
+        string key,
+        decimal fallback = 0m,
+        string? tokenId = null) =>
+        new()
+        {
+            Kind = FormulaKind.Property,
+            Actor = actor,
+            PropertyKey = RulesetDefinition.RequireId(key, nameof(key)),
+            Fallback = fallback == 0m ? null : Constant(fallback),
+            TokenId = tokenId is null ? null : RulesetDefinition.RequireId(tokenId, nameof(tokenId)),
+        };
+
+    public static FormulaExpression Property(
+        ActorSelector actor,
+        string key,
+        FormulaExpression fallback,
+        string? tokenId = null)
+    {
+        ArgumentNullException.ThrowIfNull(fallback);
+        return new FormulaExpression
+        {
+            Kind = FormulaKind.Property,
+            Actor = actor,
+            PropertyKey = RulesetDefinition.RequireId(key, nameof(key)),
+            Fallback = fallback,
+            TokenId = tokenId is null ? null : RulesetDefinition.RequireId(tokenId, nameof(tokenId)),
+        };
+    }
+
+    public static FormulaExpression TechniqueProperty(string key, decimal fallback = 0m) =>
+        new()
+        {
+            Kind = FormulaKind.TechniqueProperty,
+            PropertyKey = RulesetDefinition.RequireId(key, nameof(key)),
+            Fallback = fallback == 0m ? null : Constant(fallback),
+        };
+
+    public static FormulaExpression TechniqueProperty(string key, FormulaExpression fallback)
+    {
+        ArgumentNullException.ThrowIfNull(fallback);
+        return new FormulaExpression
+        {
+            Kind = FormulaKind.TechniqueProperty,
+            PropertyKey = RulesetDefinition.RequireId(key, nameof(key)),
+            Fallback = fallback,
+        };
+    }
+
+    public static FormulaExpression TraitProperty(string key, decimal fallback = 0m) =>
+        new()
+        {
+            Kind = FormulaKind.TraitProperty,
+            PropertyKey = RulesetDefinition.RequireId(key, nameof(key)),
+            Fallback = fallback == 0m ? null : Constant(fallback),
+        };
+
+    public static FormulaExpression TraitProperty(string key, FormulaExpression fallback)
+    {
+        ArgumentNullException.ThrowIfNull(fallback);
+        return new FormulaExpression
+        {
+            Kind = FormulaKind.TraitProperty,
+            PropertyKey = RulesetDefinition.RequireId(key, nameof(key)),
+            Fallback = fallback,
+        };
+    }
 }
 
 public sealed record WeightedFormulaChoice(decimal Value, int Weight);
@@ -195,4 +305,7 @@ public enum FormulaKind
     Max,
     DamageDealt,
     WeightedRandom,
+    Property,
+    TechniqueProperty,
+    TraitProperty,
 }

@@ -226,6 +226,7 @@ public sealed record TokenPatchDefinition(string Id)
     private readonly StringListPatch tags = StringListPatch.Empty;
     private readonly MapPatch<string> displayNames = MapPatch<string>.Empty;
     private readonly EffectListPatch effects = EffectListPatch.Empty;
+    private readonly MapPatch<PropertyValue> properties = MapPatch<PropertyValue>.Empty;
 
     public TokenScope? Scope { get; init; }
 
@@ -247,6 +248,12 @@ public sealed record TokenPatchDefinition(string Id)
         init => effects = value ?? EffectListPatch.Empty;
     }
 
+    public MapPatch<PropertyValue> Properties
+    {
+        get => properties;
+        init => properties = value ?? MapPatch<PropertyValue>.Empty;
+    }
+
     public bool? TickWhileBenched { get; init; }
 
     public bool? ClearOnSwitchOut { get; init; }
@@ -256,6 +263,7 @@ public sealed record TokenPatchDefinition(string Id)
         Tags.IsEmpty &&
         DisplayNames.IsEmpty &&
         Effects.IsEmpty &&
+        Properties.IsEmpty &&
         TickWhileBenched is null &&
         ClearOnSwitchOut is null;
 }
@@ -265,6 +273,7 @@ public sealed record TraitPatchDefinition(string Id)
     private readonly StringListPatch tags = StringListPatch.Empty;
     private readonly MapPatch<string> displayNames = MapPatch<string>.Empty;
     private readonly EffectListPatch effects = EffectListPatch.Empty;
+    private readonly MapPatch<PropertyValue> properties = MapPatch<PropertyValue>.Empty;
 
     public string? SlotId { get; init; }
 
@@ -286,11 +295,18 @@ public sealed record TraitPatchDefinition(string Id)
         init => effects = value ?? EffectListPatch.Empty;
     }
 
+    public MapPatch<PropertyValue> Properties
+    {
+        get => properties;
+        init => properties = value ?? MapPatch<PropertyValue>.Empty;
+    }
+
     public bool IsEmpty =>
         SlotId is null &&
         Tags.IsEmpty &&
         DisplayNames.IsEmpty &&
-        Effects.IsEmpty;
+        Effects.IsEmpty &&
+        Properties.IsEmpty;
 }
 
 public sealed record TechniquePatchDefinition(string Id)
@@ -300,6 +316,7 @@ public sealed record TechniquePatchDefinition(string Id)
     private readonly MapPatch<decimal> affinityMultiplierOverrides = MapPatch<decimal>.Empty;
     private readonly StringListPatch tags = StringListPatch.Empty;
     private readonly EffectListPatch effects = EffectListPatch.Empty;
+    private readonly MapPatch<PropertyValue> properties = MapPatch<PropertyValue>.Empty;
 
     public string? DisplayName { get; init; }
 
@@ -355,6 +372,12 @@ public sealed record TechniquePatchDefinition(string Id)
         init => effects = value ?? EffectListPatch.Empty;
     }
 
+    public MapPatch<PropertyValue> Properties
+    {
+        get => properties;
+        init => properties = value ?? MapPatch<PropertyValue>.Empty;
+    }
+
     public bool IsEmpty =>
         DisplayName is null &&
         DisplayNames.IsEmpty &&
@@ -372,7 +395,8 @@ public sealed record TechniquePatchDefinition(string Id)
         Targeting is null &&
         Tags.IsEmpty &&
         (AiHints is null || AiHints.IsEmpty) &&
-        Effects.IsEmpty;
+        Effects.IsEmpty &&
+        Properties.IsEmpty;
 }
 
 public sealed record CombatantPresetPatchDefinition(string Id)
@@ -439,6 +463,7 @@ public sealed record CombatantArchetypePatchDefinition(string Id)
     private readonly StringListPatch techniqueIds = StringListPatch.Empty;
     private readonly StringListPatch techniquePoolIds = StringListPatch.Empty;
     private readonly MapPatch<string> traitsBySlot = MapPatch<string>.Empty;
+    private readonly MapPatch<PropertyValue> properties = MapPatch<PropertyValue>.Empty;
     private readonly IReadOnlyList<CombatantPresetDefinition>? presets;
     private readonly IReadOnlyList<CombatantPresetDefinition> addPresets = [];
     private readonly IReadOnlyList<string> deletePresetIds = [];
@@ -488,6 +513,12 @@ public sealed record CombatantArchetypePatchDefinition(string Id)
         init => traitsBySlot = value ?? MapPatch<string>.Empty;
     }
 
+    public MapPatch<PropertyValue> Properties
+    {
+        get => properties;
+        init => properties = value ?? MapPatch<PropertyValue>.Empty;
+    }
+
     public OptionalPatch<string?> PortraitAssetId { get; init; }
 
     public IReadOnlyList<CombatantPresetDefinition>? Presets
@@ -523,6 +554,7 @@ public sealed record CombatantArchetypePatchDefinition(string Id)
         TechniqueIds.IsEmpty &&
         TechniquePoolIds.IsEmpty &&
         TraitsBySlot.IsEmpty &&
+        Properties.IsEmpty &&
         !PortraitAssetId.IsSet &&
         Presets is null &&
         AddPresets.Count == 0 &&
@@ -550,6 +582,7 @@ public sealed record CombatantArchetypePatchDefinition(string Id)
                TechniqueIds.Equals(other.TechniqueIds) &&
                TechniquePoolIds.Equals(other.TechniquePoolIds) &&
                TraitsBySlot.Equals(other.TraitsBySlot) &&
+               Properties.Equals(other.Properties) &&
                PortraitAssetId.Equals(other.PortraitAssetId) &&
                PatchEquality.NullableSequenceEquals(Presets, other.Presets, EqualityComparer<CombatantPresetDefinition>.Default) &&
                AddPresets.SequenceEqual(other.AddPresets) &&
@@ -569,6 +602,7 @@ public sealed record CombatantArchetypePatchDefinition(string Id)
         hash.Add(TechniqueIds);
         hash.Add(TechniquePoolIds);
         hash.Add(TraitsBySlot);
+        hash.Add(Properties);
         hash.Add(PortraitAssetId);
         PatchEquality.AddNullableSequenceHash(ref hash, Presets, EqualityComparer<CombatantPresetDefinition>.Default);
         PatchEquality.AddSequenceHash(ref hash, AddPresets, EqualityComparer<CombatantPresetDefinition>.Default);

@@ -4,17 +4,20 @@ public sealed class BattleState
 {
     private readonly Dictionary<string, CombatantState> combatants;
     private readonly Dictionary<string, BattleSideState> sides;
+    private readonly Dictionary<string, PropertyValue> properties;
 
     private BattleState(
         IEnumerable<CombatantState> combatants,
         IEnumerable<BattleSideState> sides,
         IEnumerable<StateToken>? fieldTokens,
-        int roundNumber)
+        int roundNumber,
+        IReadOnlyDictionary<string, PropertyValue>? properties = null)
     {
         this.combatants = combatants.ToDictionary(x => x.Id, StringComparer.OrdinalIgnoreCase);
         this.sides = sides.ToDictionary(x => x.Id, StringComparer.OrdinalIgnoreCase);
         FieldTokens = fieldTokens?.Select(x => x.Clone()).ToList() ?? [];
         RoundNumber = roundNumber;
+        this.properties = PropertyBag.CopyMutable(properties, nameof(properties));
     }
 
     public IReadOnlyCollection<CombatantState> Combatants => combatants.Values.ToArray();
@@ -24,6 +27,32 @@ public sealed class BattleState
     public List<StateToken> FieldTokens { get; }
 
     public int RoundNumber { get; private set; }
+
+    public IReadOnlyDictionary<string, PropertyValue> Properties => properties;
+
+    public PropertyValue? GetProperty(string key) =>
+        !string.IsNullOrWhiteSpace(key) && properties.TryGetValue(key.Trim(), out var value) ? value : (PropertyValue?)null;
+
+    public bool TryGetProperty(string key, out PropertyValue value)
+    {
+        if (!string.IsNullOrWhiteSpace(key) && properties.TryGetValue(key.Trim(), out value))
+        {
+            return true;
+        }
+
+        value = default;
+        return false;
+    }
+
+    public void SetProperty(string key, PropertyValue value)
+    {
+        properties[RulesetDefinition.RequireId(key, nameof(key))] = value;
+    }
+
+    public bool ClearProperty(string key)
+    {
+        return properties.Remove(RulesetDefinition.RequireId(key, nameof(key)));
+    }
 
     public static BattleState Create(IReadOnlyCollection<CombatantState> combatants, IReadOnlyCollection<string> sideIds)
     {
@@ -76,7 +105,8 @@ public sealed class BattleState
             combatants.Values.Select(x => x.Clone()),
             sides.Values.Select(x => x.Clone()),
             FieldTokens,
-            RoundNumber);
+            RoundNumber,
+            properties);
     }
 
     internal void SetActiveCombatant(string sideId, string combatantId)
@@ -92,10 +122,13 @@ public sealed class BattleState
 
 public sealed class BattleSideState
 {
-    public BattleSideState(string id, string activeCombatantId)
+    private readonly Dictionary<string, PropertyValue> properties;
+
+    public BattleSideState(string id, string activeCombatantId, IReadOnlyDictionary<string, PropertyValue>? properties = null)
     {
         Id = id;
         ActiveCombatantId = activeCombatantId;
+        this.properties = PropertyBag.CopyMutable(properties, nameof(properties));
     }
 
     public string Id { get; }
@@ -104,11 +137,37 @@ public sealed class BattleSideState
 
     public List<StateToken> Tokens { get; } = [];
 
+    public IReadOnlyDictionary<string, PropertyValue> Properties => properties;
+
+    public PropertyValue? GetProperty(string key) =>
+        !string.IsNullOrWhiteSpace(key) && properties.TryGetValue(key.Trim(), out var value) ? value : (PropertyValue?)null;
+
+    public bool TryGetProperty(string key, out PropertyValue value)
+    {
+        if (!string.IsNullOrWhiteSpace(key) && properties.TryGetValue(key.Trim(), out value))
+        {
+            return true;
+        }
+
+        value = default;
+        return false;
+    }
+
+    public void SetProperty(string key, PropertyValue value)
+    {
+        properties[RulesetDefinition.RequireId(key, nameof(key))] = value;
+    }
+
+    public bool ClearProperty(string key)
+    {
+        return properties.Remove(RulesetDefinition.RequireId(key, nameof(key)));
+    }
+
     public bool HasToken(string tokenId) => Tokens.Any(x => string.Equals(x.Id, tokenId, StringComparison.OrdinalIgnoreCase));
 
     public BattleSideState Clone()
     {
-        var clone = new BattleSideState(Id, ActiveCombatantId);
+        var clone = new BattleSideState(Id, ActiveCombatantId, properties);
         clone.Tokens.AddRange(Tokens.Select(x => x.Clone()));
         return clone;
     }
@@ -116,12 +175,20 @@ public sealed class BattleSideState
 
 public sealed class StateToken
 {
-    public StateToken(string id, int stacks = 1, int? duration = null, string? sourceOwnerId = null)
+    private readonly Dictionary<string, PropertyValue> properties;
+
+    public StateToken(
+        string id,
+        int stacks = 1,
+        int? duration = null,
+        string? sourceOwnerId = null,
+        IReadOnlyDictionary<string, PropertyValue>? properties = null)
     {
         Id = RulesetDefinition.RequireId(id, nameof(id));
         Stacks = Math.Max(1, stacks);
         Duration = duration;
         SourceOwnerId = string.IsNullOrWhiteSpace(sourceOwnerId) ? null : sourceOwnerId.Trim();
+        this.properties = PropertyBag.CopyMutable(properties, nameof(properties));
     }
 
     public string Id { get; }
@@ -134,7 +201,33 @@ public sealed class StateToken
 
     public int RoundsActive { get; private set; }
 
-    public StateToken Clone() => new(Id, Stacks, Duration, SourceOwnerId) { RoundsActive = RoundsActive };
+    public IReadOnlyDictionary<string, PropertyValue> Properties => properties;
+
+    public PropertyValue? GetProperty(string key) =>
+        !string.IsNullOrWhiteSpace(key) && properties.TryGetValue(key.Trim(), out var value) ? value : (PropertyValue?)null;
+
+    public bool TryGetProperty(string key, out PropertyValue value)
+    {
+        if (!string.IsNullOrWhiteSpace(key) && properties.TryGetValue(key.Trim(), out value))
+        {
+            return true;
+        }
+
+        value = default;
+        return false;
+    }
+
+    public void SetProperty(string key, PropertyValue value)
+    {
+        properties[RulesetDefinition.RequireId(key, nameof(key))] = value;
+    }
+
+    public bool ClearProperty(string key)
+    {
+        return properties.Remove(RulesetDefinition.RequireId(key, nameof(key)));
+    }
+
+    public StateToken Clone() => new(Id, Stacks, Duration, SourceOwnerId, properties) { RoundsActive = RoundsActive };
 
     public void Tick()
     {
@@ -161,6 +254,11 @@ public sealed class StateToken
         if (token.SourceOwnerId is not null)
         {
             existing.SourceOwnerId = token.SourceOwnerId;
+        }
+
+        foreach (var (key, value) in token.Properties)
+        {
+            existing.SetProperty(key, value);
         }
 
         return existing;

@@ -2,6 +2,8 @@ namespace SuppaBattle.Core;
 
 public sealed class TechniqueDefinition
 {
+    private readonly IReadOnlyDictionary<string, PropertyValue> properties = PropertyBag.Empty;
+
     public TechniqueDefinition(string id)
     {
         Id = RulesetDefinition.RequireId(id, nameof(id));
@@ -45,6 +47,12 @@ public sealed class TechniqueDefinition
     public AiHintDefinition AiHints { get; init; } = AiHintDefinition.None;
 
     public IReadOnlyList<EffectAtom> Effects { get; init; } = [];
+
+    public IReadOnlyDictionary<string, PropertyValue> Properties
+    {
+        get => properties;
+        init => properties = PropertyBag.CopyReadOnly(value, nameof(Properties));
+    }
 
     public bool DealsDamage => Power > 0 && !string.Equals(CategoryId, "utility", StringComparison.OrdinalIgnoreCase);
 
@@ -116,6 +124,8 @@ public enum TargetPolicy
 
 public sealed class TokenDefinition
 {
+    private readonly IReadOnlyDictionary<string, PropertyValue> properties = PropertyBag.Empty;
+
     public TokenDefinition(string id, TokenScope scope)
     {
         Id = RulesetDefinition.RequireId(id, nameof(id));
@@ -132,6 +142,12 @@ public sealed class TokenDefinition
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
     public IReadOnlyList<EffectAtom> Effects { get; init; } = [];
+
+    public IReadOnlyDictionary<string, PropertyValue> Properties
+    {
+        get => properties;
+        init => properties = PropertyBag.CopyReadOnly(value, nameof(Properties));
+    }
 
     public bool TickWhileBenched { get; init; }
 
@@ -165,6 +181,8 @@ public sealed class TraitSlotDefinition
 
 public sealed class TraitDefinition
 {
+    private readonly IReadOnlyDictionary<string, PropertyValue> properties = PropertyBag.Empty;
+
     public TraitDefinition(string id, string slotId)
     {
         Id = RulesetDefinition.RequireId(id, nameof(id));
@@ -181,6 +199,12 @@ public sealed class TraitDefinition
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
     public IReadOnlyList<EffectAtom> Effects { get; init; } = [];
+
+    public IReadOnlyDictionary<string, PropertyValue> Properties
+    {
+        get => properties;
+        init => properties = PropertyBag.CopyReadOnly(value, nameof(Properties));
+    }
 
     public string GetDisplayName(string? locale)
     {

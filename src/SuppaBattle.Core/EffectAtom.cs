@@ -32,6 +32,10 @@ public sealed class EffectAtom
 
     public string? LockId { get; init; }
 
+    public string? PropertyKey { get; init; }
+
+    public PropertyValue? PropertyValue { get; init; }
+
     public ForceSwitchReplacementPolicy ReplacementPolicy { get; init; } = ForceSwitchReplacementPolicy.FirstLiving;
 
     public bool TriggerWhileBenched { get; private set; }
@@ -278,6 +282,59 @@ public sealed class EffectAtom
         };
     }
 
+    public static EffectAtom SetProperty(
+        EffectPhase phase,
+        ActorSelector target,
+        string key,
+        FormulaExpression valueFormula,
+        string? tokenId = null)
+    {
+        ArgumentNullException.ThrowIfNull(valueFormula);
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.SetProperty,
+            Target = target,
+            PropertyKey = RulesetDefinition.RequireId(key, nameof(key)),
+            Amount = valueFormula,
+            TokenId = tokenId is null ? null : RulesetDefinition.RequireId(tokenId, nameof(tokenId)),
+        };
+    }
+
+    public static EffectAtom SetProperty(
+        EffectPhase phase,
+        ActorSelector target,
+        string key,
+        PropertyValue value,
+        string? tokenId = null)
+    {
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.SetProperty,
+            Target = target,
+            PropertyKey = RulesetDefinition.RequireId(key, nameof(key)),
+            PropertyValue = value,
+            TokenId = tokenId is null ? null : RulesetDefinition.RequireId(tokenId, nameof(tokenId)),
+        };
+    }
+
+    public static EffectAtom ClearProperty(
+        EffectPhase phase,
+        ActorSelector target,
+        string key,
+        string? tokenId = null)
+    {
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.ClearProperty,
+            Target = target,
+            PropertyKey = RulesetDefinition.RequireId(key, nameof(key)),
+            TokenId = tokenId is null ? null : RulesetDefinition.RequireId(tokenId, nameof(tokenId)),
+        };
+    }
+
     public EffectAtom When(GuardExpression guard)
     {
         Guard = guard;
@@ -345,6 +402,8 @@ public enum AtomKind
     BlockTokenApplication,
     SetTechniqueLock,
     ClearTechniqueLock,
+    SetProperty,
+    ClearProperty,
 }
 
 public enum ForceSwitchReplacementPolicy

@@ -152,6 +152,7 @@ public static class ContentPackValidator
         ValidateAffinityChart(ruleset, affinityIds, issues);
         ValidateDamageModel(ruleset, issues);
         ValidateResourceExhaustion(ruleset, techniqueIds, issues);
+        ValidateStatProfiles(ruleset, issues);
         ValidateTraits(ruleset, traitSlotIds, tokenIds, techniqueIds, issues);
         ValidateTechniques(ruleset, affinityIds, traitSlotIds, tokenIds, techniqueIds, issues);
         ValidateCombatants(ruleset, affinityIds, traitSlotIds, traitIds, traitsById, techniqueIds, statProfileIds, assetIds, issues);
@@ -315,6 +316,7 @@ public static class ContentPackValidator
             ValidateStringListPatch(patch.Tags, $"{path}.tags", issues);
             ValidateMapPatch(patch.DisplayNames, $"{path}.displayNames", requireNonWhitespaceValues: false, issues);
             ValidateEffectListPatch(patch.Effects, $"{path}.effects", issues);
+            ValidatePropertyMapPatch(patch.Properties, $"{path}.properties", issues);
         }
 
         foreach (var patch in patches.Traits)
@@ -339,6 +341,7 @@ public static class ContentPackValidator
             ValidateStringListPatch(patch.Tags, $"{path}.tags", issues);
             ValidateMapPatch(patch.DisplayNames, $"{path}.displayNames", requireNonWhitespaceValues: false, issues);
             ValidateEffectListPatch(patch.Effects, $"{path}.effects", issues);
+            ValidatePropertyMapPatch(patch.Properties, $"{path}.properties", issues);
         }
 
         foreach (var patch in patches.Techniques)
@@ -387,6 +390,7 @@ public static class ContentPackValidator
             }
 
             ValidateEffectListPatch(patch.Effects, $"{path}.effects", issues);
+            ValidatePropertyMapPatch(patch.Properties, $"{path}.properties", issues);
         }
 
         foreach (var patch in patches.Combatants)
@@ -420,6 +424,7 @@ public static class ContentPackValidator
             ValidateStringListPatch(patch.TechniqueIds, $"{path}.techniqueIds", issues);
             ValidateStringListPatch(patch.TechniquePoolIds, $"{path}.techniquePoolIds", issues);
             ValidateMapPatch(patch.TraitsBySlot, $"{path}.traitsBySlot", requireNonWhitespaceValues: true, issues);
+            ValidatePropertyMapPatch(patch.Properties, $"{path}.properties", issues);
             ValidateCombatantPresetsPatch(patch, path, issues);
         }
     }
@@ -607,6 +612,49 @@ public static class ContentPackValidator
         }
     }
 
+    private static void ValidatePropertyMapPatch(
+        MapPatch<PropertyValue> patch,
+        string path,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        if (patch.IsEmpty)
+        {
+            return;
+        }
+
+        var setKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var key in patch.Set.Keys)
+        {
+            if (string.IsNullOrWhiteSpace(key))
+            {
+                AddError("malformed-patch", path, $"Patch at '{path}' contains a blank key.", issues);
+                continue;
+            }
+
+            var trimmed = key.Trim();
+            if (!setKeys.Add(trimmed))
+            {
+                AddError("malformed-patch", path, $"Patch at '{path}' contains duplicate key '{trimmed}'.", issues);
+            }
+        }
+
+        for (var index = 0; index < patch.Delete.Count; index++)
+        {
+            var key = patch.Delete[index];
+            if (string.IsNullOrWhiteSpace(key))
+            {
+                AddError("malformed-patch", $"{path}[{index}]", $"Patch at '{path}' contains a blank removed key.", issues);
+                continue;
+            }
+
+            var trimmed = key.Trim();
+            if (setKeys.Contains(trimmed))
+            {
+                AddError("malformed-patch", path, $"Patch at '{path}' both sets and removes key '{trimmed}'.", issues);
+            }
+        }
+    }
+
     private static void ValidateMapPatch<TValue>(
         MapPatch<TValue> patch,
         string path,
@@ -741,6 +789,11 @@ public static class ContentPackValidator
                         issues);
                 }
             }
+
+            ValidatePropertyAtom(effect, effectPath, issues);
+            ValidatePropertyFormulaStructure(effect.Amount, $"{effectPath}.amount", issues);
+            ValidatePropertyFormulaStructure(effect.ChancePercent, $"{effectPath}.chancePercent", issues);
+            ValidatePropertyGuardStructure(effect.Guard, $"{effectPath}.guard", issues);
         }
     }
 
@@ -1360,6 +1413,16 @@ public static class ContentPackValidator
             issues);
     }
 
+    private static void ValidateStatProfiles(
+        RulesetDefinition ruleset,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        foreach (var profile in ruleset.StatProfiles)
+        {
+            ValidatePropertyBag(profile.Properties, $"ruleset.statProfiles.{profile.Id}.properties", $"Stat profile '{profile.Id}'", issues);
+        }
+    }
+
     private static void ValidateTraits(
         RulesetDefinition ruleset,
         ISet<string> traitSlotIds,
@@ -1377,6 +1440,8 @@ public static class ContentPackValidator
                     $"Token '{token.Id}' sets 'clearOnSwitchOut' but has scope '{token.Scope}'; only combatant-scoped tokens can clear on switch-out.",
                     issues);
             }
+
+            ValidatePropertyBag(token.Properties, $"ruleset.tokens.{token.Id}.properties", $"Token '{token.Id}'", issues);
 
             ValidateEffects(
                 token.Effects,
@@ -1399,6 +1464,8 @@ public static class ContentPackValidator
                     $"Trait '{trait.Id}' references missing slot '{trait.SlotId}'.",
                     issues);
             }
+
+            ValidatePropertyBag(trait.Properties, $"ruleset.traits.{trait.Id}.properties", $"Trait '{trait.Id}'", issues);
 
             ValidateEffects(
                 trait.Effects,
@@ -1441,6 +1508,8 @@ public static class ContentPackValidator
                     $"Technique '{technique.Id}' overrides missing defender affinity '{defenderAffinityId}'.",
                     issues);
             }
+
+            ValidatePropertyBag(technique.Properties, $"ruleset.techniques.{technique.Id}.properties", $"Technique '{technique.Id}'", issues);
 
             ValidateEffects(
                 technique.Effects,
@@ -1596,6 +1665,7 @@ public static class ContentPackValidator
         foreach (var combatant in ruleset.CombatantArchetypes)
         {
             ValidateCombatantStats(ruleset.StatSchema, combatant, issues);
+            ValidatePropertyBag(combatant.Properties, $"ruleset.combatants.{combatant.Id}.properties", $"Combatant '{combatant.Id}'", issues);
 
             for (var index = 0; index < combatant.AffinityIds.Count; index++)
             {
@@ -2170,9 +2240,174 @@ public static class ContentPackValidator
             }
         }
 
+        ValidatePropertyAtom(effect, path, issues);
         ValidateFormula(effect.Amount, $"{path}.amount", tokenIds, issues);
         ValidateFormula(effect.ChancePercent, $"{path}.chancePercent", tokenIds, issues);
         ValidateGuard(effect.Guard, $"{path}.guard", tokenIds, issues);
+    }
+
+    private static void ValidatePropertyBag(
+        IReadOnlyDictionary<string, PropertyValue> properties,
+        string path,
+        string owner,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        foreach (var key in properties.Keys)
+        {
+            if (string.IsNullOrWhiteSpace(key))
+            {
+                AddError(
+                    "invalid-property-key",
+                    path,
+                    $"{owner} contains a blank property key.",
+                    issues);
+            }
+        }
+    }
+
+    private static void ValidatePropertyAtom(
+        EffectAtom effect,
+        string path,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        if (effect.Kind == AtomKind.SetProperty)
+        {
+            if (string.IsNullOrWhiteSpace(effect.PropertyKey))
+            {
+                AddError(
+                    "invalid-property-key",
+                    $"{path}.key",
+                    "SetProperty effect requires a non-empty 'key'.",
+                    issues);
+            }
+
+            if (effect.Amount is null && !effect.PropertyValue.HasValue)
+            {
+                AddError(
+                    "invalid-property-value",
+                    $"{path}.value",
+                    "SetProperty effect requires a formula ('amount'/'valueFormula') or literal 'value'.",
+                    issues);
+            }
+            else if (effect.Amount is not null && effect.PropertyValue.HasValue)
+            {
+                AddError(
+                    "invalid-property-value",
+                    $"{path}.value",
+                    "SetProperty effect cannot specify both a formula and a literal property value.",
+                    issues);
+            }
+
+            return;
+        }
+
+        if (effect.Kind == AtomKind.ClearProperty)
+        {
+            if (string.IsNullOrWhiteSpace(effect.PropertyKey))
+            {
+                AddError(
+                    "invalid-property-key",
+                    $"{path}.key",
+                    "ClearProperty effect requires a non-empty 'key'.",
+                    issues);
+            }
+
+            if (effect.Amount is not null || effect.PropertyValue.HasValue)
+            {
+                AddError(
+                    "invalid-property-atom",
+                    $"{path}.value",
+                    "ClearProperty effect does not support a value or formula.",
+                    issues);
+            }
+
+            return;
+        }
+
+        if (effect.PropertyKey is not null || effect.PropertyValue.HasValue)
+        {
+            AddError(
+                "invalid-property-atom",
+                $"{path}.key",
+                $"Effect kind '{effect.Kind}' does not support property fields.",
+                issues);
+        }
+    }
+
+    private static void ValidatePropertyFormulaStructure(
+        FormulaExpression? formula,
+        string path,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        if (formula is null)
+        {
+            return;
+        }
+
+        ValidatePropertyFormulaNode(formula, path, issues);
+        ValidatePropertyFormulaStructure(formula.Left, $"{path}.left", issues);
+        ValidatePropertyFormulaStructure(formula.Right, $"{path}.right", issues);
+        ValidatePropertyFormulaStructure(formula.Fallback, $"{path}.fallback", issues);
+    }
+
+    private static void ValidatePropertyFormulaNode(
+        FormulaExpression formula,
+        string path,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        if (formula.Kind is FormulaKind.Property or FormulaKind.TechniqueProperty or FormulaKind.TraitProperty &&
+            string.IsNullOrWhiteSpace(formula.PropertyKey))
+        {
+            AddError(
+                "invalid-property-key",
+                $"{path}.key",
+                $"Formula kind '{formula.Kind}' requires a non-empty 'key'.",
+                issues);
+        }
+    }
+
+    private static void ValidatePropertyGuardStructure(
+        GuardExpression? guard,
+        string path,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        if (guard is null)
+        {
+            return;
+        }
+
+        ValidatePropertyGuardNode(guard, path, issues);
+        for (var index = 0; index < guard.Children.Count; index++)
+        {
+            ValidatePropertyGuardStructure(guard.Children[index], $"{path}.children[{index}]", issues);
+        }
+    }
+
+    private static void ValidatePropertyGuardNode(
+        GuardExpression guard,
+        string path,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        if (guard.Kind is GuardKind.PropertyEquals or GuardKind.TechniquePropertyEquals or GuardKind.TraitPropertyEquals)
+        {
+            if (string.IsNullOrWhiteSpace(guard.PropertyKey))
+            {
+                AddError(
+                    "invalid-property-key",
+                    $"{path}.key",
+                    $"Guard kind '{guard.Kind}' requires a non-empty 'key'.",
+                    issues);
+            }
+
+            if (!guard.PropertyValue.HasValue)
+            {
+                AddError(
+                    "invalid-property-value",
+                    $"{path}.value",
+                    $"Guard kind '{guard.Kind}' requires a 'value'.",
+                    issues);
+            }
+        }
     }
 
     private static void ValidateFormula(
@@ -2186,7 +2421,10 @@ public static class ContentPackValidator
             return;
         }
 
-        if (formula.Kind == FormulaKind.TokenStacks && !string.IsNullOrWhiteSpace(formula.TokenId))
+        ValidatePropertyFormulaNode(formula, path, issues);
+
+        if ((formula.Kind is FormulaKind.TokenStacks or FormulaKind.Property) &&
+            !string.IsNullOrWhiteSpace(formula.TokenId))
         {
             RequireKnown(
                 tokenIds,
@@ -2199,6 +2437,7 @@ public static class ContentPackValidator
 
         ValidateFormula(formula.Left, $"{path}.left", tokenIds, issues);
         ValidateFormula(formula.Right, $"{path}.right", tokenIds, issues);
+        ValidateFormula(formula.Fallback, $"{path}.fallback", tokenIds, issues);
     }
 
     private static void ValidateGuard(
@@ -2212,7 +2451,9 @@ public static class ContentPackValidator
             return;
         }
 
-        if ((guard.Kind is GuardKind.ActorHasToken or GuardKind.ActorReceivedTokenThisAction) &&
+        ValidatePropertyGuardNode(guard, path, issues);
+
+        if ((guard.Kind is GuardKind.ActorHasToken or GuardKind.ActorReceivedTokenThisAction or GuardKind.PropertyEquals) &&
             !string.IsNullOrWhiteSpace(guard.TokenId))
         {
             RequireKnown(

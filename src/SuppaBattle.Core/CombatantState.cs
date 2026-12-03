@@ -10,6 +10,7 @@ public sealed class CombatantState
     private readonly Dictionary<string, int> techniqueResources;
     private readonly Dictionary<string, string> techniqueLocks;
     private readonly Dictionary<string, int> statStages;
+    private readonly Dictionary<string, PropertyValue> properties;
 
     public CombatantState(
         string Id,
@@ -24,7 +25,8 @@ public sealed class CombatantState
         IReadOnlyList<string>? TechniquePoolIds = null,
         IReadOnlyDictionary<string, int>? TechniqueResources = null,
         IReadOnlyDictionary<string, string>? TechniqueLocks = null,
-        IReadOnlyDictionary<string, int>? StatStages = null)
+        IReadOnlyDictionary<string, int>? StatStages = null,
+        IReadOnlyDictionary<string, PropertyValue>? Properties = null)
     {
         this.Id = RulesetDefinition.RequireId(Id, nameof(Id));
         this.ArchetypeId = RulesetDefinition.RequireId(ArchetypeId, nameof(ArchetypeId));
@@ -40,6 +42,7 @@ public sealed class CombatantState
         techniqueLocks = new Dictionary<string, string>(TechniqueLocks ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase);
         statStages = (StatStages ?? new Dictionary<string, int>())
             .ToDictionary(x => x.Key, x => ClampStatStage(x.Value), StringComparer.OrdinalIgnoreCase);
+        properties = PropertyBag.CopyMutable(Properties, nameof(Properties));
     }
 
     public string Id { get; }
@@ -65,6 +68,8 @@ public sealed class CombatantState
     public IReadOnlyDictionary<string, string> TechniqueLocks => techniqueLocks;
 
     public IReadOnlyDictionary<string, int> StatStages => statStages;
+
+    public IReadOnlyDictionary<string, PropertyValue> Properties => properties;
 
     public int CurrentHealth { get; private set; }
 
@@ -164,6 +169,30 @@ public sealed class CombatantState
         techniqueLocks.Remove(RulesetDefinition.RequireId(lockId, nameof(lockId)));
     }
 
+    public PropertyValue? GetProperty(string key) =>
+        !string.IsNullOrWhiteSpace(key) && properties.TryGetValue(key.Trim(), out var value) ? value : (PropertyValue?)null;
+
+    public bool TryGetProperty(string key, out PropertyValue value)
+    {
+        if (!string.IsNullOrWhiteSpace(key) && properties.TryGetValue(key.Trim(), out value))
+        {
+            return true;
+        }
+
+        value = default;
+        return false;
+    }
+
+    public void SetProperty(string key, PropertyValue value)
+    {
+        properties[RulesetDefinition.RequireId(key, nameof(key))] = value;
+    }
+
+    public bool ClearProperty(string key)
+    {
+        return properties.Remove(RulesetDefinition.RequireId(key, nameof(key)));
+    }
+
     public bool HasToken(string tokenId) => Tokens.Any(x => string.Equals(x.Id, tokenId, StringComparison.OrdinalIgnoreCase));
 
     public StateToken? GetToken(string tokenId) => Tokens.FirstOrDefault(x => string.Equals(x.Id, tokenId, StringComparison.OrdinalIgnoreCase));
@@ -226,7 +255,8 @@ public sealed class CombatantState
             TechniquePoolIds.ToArray(),
             new Dictionary<string, int>(techniqueResources, StringComparer.OrdinalIgnoreCase),
             new Dictionary<string, string>(techniqueLocks, StringComparer.OrdinalIgnoreCase),
-            new Dictionary<string, int>(statStages, StringComparer.OrdinalIgnoreCase));
+            new Dictionary<string, int>(statStages, StringComparer.OrdinalIgnoreCase),
+            properties);
 
         clone.SetPendingTechnique(PendingTechniqueId);
         clone.Tokens.AddRange(Tokens.Select(x => x.Clone()));

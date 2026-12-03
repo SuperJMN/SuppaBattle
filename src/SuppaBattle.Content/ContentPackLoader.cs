@@ -119,6 +119,8 @@ public static class ContentPackLoader
         "removeDisplayNames",
         "effects",
         "addEffects",
+        "properties",
+        "removeProperties",
         "tickWhileBenched",
         "clearOnSwitchOut",
     };
@@ -129,6 +131,7 @@ public static class ContentPackLoader
         "removeTags",
         "removeDisplayNames",
         "addEffects",
+        "removeProperties",
     };
 
     private static readonly HashSet<string> TraitPatchAllowedProperties = new(StringComparer.Ordinal)
@@ -143,6 +146,8 @@ public static class ContentPackLoader
         "removeDisplayNames",
         "effects",
         "addEffects",
+        "properties",
+        "removeProperties",
     };
 
     private static readonly HashSet<string> TraitPatchOnlyProperties = new(StringComparer.Ordinal)
@@ -151,6 +156,7 @@ public static class ContentPackLoader
         "removeTags",
         "removeDisplayNames",
         "addEffects",
+        "removeProperties",
     };
 
     private static readonly HashSet<string> TechniquePatchAllowedProperties = new(StringComparer.Ordinal)
@@ -180,6 +186,8 @@ public static class ContentPackLoader
         "aiHints",
         "effects",
         "addEffects",
+        "properties",
+        "removeProperties",
     };
 
     private static readonly HashSet<string> TechniquePatchOnlyProperties = new(StringComparer.Ordinal)
@@ -190,6 +198,7 @@ public static class ContentPackLoader
         "addTags",
         "removeTags",
         "addEffects",
+        "removeProperties",
     };
 
     private static readonly HashSet<string> AiHintPatchAllowedProperties = new(StringComparer.Ordinal)
@@ -230,6 +239,8 @@ public static class ContentPackLoader
         "removeTechniquePoolIds",
         "traitsBySlot",
         "removeTraitsBySlot",
+        "properties",
+        "removeProperties",
         "portraitAssetId",
         "presets",
         "addPresets",
@@ -249,6 +260,7 @@ public static class ContentPackLoader
         "addTechniquePoolIds",
         "removeTechniquePoolIds",
         "removeTraitsBySlot",
+        "removeProperties",
         "addPresets",
         "removePresetIds",
         "patchPresets",
@@ -533,6 +545,7 @@ public static class ContentPackLoader
             Tags = ReadStringListPatch(element, "tags", "addTags", "removeTags", $"Token patch '{id}'"),
             DisplayNames = ReadStringMapPatch(element, "displayNames", "removeDisplayNames", $"Token patch '{id}'"),
             Effects = ReadEffectListPatch(element, "effects", "addEffects", $"Token patch '{id}'"),
+            Properties = ReadPropertyMapPatch(element, "properties", "removeProperties", $"Token patch '{id}'"),
             TickWhileBenched = ReadOptionalPatchBool(element, "tickWhileBenched", $"Token patch '{id}'"),
             ClearOnSwitchOut = ReadOptionalPatchBool(element, "clearOnSwitchOut", $"Token patch '{id}'"),
         };
@@ -549,6 +562,7 @@ public static class ContentPackLoader
             Tags = ReadStringListPatch(element, "tags", "addTags", "removeTags", $"Trait patch '{id}'"),
             DisplayNames = ReadStringMapPatch(element, "displayNames", "removeDisplayNames", $"Trait patch '{id}'"),
             Effects = ReadEffectListPatch(element, "effects", "addEffects", $"Trait patch '{id}'"),
+            Properties = ReadPropertyMapPatch(element, "properties", "removeProperties", $"Trait patch '{id}'"),
         };
     }
 
@@ -576,6 +590,7 @@ public static class ContentPackLoader
             Tags = ReadStringListPatch(element, "tags", "addTags", "removeTags", $"Technique patch '{id}'"),
             AiHints = ReadOptionalAiHintPatch(element, $"Technique patch '{id}'"),
             Effects = ReadEffectListPatch(element, "effects", "addEffects", $"Technique patch '{id}'"),
+            Properties = ReadPropertyMapPatch(element, "properties", "removeProperties", $"Technique patch '{id}'"),
         };
     }
 
@@ -615,6 +630,7 @@ public static class ContentPackLoader
             TechniqueIds = ReadStringListPatch(element, "techniqueIds", "addTechniqueIds", "removeTechniqueIds", $"Combatant patch '{id}'"),
             TechniquePoolIds = ReadStringListPatch(element, "techniquePoolIds", "addTechniquePoolIds", "removeTechniquePoolIds", $"Combatant patch '{id}'"),
             TraitsBySlot = ReadStringMapPatch(element, "traitsBySlot", "removeTraitsBySlot", $"Combatant patch '{id}'"),
+            Properties = ReadPropertyMapPatch(element, "properties", "removeProperties", $"Combatant patch '{id}'"),
             PortraitAssetId = ReadOptionalPatchNullableString(element, "portraitAssetId", $"Combatant patch '{id}'"),
             Presets = ReadOptionalPresetArray(element, "presets", $"Combatant patch '{id}'"),
             AddPresets = ReadOptionalPresetArray(element, "addPresets", $"Combatant patch '{id}'") ?? [],
@@ -771,6 +787,146 @@ public static class ContentPackLoader
             Set = set ?? new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase),
             Delete = delete ?? [],
         };
+    }
+
+    private static MapPatch<PropertyValue> ReadPropertyMapPatch(
+        JsonElement element,
+        string setProperty,
+        string removeProperty,
+        string context)
+    {
+        var set = ReadOptionalStrictPropertyMap(element, setProperty, context);
+        var delete = ReadOptionalStrictStringArray(element, removeProperty, context);
+        if (set is null && delete is null)
+        {
+            return MapPatch<PropertyValue>.Empty;
+        }
+
+        return new MapPatch<PropertyValue>
+        {
+            Set = set ?? new Dictionary<string, PropertyValue>(StringComparer.OrdinalIgnoreCase),
+            Delete = delete?.Select(key => string.IsNullOrWhiteSpace(key) ? key : key.Trim()).ToArray() ?? [],
+        };
+    }
+
+    private static Dictionary<string, PropertyValue>? ReadOptionalStrictPropertyMap(
+        JsonElement element,
+        string property,
+        string context)
+    {
+        if (!element.TryGetProperty(property, out var value))
+        {
+            return null;
+        }
+
+        if (value.ValueKind != JsonValueKind.Object)
+        {
+            throw new ContentValidationException($"{context} property '{property}' must be an object of numbers, strings, or booleans.");
+        }
+
+        return ReadPropertyMapObject(value, property, context);
+    }
+
+    private static IReadOnlyDictionary<string, PropertyValue> ReadOptionalNullablePropertyMap(
+        JsonElement element,
+        string property,
+        string context)
+    {
+        if (!element.TryGetProperty(property, out var value) || value.ValueKind == JsonValueKind.Null)
+        {
+            return new Dictionary<string, PropertyValue>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        if (value.ValueKind != JsonValueKind.Object)
+        {
+            throw new ContentValidationException($"{context} property '{property}' must be an object of numbers, strings, or booleans.");
+        }
+
+        return ReadPropertyMapObject(value, property, context);
+    }
+
+    private static Dictionary<string, PropertyValue> ReadPropertyMapObject(
+        JsonElement value,
+        string property,
+        string context)
+    {
+        var result = new Dictionary<string, PropertyValue>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in value.EnumerateObject())
+        {
+            var key = entry.Name.Trim();
+            if (key.Length == 0)
+            {
+                throw new ContentValidationException($"{context} property '{property}' cannot contain a blank key.");
+            }
+
+            var parsed = ReadPropertyValue(entry.Value, $"{context} property '{property}.{key}'");
+            if (!result.TryAdd(key, parsed))
+            {
+                throw new ContentValidationException($"{context} property '{property}' contains duplicate key '{entry.Name}'.");
+            }
+        }
+
+        return result;
+    }
+
+    private static PropertyValue ReadPropertyValue(JsonElement value, string context)
+    {
+        return value.ValueKind switch
+        {
+            JsonValueKind.Number => value.TryGetDecimal(out var number)
+                ? PropertyValue.FromNumber(number)
+                : throw new ContentValidationException($"{context} numeric value is outside the supported decimal range."),
+            JsonValueKind.String => PropertyValue.FromString(value.GetString() ?? string.Empty),
+            JsonValueKind.True => PropertyValue.FromBoolean(true),
+            JsonValueKind.False => PropertyValue.FromBoolean(false),
+            _ => throw new ContentValidationException($"{context} must be a number, string, or boolean."),
+        };
+    }
+
+    private static string? ReadOptionalNonWhitespaceTokenId(JsonElement element, string context)
+    {
+        if (!element.TryGetProperty("tokenId", out var value) || value.ValueKind == JsonValueKind.Null)
+        {
+            return null;
+        }
+
+        if (value.ValueKind != JsonValueKind.String)
+        {
+            throw new ContentValidationException($"{context} property 'tokenId' must be a string.");
+        }
+
+        var text = value.GetString();
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            throw new ContentValidationException($"{context} property 'tokenId' cannot be empty or whitespace.");
+        }
+
+        return text.Trim();
+    }
+
+    private static ActorSelector ReadRequiredActorOrTargetSelector(JsonElement element, string context)
+    {
+        var hasActor = element.TryGetProperty("actor", out var actorElement) && actorElement.ValueKind != JsonValueKind.Null;
+        var hasTarget = element.TryGetProperty("target", out var targetElement) && targetElement.ValueKind != JsonValueKind.Null;
+
+        if (hasActor && hasTarget)
+        {
+            throw new ContentValidationException($"{context} cannot specify both 'actor' and 'target'.");
+        }
+
+        if (!hasActor && !hasTarget)
+        {
+            throw new ContentValidationException($"{context} requires 'actor' (or 'target').");
+        }
+
+        var selectorElement = hasActor ? actorElement : targetElement;
+        var propertyName = hasActor ? "actor" : "target";
+        if (selectorElement.ValueKind != JsonValueKind.String)
+        {
+            throw new ContentValidationException($"{context} property '{propertyName}' must be a string.");
+        }
+
+        return ParseEnum<ActorSelector>(selectorElement.GetString() ?? string.Empty);
     }
 
     private static EffectListPatch ReadEffectListPatch(
@@ -1224,18 +1380,21 @@ public static class ContentPackLoader
         {
             DisplayNames = ReadOptionalNullableStrictStringMap(element, "displayNames", $"Stat profile '{id}'"),
             StatMultipliers = ReadDecimalMap(element, "statMultipliers"),
+            Properties = ReadOptionalNullablePropertyMap(element, "properties", $"Stat profile '{id}'"),
         };
     }
 
     private static TokenDefinition LoadToken(JsonElement element)
     {
+        var id = RequiredString(element, "id");
         return new TokenDefinition(
-            RequiredString(element, "id"),
+            id,
             ParseEnum<TokenScope>(RequiredString(element, "scope")))
         {
             Tags = OptionalStringArray(element, "tags"),
             DisplayNames = ReadDisplayNames(element),
             Effects = OptionalArray(element, "effects").Select(LoadEffect).ToArray(),
+            Properties = ReadOptionalNullablePropertyMap(element, "properties", $"Token '{id}'"),
             TickWhileBenched = OptionalBool(element, "tickWhileBenched", false),
             ClearOnSwitchOut = OptionalBool(element, "clearOnSwitchOut", false),
         };
@@ -1252,21 +1411,24 @@ public static class ContentPackLoader
 
     private static TraitDefinition LoadTrait(JsonElement element)
     {
+        var id = RequiredString(element, "id");
         return new TraitDefinition(
-            RequiredString(element, "id"),
+            id,
             RequiredString(element, "slotId"))
         {
             Tags = OptionalStringArray(element, "tags"),
             DisplayNames = ReadDisplayNames(element),
             Effects = OptionalArray(element, "effects").Select(LoadEffect).ToArray(),
+            Properties = ReadOptionalNullablePropertyMap(element, "properties", $"Trait '{id}'"),
         };
     }
 
     private static TechniqueDefinition LoadTechnique(JsonElement element)
     {
-        return new TechniqueDefinition(RequiredString(element, "id"))
+        var id = RequiredString(element, "id");
+        return new TechniqueDefinition(id)
         {
-            DisplayName = OptionalString(element, "displayName") ?? RequiredString(element, "id"),
+            DisplayName = OptionalString(element, "displayName") ?? id,
             DisplayNames = ReadDisplayNames(element),
             Descriptions = ReadStringMap(element, "descriptions"),
             AffinityId = OptionalString(element, "affinityId"),
@@ -1285,6 +1447,7 @@ public static class ContentPackLoader
             Tags = OptionalStringArray(element, "tags"),
             AiHints = LoadAiHints(OptionalObject(element, "aiHints")),
             Effects = OptionalArray(element, "effects").Select(LoadEffect).ToArray(),
+            Properties = ReadOptionalNullablePropertyMap(element, "properties", $"Technique '{id}'"),
         };
     }
 
@@ -1304,12 +1467,13 @@ public static class ContentPackLoader
 
     private static CombatantArchetypeDefinition LoadCombatantArchetype(JsonElement element)
     {
+        var id = RequiredString(element, "id");
         var stats = ReadIntMap(element.GetProperty("stats"));
         var techniquePoolIds = OptionalStringArray(element, "techniquePoolIds");
 
         var archetype = new CombatantArchetypeDefinition(
-            RequiredString(element, "id"),
-            OptionalString(element, "displayName") ?? RequiredString(element, "id"),
+            id,
+            OptionalString(element, "displayName") ?? id,
             OptionalStringArray(element, "affinityIds"),
             stats,
             OptionalStringArray(element, "techniqueIds"),
@@ -1320,6 +1484,7 @@ public static class ContentPackLoader
         {
             DisplayNames = ReadDisplayNames(element),
             Presets = OptionalArray(element, "presets").Select(LoadCombatantPreset).ToArray(),
+            Properties = ReadOptionalNullablePropertyMap(element, "properties", $"Combatant '{id}'"),
         };
 
         if (element.TryGetProperty("baseStats", out var baseStats) && baseStats.ValueKind == JsonValueKind.Object)
@@ -1410,17 +1575,83 @@ public static class ContentPackLoader
 
     private static EffectAtom LoadEffect(JsonElement element)
     {
+        var phase = ParseEnum<EffectPhase>(RequiredString(element, "phase"));
+        var kind = ParseEnum<AtomKind>(RequiredString(element, "kind"));
+        var target = OptionalString(element, "target") is { } targetValue
+            ? ParseEnum<ActorSelector>(targetValue)
+            : ActorSelector.Target;
+
+        FormulaExpression? amount = null;
+        string? propertyKey = null;
+        PropertyValue? propertyValue = null;
+        string? tokenId;
+
+        if (kind == AtomKind.SetProperty)
+        {
+            propertyKey = RequiredNonWhitespaceString(element, "key");
+            tokenId = ReadOptionalNonWhitespaceTokenId(element, "SetProperty effect");
+
+            var hasValue = element.TryGetProperty("value", out var valueElement);
+            var hasValueFormula = element.TryGetProperty("valueFormula", out var valueFormulaElement);
+            var hasAmount = element.TryGetProperty("amount", out var amountElement);
+            var valueSourceCount = (hasValue ? 1 : 0) + (hasValueFormula ? 1 : 0) + (hasAmount ? 1 : 0);
+
+            if (valueSourceCount == 0)
+            {
+                throw new ContentValidationException("SetProperty effect requires 'value', 'valueFormula', or 'amount'.");
+            }
+
+            if (valueSourceCount > 1)
+            {
+                throw new ContentValidationException("SetProperty effect cannot combine 'value', 'valueFormula', and 'amount'.");
+            }
+
+            if (hasValue)
+            {
+                if (valueElement.ValueKind == JsonValueKind.Object)
+                {
+                    amount = LoadFormula(valueElement);
+                }
+                else
+                {
+                    propertyValue = ReadPropertyValue(valueElement, "SetProperty effect 'value'");
+                }
+            }
+            else if (hasValueFormula)
+            {
+                amount = LoadFormula(valueFormulaElement);
+            }
+            else
+            {
+                amount = LoadFormula(amountElement);
+            }
+        }
+        else if (kind == AtomKind.ClearProperty)
+        {
+            propertyKey = RequiredNonWhitespaceString(element, "key");
+            tokenId = ReadOptionalNonWhitespaceTokenId(element, "ClearProperty effect");
+            if (element.TryGetProperty("value", out _) ||
+                element.TryGetProperty("valueFormula", out _) ||
+                element.TryGetProperty("amount", out _))
+            {
+                throw new ContentValidationException("ClearProperty effect does not support 'value', 'valueFormula', or 'amount'.");
+            }
+        }
+        else
+        {
+            amount = element.TryGetProperty("amount", out var amountElement)
+                ? LoadFormula(amountElement)
+                : null;
+            tokenId = OptionalString(element, "tokenId");
+        }
+
         var atom = new EffectAtom
         {
-            Phase = ParseEnum<EffectPhase>(RequiredString(element, "phase")),
-            Kind = ParseEnum<AtomKind>(RequiredString(element, "kind")),
-            Target = OptionalString(element, "target") is { } target
-                ? ParseEnum<ActorSelector>(target)
-                : ActorSelector.Target,
-            Amount = element.TryGetProperty("amount", out var amount)
-                ? LoadFormula(amount)
-                : null,
-            TokenId = OptionalString(element, "tokenId"),
+            Phase = phase,
+            Kind = kind,
+            Target = target,
+            Amount = amount,
+            TokenId = tokenId,
             StatId = OptionalString(element, "statId"),
             Duration = OptionalNullableInt(element, "duration"),
             Stacks = OptionalInt(element, "stacks", 1),
@@ -1429,6 +1660,8 @@ public static class ContentPackLoader
             TokenTag = OptionalString(element, "tokenTag"),
             TraitSlotId = OptionalString(element, "traitSlotId"),
             LockId = OptionalString(element, "lockId"),
+            PropertyKey = propertyKey,
+            PropertyValue = propertyValue,
             ReplacementPolicy = OptionalString(element, "replacementPolicy") is { } replacementPolicy
                 ? ParseEnum<ForceSwitchReplacementPolicy>(replacementPolicy)
                 : ForceSwitchReplacementPolicy.FirstLiving,
@@ -1518,15 +1751,63 @@ public static class ContentPackLoader
             "techniquelockmismatch" => GuardExpression.TechniqueLockMismatch(
                 ParseEnum<ActorSelector>(RequiredString(element, "actor")),
                 RequiredString(element, "lockId")),
+            "propertyequals" => LoadPropertyEqualsGuard(element),
+            "techniquepropertyequals" => LoadTechniquePropertyEqualsGuard(element),
+            "traitpropertyequals" => LoadTraitPropertyEqualsGuard(element),
             _ => throw new ContentValidationException($"Guard kind '{RequiredString(element, "kind")}' is not supported."),
         };
+    }
+
+    private static GuardExpression LoadPropertyEqualsGuard(JsonElement element)
+    {
+        var actor = ReadRequiredActorOrTargetSelector(element, "PropertyEquals guard");
+        var key = RequiredNonWhitespaceString(element, "key");
+        if (!element.TryGetProperty("value", out var valueElement))
+        {
+            throw new ContentValidationException("PropertyEquals guard requires 'value'.");
+        }
+
+        var value = ReadPropertyValue(valueElement, "PropertyEquals guard 'value'");
+        var tokenId = ReadOptionalNonWhitespaceTokenId(element, "PropertyEquals guard");
+        return GuardExpression.PropertyEquals(actor, key, value, tokenId);
+    }
+
+    private static GuardExpression LoadTechniquePropertyEqualsGuard(JsonElement element)
+    {
+        var key = RequiredNonWhitespaceString(element, "key");
+        if (!element.TryGetProperty("value", out var valueElement))
+        {
+            throw new ContentValidationException("TechniquePropertyEquals guard requires 'value'.");
+        }
+
+        var value = ReadPropertyValue(valueElement, "TechniquePropertyEquals guard 'value'");
+        return GuardExpression.TechniquePropertyEquals(key, value);
+    }
+
+    private static GuardExpression LoadTraitPropertyEqualsGuard(JsonElement element)
+    {
+        var key = RequiredNonWhitespaceString(element, "key");
+        if (!element.TryGetProperty("value", out var valueElement))
+        {
+            throw new ContentValidationException("TraitPropertyEquals guard requires 'value'.");
+        }
+
+        var value = ReadPropertyValue(valueElement, "TraitPropertyEquals guard 'value'");
+        return GuardExpression.TraitPropertyEquals(key, value);
     }
 
     private static FormulaExpression LoadFormula(JsonElement element)
     {
         if (element.ValueKind == JsonValueKind.Number)
         {
-            return FormulaExpression.Constant(element.GetDecimal());
+            return element.TryGetDecimal(out var number)
+                ? FormulaExpression.Constant(number)
+                : throw new ContentValidationException("Formula numeric constant is outside the supported decimal range.");
+        }
+
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            throw new ContentValidationException("Formula expression must be a number or an object.");
         }
 
         var kind = RequiredString(element, "kind");
@@ -1549,8 +1830,46 @@ public static class ContentPackLoader
             "damagedealt" => FormulaExpression.DamageDealt(),
             "weightedrandom" => FormulaExpression.WeightedRandom(
                 OptionalArray(element, "choices").Select(LoadWeightedFormulaChoice).ToArray()),
+            "property" => LoadPropertyFormula(element),
+            "techniqueproperty" => LoadTechniquePropertyFormula(element),
+            "traitproperty" => LoadTraitPropertyFormula(element),
             _ => throw new ContentValidationException($"Formula kind '{kind}' is not supported."),
         };
+    }
+
+    private static FormulaExpression LoadPropertyFormula(JsonElement element)
+    {
+        var actor = ReadRequiredActorOrTargetSelector(element, "Property formula");
+        var key = RequiredNonWhitespaceString(element, "key");
+        var tokenId = ReadOptionalNonWhitespaceTokenId(element, "Property formula");
+        var fallback = element.TryGetProperty("fallback", out var fallbackElement) && fallbackElement.ValueKind != JsonValueKind.Null
+            ? LoadFormula(fallbackElement)
+            : null;
+        return fallback is null
+            ? FormulaExpression.Property(actor, key, tokenId: tokenId)
+            : FormulaExpression.Property(actor, key, fallback, tokenId);
+    }
+
+    private static FormulaExpression LoadTechniquePropertyFormula(JsonElement element)
+    {
+        var key = RequiredNonWhitespaceString(element, "key");
+        var fallback = element.TryGetProperty("fallback", out var fallbackElement) && fallbackElement.ValueKind != JsonValueKind.Null
+            ? LoadFormula(fallbackElement)
+            : null;
+        return fallback is null
+            ? FormulaExpression.TechniqueProperty(key)
+            : FormulaExpression.TechniqueProperty(key, fallback);
+    }
+
+    private static FormulaExpression LoadTraitPropertyFormula(JsonElement element)
+    {
+        var key = RequiredNonWhitespaceString(element, "key");
+        var fallback = element.TryGetProperty("fallback", out var fallbackElement) && fallbackElement.ValueKind != JsonValueKind.Null
+            ? LoadFormula(fallbackElement)
+            : null;
+        return fallback is null
+            ? FormulaExpression.TraitProperty(key)
+            : FormulaExpression.TraitProperty(key, fallback);
     }
 
     private static WeightedFormulaChoice LoadWeightedFormulaChoice(JsonElement element)

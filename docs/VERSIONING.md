@@ -146,12 +146,13 @@ preceding pack in topological order without duplicating the full entity:
   and preset `statProfileId` / `level`) accept explicit `null` to clear the
   value on the base entity.
 - **Map fields** (`displayNames`, `descriptions`, `traitsBySlot`, `stats`,
-  `baseStats`, `affinityOverrides`, `aiHints.weights`, and preset
+  `baseStats`, `affinityOverrides`, `properties`, `aiHints.weights`, and preset
   `individualValues` / `effortValues` / `traitsBySlot`) merge key-by-key
   case-insensitively. Keys can be removed with `removeDisplayNames`,
   `removeDescriptions`, `removeTraitsBySlot`, `removeStats`, `removeBaseStats`,
-  `removeAffinityOverrides`, `aiHints.removeWeights`, `removeIndividualValues`,
-  and `removeEffortValues` (plus `removeTraitsBySlot` inside `patchPresets`).
+  `removeAffinityOverrides`, `removeProperties`, `aiHints.removeWeights`,
+  `removeIndividualValues`, and `removeEffortValues` (plus `removeTraitsBySlot`
+  inside `patchPresets`).
   Maps are always merged rather than wholly replaced.
 - **List fields** (`tags`, `affinityIds`, `techniqueIds`, `techniquePoolIds`,
   `aiHints.roles`, and preset `techniqueIds`) support incremental `add<Field>` /

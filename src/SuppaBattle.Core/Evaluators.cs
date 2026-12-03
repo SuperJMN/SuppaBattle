@@ -38,6 +38,9 @@ internal static class GuardEvaluator
             GuardKind.IsSwitchAction => context.Action.Choice.Kind == TurnChoiceKind.Switch,
             GuardKind.IsContinuationRelease => context.Action.IsContinuationRelease,
             GuardKind.TechniqueLockMismatch => TechniqueLockMismatch(guard.Actor, guard.LockId, context),
+            GuardKind.PropertyEquals => PropertyEquals(guard.Actor, guard.PropertyKey, guard.PropertyValue, guard.TokenId, context),
+            GuardKind.TechniquePropertyEquals => TechniquePropertyEquals(guard.PropertyKey, guard.PropertyValue, context),
+            GuardKind.TraitPropertyEquals => TraitPropertyEquals(guard.PropertyKey, guard.PropertyValue, context),
             _ => false,
         };
     }
@@ -199,31 +202,54 @@ internal static class GuardEvaluator
                !string.Equals(lockedTechniqueId, context.Action.Technique.Id, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static CombatantState? ResolveActor(ActorSelector selector, RuleExecutionContext context)
+    private static bool PropertyEquals(
+        ActorSelector selector,
+        string? key,
+        PropertyValue? expected,
+        string? tokenId,
+        RuleExecutionContext context)
     {
-        return selector switch
+        if (string.IsNullOrWhiteSpace(key) || expected is not { } expectedValue)
         {
-            ActorSelector.User => context.User,
-            ActorSelector.Target => context.Target,
-            ActorSelector.Incoming => context.Incoming,
-            ActorSelector.SourceOwner when context.SourceOwnerId is not null => context.Runtime.State.GetCombatant(context.SourceOwnerId),
-            ActorSelector.TokenSource when context.SourceToken?.SourceOwnerId is not null => context.Runtime.State.GetCombatant(context.SourceToken.SourceOwnerId),
-            ActorSelector.OpponentActive => ResolveOpponentActive(context),
-            _ => null,
-        };
+            return false;
+        }
+
+        return PropertyResolver.TryGet(selector, key, tokenId, context, out var actual) &&
+               actual.Equals(expectedValue, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static CombatantState? ResolveOpponentActive(RuleExecutionContext context)
+    private static bool TechniquePropertyEquals(
+        string? key,
+        PropertyValue? expected,
+        RuleExecutionContext context)
     {
-        var sideId = context.SourceOwnerId is not null
-            ? context.Runtime.State.GetCombatant(context.SourceOwnerId).SideId
-            : context.User.SideId;
+        if (string.IsNullOrWhiteSpace(key) || expected is not { } expectedValue || context.Action.Technique is null)
+        {
+            return false;
+        }
 
-        var opponentSide = context.Runtime.State.Sides
-            .FirstOrDefault(side => !string.Equals(side.Id, sideId, StringComparison.OrdinalIgnoreCase));
-
-        return opponentSide is null ? null : context.Runtime.State.GetCombatant(opponentSide.ActiveCombatantId);
+        return context.Action.Technique.Properties.TryGetValue(key.Trim(), out var actual) &&
+               actual.Equals(expectedValue, StringComparison.OrdinalIgnoreCase);
     }
+
+    private static bool TraitPropertyEquals(
+        string? key,
+        PropertyValue? expected,
+        RuleExecutionContext context)
+    {
+        if (string.IsNullOrWhiteSpace(key) || expected is not { } expectedValue || context.SourceTraitId is null)
+        {
+            return false;
+        }
+
+        var trait = context.Runtime.Ruleset.FindTrait(context.SourceTraitId);
+        return trait is not null &&
+               trait.Properties.TryGetValue(key.Trim(), out var actual) &&
+               actual.Equals(expectedValue, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static CombatantState? ResolveActor(ActorSelector selector, RuleExecutionContext context) =>
+        PropertyResolver.ResolveActor(selector, context);
 }
 
 internal static class FormulaEvaluator
@@ -240,8 +266,50 @@ internal static class FormulaEvaluator
             FormulaKind.Max => Math.Max(Evaluate(formula.Left!, context), Evaluate(formula.Right!, context)),
             FormulaKind.DamageDealt => context.DamageDealt,
             FormulaKind.WeightedRandom => EvaluateWeightedRandom(formula, context),
+            FormulaKind.Property => EvaluateProperty(formula, context),
+            FormulaKind.TechniqueProperty => EvaluateTechniqueProperty(formula, context),
+            FormulaKind.TraitProperty => EvaluateTraitProperty(formula, context),
             _ => 0m,
         };
+    }
+
+    private static decimal EvaluateProperty(FormulaExpression formula, RuleExecutionContext context)
+    {
+        if (!string.IsNullOrWhiteSpace(formula.PropertyKey) &&
+            PropertyResolver.TryGet(formula.Actor, formula.PropertyKey, formula.TokenId, context, out var value) &&
+            value.TryGetNumber(out var number))
+        {
+            return number;
+        }
+
+        return formula.Fallback is not null ? Evaluate(formula.Fallback, context) : formula.Value;
+    }
+
+    private static decimal EvaluateTechniqueProperty(FormulaExpression formula, RuleExecutionContext context)
+    {
+        if (!string.IsNullOrWhiteSpace(formula.PropertyKey) &&
+            context.Action.Technique is { } technique &&
+            technique.Properties.TryGetValue(formula.PropertyKey.Trim(), out var value) &&
+            value.TryGetNumber(out var number))
+        {
+            return number;
+        }
+
+        return formula.Fallback is not null ? Evaluate(formula.Fallback, context) : formula.Value;
+    }
+
+    private static decimal EvaluateTraitProperty(FormulaExpression formula, RuleExecutionContext context)
+    {
+        if (!string.IsNullOrWhiteSpace(formula.PropertyKey) &&
+            context.SourceTraitId is not null &&
+            context.Runtime.Ruleset.FindTrait(context.SourceTraitId) is { } trait &&
+            trait.Properties.TryGetValue(formula.PropertyKey.Trim(), out var value) &&
+            value.TryGetNumber(out var number))
+        {
+            return number;
+        }
+
+        return formula.Fallback is not null ? Evaluate(formula.Fallback, context) : formula.Value;
     }
 
     private static decimal EvaluateWeightedRandom(FormulaExpression formula, RuleExecutionContext context)
@@ -286,7 +354,165 @@ internal static class FormulaEvaluator
         };
     }
 
-    private static CombatantState? ResolveActor(ActorSelector selector, RuleExecutionContext context)
+    private static CombatantState? ResolveActor(ActorSelector selector, RuleExecutionContext context) =>
+        PropertyResolver.ResolveActor(selector, context);
+}
+
+internal static class PropertyResolver
+{
+    public static bool TryGet(
+        ActorSelector selector,
+        string key,
+        string? tokenId,
+        RuleExecutionContext context,
+        out PropertyValue value)
+    {
+        var normalizedKey = key.Trim();
+        if (!string.IsNullOrWhiteSpace(tokenId))
+        {
+            var token = ResolveToken(selector, tokenId.Trim(), context);
+            if (token is null)
+            {
+                value = default;
+                return false;
+            }
+
+            if (token.TryGetProperty(normalizedKey, out value))
+            {
+                return true;
+            }
+
+            var definition = context.Runtime.Ruleset.FindToken(token.Id);
+            if (definition is not null && definition.Properties.TryGetValue(normalizedKey, out value))
+            {
+                return true;
+            }
+
+            value = default;
+            return false;
+        }
+
+        switch (selector)
+        {
+            case ActorSelector.Field:
+                return context.Runtime.State.TryGetProperty(normalizedKey, out value);
+            case ActorSelector.UserSide:
+                return context.Runtime.State.GetSide(context.User.SideId).TryGetProperty(normalizedKey, out value);
+            case ActorSelector.TargetSide:
+                if (context.Target is null)
+                {
+                    value = default;
+                    return false;
+                }
+
+                return context.Runtime.State.GetSide(context.Target.SideId).TryGetProperty(normalizedKey, out value);
+            default:
+                var actor = ResolveActor(selector, context);
+                if (actor is null)
+                {
+                    value = default;
+                    return false;
+                }
+
+                if (actor.TryGetProperty(normalizedKey, out value))
+                {
+                    return true;
+                }
+
+                var archetype = context.Runtime.Ruleset.FindCombatantArchetype(actor.ArchetypeId);
+                if (archetype is not null && archetype.Properties.TryGetValue(normalizedKey, out value))
+                {
+                    return true;
+                }
+
+                value = default;
+                return false;
+        }
+    }
+
+    public static void Set(
+        ActorSelector selector,
+        string key,
+        PropertyValue value,
+        string? tokenId,
+        RuleExecutionContext context)
+    {
+        if (!string.IsNullOrWhiteSpace(tokenId))
+        {
+            ResolveToken(selector, tokenId.Trim(), context)?.SetProperty(key, value);
+            return;
+        }
+
+        switch (selector)
+        {
+            case ActorSelector.Field:
+                context.Runtime.State.SetProperty(key, value);
+                break;
+            case ActorSelector.UserSide:
+                context.Runtime.State.GetSide(context.User.SideId).SetProperty(key, value);
+                break;
+            case ActorSelector.TargetSide:
+                if (context.Target is not null)
+                {
+                    context.Runtime.State.GetSide(context.Target.SideId).SetProperty(key, value);
+                }
+
+                break;
+            default:
+                ResolveActor(selector, context)?.SetProperty(key, value);
+                break;
+        }
+    }
+
+    public static void Clear(
+        ActorSelector selector,
+        string key,
+        string? tokenId,
+        RuleExecutionContext context)
+    {
+        if (!string.IsNullOrWhiteSpace(tokenId))
+        {
+            ResolveToken(selector, tokenId.Trim(), context)?.ClearProperty(key);
+            return;
+        }
+
+        switch (selector)
+        {
+            case ActorSelector.Field:
+                context.Runtime.State.ClearProperty(key);
+                break;
+            case ActorSelector.UserSide:
+                context.Runtime.State.GetSide(context.User.SideId).ClearProperty(key);
+                break;
+            case ActorSelector.TargetSide:
+                if (context.Target is not null)
+                {
+                    context.Runtime.State.GetSide(context.Target.SideId).ClearProperty(key);
+                }
+
+                break;
+            default:
+                ResolveActor(selector, context)?.ClearProperty(key);
+                break;
+        }
+    }
+
+    private static StateToken? ResolveToken(ActorSelector selector, string tokenId, RuleExecutionContext context)
+    {
+        return selector switch
+        {
+            ActorSelector.Field => context.Runtime.State.FieldTokens
+                .FirstOrDefault(t => string.Equals(t.Id, tokenId, StringComparison.OrdinalIgnoreCase)),
+            ActorSelector.UserSide => context.Runtime.State.GetSide(context.User.SideId).Tokens
+                .FirstOrDefault(t => string.Equals(t.Id, tokenId, StringComparison.OrdinalIgnoreCase)),
+            ActorSelector.TargetSide when context.Target is not null => context.Runtime.State.GetSide(context.Target.SideId).Tokens
+                .FirstOrDefault(t => string.Equals(t.Id, tokenId, StringComparison.OrdinalIgnoreCase)),
+            ActorSelector.TargetSide => null,
+            _ => ResolveActor(selector, context)?.GetToken(tokenId),
+        };
+    }
+
+    internal static CombatantState? ResolveActor(ActorSelector selector, RuleExecutionContext context)
     {
         return selector switch
         {

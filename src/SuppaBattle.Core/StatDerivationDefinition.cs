@@ -83,6 +83,7 @@ public sealed record StatProfileDefinition(string Id)
 {
     private readonly IReadOnlyDictionary<string, string> displayNames =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    private readonly IReadOnlyDictionary<string, PropertyValue> properties = PropertyBag.Empty;
 
     public IReadOnlyDictionary<string, string> DisplayNames
     {
@@ -92,6 +93,12 @@ public sealed record StatProfileDefinition(string Id)
 
     public IReadOnlyDictionary<string, decimal> StatMultipliers { get; init; } =
         new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+
+    public IReadOnlyDictionary<string, PropertyValue> Properties
+    {
+        get => properties;
+        init => properties = PropertyBag.CopyReadOnly(value, nameof(Properties));
+    }
 
     public decimal GetMultiplier(string statId)
     {

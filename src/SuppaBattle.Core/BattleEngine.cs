@@ -43,7 +43,9 @@ public sealed class BattleEngine
             AtomKind.ClearTokensByTag or
             AtomKind.BlockTokenApplication or
             AtomKind.SetTechniqueLock or
-            AtomKind.ClearTechniqueLock => true,
+            AtomKind.ClearTechniqueLock or
+            AtomKind.SetProperty or
+            AtomKind.ClearProperty => true,
             _ => false,
         };
     }
@@ -1017,6 +1019,12 @@ public sealed class BattleEngine
             case AtomKind.ClearTechniqueLock:
                 ClearTechniqueLock(atom, context);
                 break;
+            case AtomKind.SetProperty:
+                ApplySetProperty(atom, context);
+                break;
+            case AtomKind.ClearProperty:
+                ApplyClearProperty(atom, context);
+                break;
             default:
                 throw new NotSupportedException($"Atom kind '{atom.Kind}' is not supported by {nameof(BattleEngine)}.");
         }
@@ -1518,6 +1526,40 @@ public sealed class BattleEngine
         }
 
         ResolveActor(atom.Target, context)?.ClearTechniqueLock(atom.LockId);
+    }
+
+    private static void ApplySetProperty(EffectAtom atom, RuleExecutionContext context)
+    {
+        if (string.IsNullOrWhiteSpace(atom.PropertyKey))
+        {
+            return;
+        }
+
+        PropertyValue value;
+        if (atom.Amount is not null)
+        {
+            value = PropertyValue.FromNumber(FormulaEvaluator.Evaluate(atom.Amount, context));
+        }
+        else if (atom.PropertyValue is { } literal)
+        {
+            value = literal;
+        }
+        else
+        {
+            return;
+        }
+
+        PropertyResolver.Set(atom.Target, atom.PropertyKey, value, atom.TokenId, context);
+    }
+
+    private static void ApplyClearProperty(EffectAtom atom, RuleExecutionContext context)
+    {
+        if (string.IsNullOrWhiteSpace(atom.PropertyKey))
+        {
+            return;
+        }
+
+        PropertyResolver.Clear(atom.Target, atom.PropertyKey, atom.TokenId, context);
     }
 
     private void ApplyForceSwitch(EffectAtom atom, RuleExecutionContext context)

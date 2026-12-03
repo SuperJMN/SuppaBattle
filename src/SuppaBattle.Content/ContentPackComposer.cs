@@ -315,6 +315,7 @@ public static class ContentPackComposer
             Tags = ApplyStringListPatch(current.Tags.ToArray(), patch.Tags),
             DisplayNames = ApplyMapPatch(current.DisplayNames, patch.DisplayNames),
             Effects = ApplyEffectListPatch(current.Effects, patch.Effects),
+            Properties = ApplyPropertyMapPatch(current.Properties, patch.Properties),
             TickWhileBenched = patch.TickWhileBenched ?? current.TickWhileBenched,
             ClearOnSwitchOut = patch.ClearOnSwitchOut ?? current.ClearOnSwitchOut,
         };
@@ -327,6 +328,7 @@ public static class ContentPackComposer
             Tags = ApplyStringListPatch(current.Tags.ToArray(), patch.Tags),
             DisplayNames = ApplyMapPatch(current.DisplayNames, patch.DisplayNames),
             Effects = ApplyEffectListPatch(current.Effects, patch.Effects),
+            Properties = ApplyPropertyMapPatch(current.Properties, patch.Properties),
         };
     }
 
@@ -351,6 +353,7 @@ public static class ContentPackComposer
             Tags = ApplyStringListPatch(current.Tags.ToArray(), patch.Tags),
             AiHints = ApplyAiHintPatch(current.AiHints, patch.AiHints),
             Effects = ApplyEffectListPatch(current.Effects, patch.Effects),
+            Properties = ApplyPropertyMapPatch(current.Properties, patch.Properties),
         };
     }
 
@@ -388,6 +391,7 @@ public static class ContentPackComposer
             Stats = updatedStats,
             TechniqueIds = updatedTechniqueIds,
             TraitsBySlot = ApplyMapPatch(current.TraitsBySlot, patch.TraitsBySlot),
+            Properties = ApplyPropertyMapPatch(current.Properties, patch.Properties),
             PortraitAssetId = patch.PortraitAssetId.IsSet ? patch.PortraitAssetId.Value : current.PortraitAssetId,
             Presets = updatedPresets,
         };
@@ -675,6 +679,37 @@ public static class ContentPackComposer
         }
 
         return result;
+    }
+
+    private static IReadOnlyDictionary<string, PropertyValue> ApplyPropertyMapPatch(
+        IReadOnlyDictionary<string, PropertyValue> current,
+        MapPatch<PropertyValue> patch)
+    {
+        if (patch.IsEmpty)
+        {
+            return current;
+        }
+
+        var merged = new Dictionary<string, PropertyValue>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in current)
+        {
+            merged[key.Trim()] = value;
+        }
+
+        foreach (var key in patch.Delete)
+        {
+            if (!string.IsNullOrWhiteSpace(key))
+            {
+                merged.Remove(key.Trim());
+            }
+        }
+
+        foreach (var (key, value) in patch.Set)
+        {
+            merged[key.Trim()] = value;
+        }
+
+        return merged;
     }
 
     private static IReadOnlyDictionary<string, TValue> ApplyMapPatch<TValue>(

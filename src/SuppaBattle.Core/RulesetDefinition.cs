@@ -125,6 +125,11 @@ public sealed class RulesetDefinition
         throw new InvalidOperationException($"Combatant archetype '{id}' is not registered.");
     }
 
+    public CombatantArchetypeDefinition? FindCombatantArchetype(string id)
+    {
+        return combatantArchetypes.TryGetValue(id, out var archetype) ? archetype : null;
+    }
+
     public StatProfileDefinition? FindStatProfile(string id)
     {
         return statProfiles.TryGetValue(id, out var profile) ? profile : null;

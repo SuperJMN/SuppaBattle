@@ -11,9 +11,16 @@ public sealed record CombatantArchetypeDefinition(
 {
     private readonly IReadOnlyDictionary<string, int>? baseStats;
     private readonly IReadOnlyList<string>? techniquePoolIds;
+    private readonly IReadOnlyDictionary<string, PropertyValue> properties = PropertyBag.Empty;
 
     public IReadOnlyDictionary<string, string> DisplayNames { get; init; } =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+    public IReadOnlyDictionary<string, PropertyValue> Properties
+    {
+        get => properties;
+        init => properties = PropertyBag.CopyReadOnly(value, nameof(Properties));
+    }
 
     public IReadOnlyDictionary<string, int> BaseStats
     {
