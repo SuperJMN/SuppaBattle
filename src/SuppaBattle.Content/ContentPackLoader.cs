@@ -8,9 +8,15 @@ namespace SuppaBattle.Content;
 
 public static class ContentPackLoader
 {
+    /// <summary>
+    /// Loads a pack manifest file. Declared <c>scripts</c> are read relative to the manifest's directory; script files
+    /// that do not exist load with a <see langword="null"/> <see cref="PackScriptDefinition.Source"/> and are reported by
+    /// <see cref="ContentPackValidator"/>.
+    /// </summary>
     public static ContentPackDefinition LoadFile(string path)
     {
-        return LoadJson(File.ReadAllText(path));
+        var directory = Path.GetDirectoryName(Path.GetFullPath(path)) ?? string.Empty;
+        return LoadJson(File.ReadAllText(path), relativePath => ReadScriptFile(directory, relativePath));
     }
 
     public static ContentPackDefinition LoadDirectory(string directory)
@@ -18,7 +24,29 @@ public static class ContentPackLoader
         return LoadFile(Path.Combine(directory, "pack.json"));
     }
 
+    /// <summary>
+    /// Loads a pack manifest from JSON text. Declared <c>scripts</c> are left unresolved
+    /// (<see cref="PackScriptDefinition.Source"/> is <see langword="null"/>); use
+    /// <see cref="LoadJson(string, Func{string, string?})"/> to supply script sources.
+    /// </summary>
     public static ContentPackDefinition LoadJson(string json)
+    {
+        return LoadJsonCore(json, scriptSourceResolver: null);
+    }
+
+    /// <summary>
+    /// Loads a pack manifest from JSON text, resolving declared <c>scripts</c> through
+    /// <paramref name="scriptSourceResolver"/>. The resolver receives the normalized pack-relative path
+    /// (<c>/</c>-separated, without <c>.</c> segments) and returns the script text, or <see langword="null"/> when it
+    /// does not exist.
+    /// </summary>
+    public static ContentPackDefinition LoadJson(string json, Func<string, string?> scriptSourceResolver)
+    {
+        ArgumentNullException.ThrowIfNull(scriptSourceResolver);
+        return LoadJsonCore(json, scriptSourceResolver);
+    }
+
+    private static ContentPackDefinition LoadJsonCore(string json, Func<string, string?>? scriptSourceResolver)
     {
         using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { AllowTrailingCommas = true });
         var root = doc.RootElement;
@@ -30,6 +58,7 @@ public static class ContentPackLoader
         var packLabel = OptionalString(root, "id") ?? "<unknown>";
         var schemaVersion = ReadSchemaVersion(root, packLabel);
         var packId = RequiredString(root, "id");
+        var scripts = LoadScripts(root, packId, scriptSourceResolver);
         var declaredPolicies = RulesetPolicyFlags.None;
         var patches = RulesetPatchSet.Empty;
         var ruleset = root.TryGetProperty("ruleset", out var rulesetElement) && rulesetElement.ValueKind != JsonValueKind.Null
@@ -43,11 +72,12 @@ public static class ContentPackLoader
             packId,
             ruleset,
             presentation,
-            ComputeHash(json),
+            ComputeContentHash(json, scripts),
             OptionalString(root, "version") ?? "0.0.0",
             OptionalArray(root, "dependencies").Select(LoadDependency).ToArray())
         {
             SchemaVersion = schemaVersion,
+            Scripts = scripts,
             DeclaredRulesetPolicies = declaredPolicies,
             Patches = patches,
         };
@@ -79,6 +109,104 @@ public static class ContentPackLoader
         }
 
         return schemaVersion;
+    }
+
+    private static readonly HashSet<string> ScriptAllowedProperties = new(StringComparer.Ordinal) { "id", "path" };
+
+    private static PackScriptDefinition[] LoadScripts(
+        JsonElement root,
+        string packId,
+        Func<string, string?>? scriptSourceResolver)
+    {
+        if (!root.TryGetProperty("scripts", out var scriptsElement))
+        {
+            return [];
+        }
+
+        if (scriptsElement.ValueKind != JsonValueKind.Array)
+        {
+            throw new ContentValidationException($"Pack '{packId}' property 'scripts' must be an array.");
+        }
+
+        var scripts = new List<PackScriptDefinition>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var element in scriptsElement.EnumerateArray())
+        {
+            if (element.ValueKind != JsonValueKind.Object)
+            {
+                throw new ContentValidationException($"Pack '{packId}' script entries must be objects.");
+            }
+
+            foreach (var property in element.EnumerateObject())
+            {
+                if (!ScriptAllowedProperties.Contains(property.Name))
+                {
+                    throw new ContentValidationException(
+                        $"Pack '{packId}' script entries do not support property '{property.Name}'.");
+                }
+            }
+
+            var id = RequiredNonWhitespaceString(element, "id");
+            if (!seen.Add(id))
+            {
+                throw new ContentValidationException($"Pack '{packId}' declares script '{id}' more than once.");
+            }
+
+            var path = NormalizeScriptPath(RequiredString(element, "path"), packId, id);
+            scripts.Add(new PackScriptDefinition(id, path, scriptSourceResolver?.Invoke(path)));
+        }
+
+        return scripts.ToArray();
+    }
+
+    private static string NormalizeScriptPath(string path, string packId, string scriptId)
+    {
+        string Fail(string reason) => throw new ContentValidationException(
+            $"Pack '{packId}' script '{scriptId}' path '{path}' {reason}.");
+
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return Fail("cannot be blank");
+        }
+
+        if (path[0] is '/' or '\\' || path.Contains(':', StringComparison.Ordinal))
+        {
+            return Fail("must be relative to the pack directory");
+        }
+
+        var segments = new List<string>();
+        foreach (var segment in path.Split('/', '\\'))
+        {
+            if (segment == ".")
+            {
+                continue;
+            }
+
+            if (segment == "..")
+            {
+                return Fail("cannot leave the pack directory");
+            }
+
+            if (string.IsNullOrWhiteSpace(segment))
+            {
+                return Fail("cannot contain empty path segments");
+            }
+
+            if (segment.Trim().Length != segment.Length)
+            {
+                return Fail("cannot contain path segments with leading or trailing whitespace");
+            }
+
+            segments.Add(segment);
+        }
+
+        return segments.Count == 0 ? Fail("must name a file") : string.Join('/', segments);
+    }
+
+    private static string? ReadScriptFile(string directory, string relativePath)
+    {
+        var fullPath = Path.Combine(directory, relativePath.Replace('/', Path.DirectorySeparatorChar));
+        return File.Exists(fullPath) ? File.ReadAllText(fullPath) : null;
     }
 
     private static PackDependencyDefinition LoadDependency(JsonElement element)
@@ -405,6 +533,8 @@ public static class ContentPackLoader
                 Combatants = combatantPatches,
             };
 
+        var scriptHooks = LoadRulesetScriptHooks(element);
+
         var ruleset = new RulesetDefinition(
             OptionalString(element, "id") ?? fallbackId,
             affinities,
@@ -419,8 +549,60 @@ public static class ContentPackLoader
             techniques,
             combatants,
             resourceExhaustion,
-            switchOutCleanup);
+            switchOutCleanup,
+            scriptHooks);
         return ruleset;
+    }
+
+    private static RulesetScriptHook[] LoadRulesetScriptHooks(JsonElement rulesetElement)
+    {
+        if (!rulesetElement.TryGetProperty("scriptHooks", out var hooksElement))
+        {
+            return [];
+        }
+
+        if (hooksElement.ValueKind != JsonValueKind.Array)
+        {
+            throw new ContentValidationException("Ruleset property 'scriptHooks' must be an array.");
+        }
+
+        var hooks = new List<RulesetScriptHook>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var hookElement in hooksElement.EnumerateArray())
+        {
+            if (hookElement.ValueKind != JsonValueKind.Object)
+            {
+                throw new ContentValidationException("Ruleset 'scriptHooks' entries must be objects.");
+            }
+
+            var id = RequiredNonWhitespaceString(hookElement, "id");
+            if (hookElement.TryGetProperty("mode", out _))
+            {
+                throw new ContentValidationException($"Ruleset script hook '{id}' does not support 'mode'; hooks are replaced by id.");
+            }
+
+            if (!seen.Add(id))
+            {
+                throw new ContentValidationException($"Ruleset declares script hook '{id}' more than once.");
+            }
+
+            var atom = LoadEffect(hookElement);
+            if (atom.Kind != AtomKind.InvokeScript)
+            {
+                throw new ContentValidationException(
+                    $"Ruleset script hook '{id}' must use kind 'invokeScript', not '{atom.Kind}'.");
+            }
+
+            if (atom.TriggerWhileBenched || atom.TriggerWhileDefeated)
+            {
+                throw new ContentValidationException(
+                    $"Ruleset script hook '{id}' has no source owner and does not support 'triggerWhileBenched' or 'triggerWhileDefeated'.");
+            }
+
+            hooks.Add(new RulesetScriptHook(id, atom));
+        }
+
+        return hooks.ToArray();
     }
 
     private static AffinityDefinition LoadAffinity(JsonElement element)
@@ -1629,8 +1811,42 @@ public static class ContentPackLoader
         string? techniqueId = null;
         var resourceScope = ResourceTechniqueScope.Current;
         IReadOnlyList<string> sourceTags = [];
+        string? scriptId = null;
+        string? scriptHook = null;
+        var scriptStage = EffectExecutionStage.Standard;
 
-        if (kind == AtomKind.SetProperty)
+        if (kind != AtomKind.InvokeScript)
+        {
+            foreach (var scriptProperty in (ReadOnlySpan<string>)["scriptId", "hook", "stage"])
+            {
+                if (element.TryGetProperty(scriptProperty, out _))
+                {
+                    throw new ContentValidationException(
+                        $"{kind} effect does not support '{scriptProperty}'; it is only valid on 'invokeScript' effects.");
+                }
+            }
+        }
+
+        if (kind == AtomKind.InvokeScript)
+        {
+            const string ctx = "InvokeScript effect";
+            RejectExplicitTarget(hasExplicitTarget, ctx);
+            RejectNonNullProperty(element, "sourceActor", ctx);
+            RejectNonNullProperty(element, "amount", ctx);
+            RejectNonNullProperty(element, "tokenId", ctx);
+            scriptId = RequiredNonWhitespaceString(element, "scriptId");
+            scriptHook = RequiredNonWhitespaceString(element, "hook");
+            if (element.TryGetProperty("stage", out var stageElement))
+            {
+                if (stageElement.ValueKind != JsonValueKind.String)
+                {
+                    throw new ContentValidationException($"{ctx} property 'stage' must be a string.");
+                }
+
+                scriptStage = ParseEnum<EffectExecutionStage>(stageElement.GetString() ?? string.Empty);
+            }
+        }
+        else if (kind == AtomKind.SetProperty)
         {
             propertyKey = RequiredNonWhitespaceString(element, "key");
             tokenId = ReadOptionalNonWhitespaceTokenId(element, "SetProperty effect");
@@ -1967,6 +2183,9 @@ public static class ContentPackLoader
                 ? ParseEnum<ForceSwitchReplacementPolicy>(replacementPolicy)
                 : ForceSwitchReplacementPolicy.FirstLiving,
             SourceTags = sourceTags,
+            ScriptId = scriptId,
+            ScriptHook = scriptHook,
+            ScriptStage = scriptStage,
         };
 
         if (element.TryGetProperty("when", out var guard) || element.TryGetProperty("guard", out guard))
@@ -3101,6 +3320,51 @@ public static class ContentPackLoader
         return Convert.ToHexString(bytes).ToLowerInvariant();
     }
 
+    /// <summary>
+    /// Packs without scripts hash their raw JSON exactly as before. Packs with scripts hash a canonical JSON document
+    /// holding the raw-JSON hash and, ordered by script id, each script's id, normalized path and source hash
+    /// (<see langword="null"/> when unresolved).
+    /// </summary>
+    private static string ComputeContentHash(string json, IReadOnlyList<PackScriptDefinition> scripts)
+    {
+        var jsonHash = ComputeHash(json);
+        if (scripts.Count == 0)
+        {
+            return jsonHash;
+        }
+
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("pack", jsonHash);
+            writer.WriteStartArray("scripts");
+            foreach (var script in scripts
+                         .OrderBy(x => x.Id, StringComparer.OrdinalIgnoreCase)
+                         .ThenBy(x => x.Id, StringComparer.Ordinal))
+            {
+                writer.WriteStartObject();
+                writer.WriteString("id", script.Id);
+                writer.WriteString("path", script.Path);
+                if (script.Source is null)
+                {
+                    writer.WriteNull("sha256");
+                }
+                else
+                {
+                    writer.WriteString("sha256", ComputeHash(script.Source));
+                }
+
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
+
+        return Convert.ToHexString(SHA256.HashData(stream.ToArray())).ToLowerInvariant();
+    }
+
     private static IReadOnlyDictionary<string, string> ReadStringMap(JsonElement element)
     {
         return element.EnumerateObject()
@@ -3305,6 +3569,7 @@ public sealed record ContentPackDefinition(
     private readonly RulesetDefinition ruleset = Ruleset;
     private readonly RulesetPolicyFlags? declaredRulesetPolicies;
     private readonly RulesetPatchSet patches = RulesetPatchSet.Empty;
+    private readonly IReadOnlyList<PackScriptDefinition> scripts = [];
     private readonly IReadOnlyDictionary<string, CombatantImplicitPatchState> implicitCombatantStates =
         EmptyImplicitCombatantStates;
 
@@ -3326,6 +3591,44 @@ public sealed record ContentPackDefinition(
 
     public IReadOnlyList<PackDependencyDefinition> Dependencies { get; init; } = Dependencies?.ToArray() ?? [];
 
+    /// <summary>
+    /// Script files declared by the pack manifest (or, for composed packs, the union of source-pack scripts ordered by
+    /// id). Script contents participate in <see cref="ContentHash"/> when declared through
+    /// <see cref="ContentPackLoader"/>.
+    /// </summary>
+    public IReadOnlyList<PackScriptDefinition> Scripts
+    {
+        get => scripts;
+        init
+        {
+            var copy = value?.ToArray() ?? [];
+            if (Array.IndexOf(copy, null) >= 0)
+            {
+                throw new ArgumentException("Scripts cannot contain null entries.", nameof(Scripts));
+            }
+
+            scripts = copy;
+        }
+    }
+
+    /// <summary>
+    /// Finds a declared script by id (case-insensitive).
+    /// </summary>
+    public PackScriptDefinition? FindScript(string scriptId)
+    {
+        ArgumentNullException.ThrowIfNull(scriptId);
+        var normalized = scriptId.Trim();
+        foreach (var script in scripts)
+        {
+            if (string.Equals(script.Id?.Trim(), normalized, StringComparison.OrdinalIgnoreCase))
+            {
+                return script;
+            }
+        }
+
+        return null;
+    }
+
     public RulesetPolicyFlags DeclaredRulesetPolicies
     {
         get => declaredRulesetPolicies ?? InferDeclaredRulesetPolicies(Ruleset);
@@ -3345,7 +3648,7 @@ public sealed record ContentPackDefinition(
     }
 
     /// <summary>
-    /// Compares pack metadata, ruleset, presentation, pending patches, and any in-memory
+    /// Compares pack metadata, declared scripts, ruleset, presentation, pending patches, and any in-memory
     /// deferred implicit-combatant composition state carried across staged compositions.
     /// </summary>
     public bool Equals(ContentPackDefinition? other)
@@ -3367,6 +3670,7 @@ public sealed record ContentPackDefinition(
                string.Equals(Version, other.Version, StringComparison.Ordinal) &&
                EqualityComparer<IReadOnlyList<PackDependencyDefinition>>.Default.Equals(Dependencies, other.Dependencies) &&
                SchemaVersion == other.SchemaVersion &&
+               Scripts.SequenceEqual(other.Scripts) &&
                DeclaredRulesetPolicies == other.DeclaredRulesetPolicies &&
                Patches.Equals(other.Patches) &&
                PatchEquality.MapEquals(ImplicitCombatantStates, other.ImplicitCombatantStates);
@@ -3382,6 +3686,11 @@ public sealed record ContentPackDefinition(
         hash.Add(Version, StringComparer.Ordinal);
         hash.Add(Dependencies);
         hash.Add(SchemaVersion);
+        foreach (var script in Scripts)
+        {
+            hash.Add(script);
+        }
+
         hash.Add(DeclaredRulesetPolicies);
         hash.Add(Patches);
         PatchEquality.AddMapHash(ref hash, ImplicitCombatantStates);
@@ -3444,6 +3753,14 @@ public sealed record ContentPackDefinition(
         return flags;
     }
 }
+
+/// <summary>
+/// Script file declared in a pack manifest's <c>scripts</c> array.
+/// </summary>
+/// <param name="Id">Script identifier referenced by <c>invokeScript</c> effects (case-insensitive).</param>
+/// <param name="Path">Normalized pack-relative path (<c>/</c>-separated).</param>
+/// <param name="Source">Script text, or <see langword="null"/> when the file could not be resolved.</param>
+public sealed record PackScriptDefinition(string Id, string Path, string? Source);
 
 public sealed record PackDependencyDefinition(
     string Id,

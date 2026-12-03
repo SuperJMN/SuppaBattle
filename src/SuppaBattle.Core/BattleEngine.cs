@@ -15,6 +15,8 @@ public sealed class BattleEngine
     private readonly RulesetDefinition ruleset;
     private readonly IRandomSource random;
     private readonly IProposalInterceptor? proposalInterceptor;
+    private readonly ICustomEffectRuntime? customEffectRuntime;
+    private readonly IReadOnlyList<RulesetScriptHook> rulesetScriptHooks;
 
     public BattleEngine(RulesetDefinition ruleset, IRandomSource random)
         : this(ruleset, random, proposalInterceptor: null)
@@ -26,10 +28,26 @@ public sealed class BattleEngine
     /// <see cref="EffectExecutionStage"/> for every resolved effect phase, after the declarative atoms of that stage.
     /// </summary>
     public BattleEngine(RulesetDefinition ruleset, IRandomSource random, IProposalInterceptor? proposalInterceptor)
+        : this(ruleset, random, proposalInterceptor, customEffectRuntime: null)
+    {
+    }
+
+    /// <summary>
+    /// Creates an engine that additionally runs <see cref="AtomKind.InvokeScript"/> atoms and
+    /// <see cref="RulesetDefinition.ScriptHooks"/> through <paramref name="customEffectRuntime"/>. When
+    /// <paramref name="customEffectRuntime"/> is <see langword="null"/>, script hooks are no-ops.
+    /// </summary>
+    public BattleEngine(
+        RulesetDefinition ruleset,
+        IRandomSource random,
+        IProposalInterceptor? proposalInterceptor,
+        ICustomEffectRuntime? customEffectRuntime)
     {
         this.ruleset = ruleset;
         this.random = random;
         this.proposalInterceptor = proposalInterceptor;
+        this.customEffectRuntime = customEffectRuntime;
+        rulesetScriptHooks = ruleset?.ScriptHooks ?? [];
     }
 
     /// <summary>
@@ -95,7 +113,8 @@ public sealed class BattleEngine
             AtomKind.OverrideOffenseStat or
             AtomKind.OverrideDefenseStat or
             AtomKind.BypassTokenTag or
-            AtomKind.ReverseActionOrder => true,
+            AtomKind.ReverseActionOrder or
+            AtomKind.InvokeScript => true,
             _ => false,
         };
     }
@@ -1067,9 +1086,23 @@ public sealed class BattleEngine
                 .Select(x => new ResolvedEffectAtom(x, null, null, token, null, null)));
         }
 
+        AddRulesetScriptHooks(effects, phase);
+
         // Intra-phase ordering (scope modifiers before standard atoms) is applied explicitly by
         // ApplyResolvedEffects through EffectExecutionStage.
         return effects;
+    }
+
+    private void AddRulesetScriptHooks(List<ResolvedEffectAtom> effects, EffectPhase phase)
+    {
+        // Ruleset hooks have no source owner; they resolve after field tokens in canonical id order.
+        foreach (var hook in rulesetScriptHooks)
+        {
+            if (hook.Atom.Phase == phase)
+            {
+                effects.Add(new ResolvedEffectAtom(hook.Atom, null, null, null, null, null));
+            }
+        }
     }
 
     private void CollectCombatantEffects(
@@ -1269,8 +1302,36 @@ public sealed class BattleEngine
                     context.ReverseActionOrder = true;
                 }
                 break;
+            case AtomKind.InvokeScript:
+                InvokeCustomEffect(atom, context);
+                break;
             default:
                 throw new NotSupportedException($"Atom kind '{atom.Kind}' is not supported by {nameof(BattleEngine)}.");
+        }
+    }
+
+    private void InvokeCustomEffect(EffectAtom atom, RuleExecutionContext context)
+    {
+        if (customEffectRuntime is null)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(atom.ScriptId) || string.IsNullOrWhiteSpace(atom.ScriptHook))
+        {
+            throw new InvalidOperationException(
+                $"{nameof(AtomKind.InvokeScript)} atoms require a non-blank {nameof(EffectAtom.ScriptId)} and {nameof(EffectAtom.ScriptHook)}.");
+        }
+
+        var invocation = new CustomEffectInvocation(atom.ScriptId.Trim(), atom.ScriptHook.Trim(), atom.ExecutionStage);
+        var proposal = new ProposalContext(context);
+        try
+        {
+            customEffectRuntime.Invoke(invocation, proposal);
+        }
+        finally
+        {
+            proposal.Deactivate();
         }
     }
 
@@ -2395,6 +2456,9 @@ public sealed class BattleEngine
                         .Select(x => new ResolvedEffectAtom(x, observer.Id, observer.SideId, null, trait.Id, trait.SlotId)));
                 }
             }
+
+            // 3. Run ruleset-wide script hooks observing OnTokenExpired.
+            AddRulesetScriptHooks(effects, EffectPhase.OnTokenExpired);
 
             if (effects.Count > 0 || proposalInterceptor is not null)
             {

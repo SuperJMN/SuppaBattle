@@ -43,10 +43,32 @@ public static class ContentPackComposer
             Dependencies: externalDependencies)
         {
             SchemaVersion = ContentPackDefinition.CurrentSchemaVersion,
+            Scripts = ComposeScripts(orderedPacks),
             DeclaredRulesetPolicies = declaredPolicies,
             Patches = unappliedPatches,
             ImplicitCombatantStates = implicitCombatantStates,
         };
+    }
+
+    /// <summary>
+    /// Unions declared scripts across packs; a later pack in topological order replaces a script with the same id
+    /// (case-insensitive). The result is ordered by id so flat and staged compositions match.
+    /// </summary>
+    private static PackScriptDefinition[] ComposeScripts(IReadOnlyList<ContentPackDefinition> orderedPacks)
+    {
+        var scripts = new Dictionary<string, PackScriptDefinition>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pack in orderedPacks)
+        {
+            foreach (var script in pack.Scripts)
+            {
+                scripts[script.Id?.Trim() ?? string.Empty] = script;
+            }
+        }
+
+        return scripts.Values
+            .OrderBy(x => x.Id, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(x => x.Id, StringComparer.Ordinal)
+            .ToArray();
     }
 
     public static ContentPackDefinition ComposeStrict(string id, params ContentPackDefinition[] packs)
@@ -72,6 +94,7 @@ public static class ContentPackComposer
         var combatants = new Dictionary<string, CombatantArchetypeDefinition>(StringComparer.OrdinalIgnoreCase);
         var combatantTracks = new Dictionary<string, ImplicitCombatantTrack>(StringComparer.OrdinalIgnoreCase);
         var statProfiles = new Dictionary<string, StatProfileDefinition>(StringComparer.OrdinalIgnoreCase);
+        var scriptHooks = new Dictionary<string, RulesetScriptHook>(StringComparer.OrdinalIgnoreCase);
         var chart = new AffinityChart();
 
         var unappliedAffinities = new List<AffinityPatchDefinition>();
@@ -253,6 +276,11 @@ public static class ContentPackComposer
                 combatants[combatant.Id] = combatant;
                 combatantTracks[combatant.Id] = ImplicitCombatantTrack.FromPack(pack, combatant);
             }
+
+            foreach (var hook in ruleset.ScriptHooks)
+            {
+                scriptHooks[hook.Id] = hook;
+            }
         }
 
         Dictionary<string, CombatantImplicitPatchState>? carriedImplicitStates = null;
@@ -296,7 +324,8 @@ public static class ContentPackComposer
             techniques.Values.ToArray(),
             combatants.Values.ToArray(),
             resourceExhaustion,
-            switchOutCleanup);
+            switchOutCleanup,
+            scriptHooks.Values.ToArray());
     }
 
     private static AffinityDefinition ApplyAffinityPatch(AffinityDefinition current, AffinityPatchDefinition patch)

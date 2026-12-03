@@ -9,7 +9,29 @@ public sealed class EffectAtom
 
     public AtomKind Kind { get; init; }
 
-    public EffectExecutionStage ExecutionStage => BattleEngine.GetExecutionStage(Kind);
+    /// <summary>
+    /// Intra-phase stage in which the atom resolves. Declarative kinds use <see cref="BattleEngine.GetExecutionStage"/>;
+    /// <see cref="AtomKind.InvokeScript"/> atoms use <see cref="ScriptStage"/>.
+    /// </summary>
+    public EffectExecutionStage ExecutionStage => Kind == AtomKind.InvokeScript
+        ? ScriptStage
+        : BattleEngine.GetExecutionStage(Kind);
+
+    /// <summary>
+    /// Pack script identifier invoked by <see cref="AtomKind.InvokeScript"/> atoms; ignored by other kinds.
+    /// </summary>
+    public string? ScriptId { get; init; }
+
+    /// <summary>
+    /// Hook (entry point) name invoked by <see cref="AtomKind.InvokeScript"/> atoms; ignored by other kinds.
+    /// </summary>
+    public string? ScriptHook { get; init; }
+
+    /// <summary>
+    /// Execution stage of <see cref="AtomKind.InvokeScript"/> atoms (default <see cref="EffectExecutionStage.Standard"/>);
+    /// ignored by other kinds.
+    /// </summary>
+    public EffectExecutionStage ScriptStage { get; init; } = EffectExecutionStage.Standard;
 
     public ActorSelector Target { get; init; } = ActorSelector.Target;
 
@@ -707,6 +729,31 @@ public sealed class EffectAtom
         };
     }
 
+    /// <summary>
+    /// Creates an atom that runs <paramref name="hookName"/> of pack script <paramref name="scriptId"/> through the
+    /// engine's optional <see cref="ICustomEffectRuntime"/>. Without a runtime the atom is a no-op.
+    /// </summary>
+    public static EffectAtom InvokeScript(
+        EffectPhase phase,
+        string scriptId,
+        string hookName,
+        EffectExecutionStage stage = EffectExecutionStage.Standard)
+    {
+        if (!Enum.IsDefined(stage))
+        {
+            throw new ArgumentOutOfRangeException(nameof(stage), stage, "Unknown effect execution stage.");
+        }
+
+        return new EffectAtom
+        {
+            Phase = phase,
+            Kind = AtomKind.InvokeScript,
+            ScriptId = RulesetDefinition.RequireId(scriptId, nameof(scriptId)),
+            ScriptHook = RulesetDefinition.RequireId(hookName, nameof(hookName)),
+            ScriptStage = stage,
+        };
+    }
+
     private static IReadOnlyList<string> NormalizeSourceTags(IEnumerable<string>? sourceTags)
     {
         return sourceTags is null ? [] : NormalizeIdentifiers(sourceTags, nameof(sourceTags));
@@ -822,6 +869,7 @@ public enum AtomKind
     OverrideDefenseStat,
     BypassTokenTag,
     ReverseActionOrder,
+    InvokeScript,
 }
 
 public enum ResourceTechniqueScope

@@ -10,6 +10,22 @@ public static class BattleReplayRunner
         string contentHash,
         string? engineVersion = null)
     {
+        return Run(ruleset, initialState, manifest, rulesetVersion, contentHash, engineVersion, customEffectRuntime: null);
+    }
+
+    /// <summary>
+    /// Replays <paramref name="manifest"/> with an optional <paramref name="customEffectRuntime"/> so battles that use
+    /// pack script hooks reproduce their recorded event log. Pass a freshly created runtime for each replay.
+    /// </summary>
+    public static BattleReplayRunResult Run(
+        RulesetDefinition ruleset,
+        BattleState initialState,
+        BattleReplayManifest manifest,
+        string rulesetVersion,
+        string contentHash,
+        string? engineVersion,
+        ICustomEffectRuntime? customEffectRuntime)
+    {
         ArgumentNullException.ThrowIfNull(ruleset);
         ArgumentNullException.ThrowIfNull(initialState);
         ArgumentNullException.ThrowIfNull(manifest);
@@ -19,7 +35,7 @@ public static class BattleReplayRunner
         var actualEngineVersion = string.IsNullOrWhiteSpace(engineVersion)
             ? BattleReplayManifest.ResolveEngineVersion()
             : engineVersion;
-        var result = new BattleEngine(ruleset, new SeededRandomSource(manifest.Seed))
+        var result = new BattleEngine(ruleset, new SeededRandomSource(manifest.Seed), proposalInterceptor: null, customEffectRuntime)
             .ExecuteRound(initialState, manifest.Choices.ToArray());
         var eventLogHash = BattleReplayManifest.ComputeEventLogHash(result.Messages);
         var mismatches = new List<BattleReplayMismatch>();

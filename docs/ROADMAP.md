@@ -446,6 +446,15 @@ Implemented:
   base rulesets (`conflicting-base-ruleset`), malformed patches
   (`malformed-patch`), and dangling patch targets (`missing-patch-target`)
   before play.
+- Packs can declare top-level `scripts` (pack-relative files whose contents
+  feed `ContentHash` and replay drift detection; packs without scripts keep
+  their raw-JSON hash) and bind them through `invokeScript` atoms on
+  techniques, traits, and tokens or id-keyed `ruleset.scriptHooks`. Hooks run
+  through an optional `ICustomEffectRuntime` passed to `BattleEngine` /
+  `BattleReplayRunner` (no-ops without one). Validation reports
+  `unresolved-script-source`, `missing-script`, `invalid-script`, and
+  `invalid-script-hook`. The deterministic sandboxed runtime adapter and public
+  scripted reference examples remain planned Phase B work.
 - `SuppaBattle.Arena` versions a self-contained local compatibility pack for
   repeatable host-level playback checks.
 - `SuppaBattle.Arena` desktop smoke tests cover local pack asset resolution,

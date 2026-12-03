@@ -73,9 +73,10 @@ public static class ContentPackValidator
         PackDependencyGraph.ValidateNonNullElements(packs);
 
         var issues = new List<ContentPackValidationIssue>();
+        var scriptIds = CollectScriptIds(packs);
         foreach (var pack in packs)
         {
-            ValidatePack(pack, issues);
+            ValidatePack(pack, scriptIds, issues);
         }
 
         ValidateDependencies(packs, issues);
@@ -134,11 +135,80 @@ public static class ContentPackValidator
         }
     }
 
-    private static void ValidatePack(
+    private static HashSet<string> CollectScriptIds(IReadOnlyList<ContentPackDefinition> packs)
+    {
+        var scriptIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pack in packs)
+        {
+            foreach (var script in pack.Scripts)
+            {
+                if (!string.IsNullOrWhiteSpace(script?.Id))
+                {
+                    scriptIds.Add(script.Id.Trim());
+                }
+            }
+        }
+
+        return scriptIds;
+    }
+
+    private static void ValidateScripts(
         ContentPackDefinition pack,
         ICollection<ContentPackValidationIssue> issues)
     {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var index = 0; index < pack.Scripts.Count; index++)
+        {
+            var script = pack.Scripts[index];
+            if (script is null || string.IsNullOrWhiteSpace(script.Id))
+            {
+                AddError(
+                    "invalid-script",
+                    $"scripts[{index}].id",
+                    $"Pack '{pack.Id}' declares a script without an id.",
+                    issues);
+                continue;
+            }
+
+            var id = script.Id.Trim();
+            if (!seen.Add(id))
+            {
+                AddError(
+                    "invalid-script",
+                    $"scripts.{id}",
+                    $"Pack '{pack.Id}' declares script '{id}' more than once.",
+                    issues);
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(script.Path))
+            {
+                AddError(
+                    "invalid-script",
+                    $"scripts.{id}.path",
+                    $"Script '{id}' does not declare a path.",
+                    issues);
+                continue;
+            }
+
+            if (script.Source is null)
+            {
+                AddError(
+                    "unresolved-script-source",
+                    $"scripts.{id}",
+                    $"Script '{id}' source '{script.Path}' could not be resolved.",
+                    issues);
+            }
+        }
+    }
+
+    private static void ValidatePack(
+        ContentPackDefinition pack,
+        ISet<string> scriptIds,
+        ICollection<ContentPackValidationIssue> issues)
+    {
         ValidateSchemaVersion(pack, issues);
+        ValidateScripts(pack, issues);
 
         var ruleset = pack.Ruleset;
         var affinityIds = ruleset.Affinities.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -151,7 +221,7 @@ public static class ContentPackValidator
         var assetIds = pack.Presentation.Assets.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var formulaContext = BuildFormulaValidationContext(ruleset, tokenIds, affinityIds);
-        var effectContext = new EffectValidationContext(formulaContext, traitSlotIds, traitIds, traitsById, techniqueIds);
+        var effectContext = new EffectValidationContext(formulaContext, traitSlotIds, traitIds, traitsById, techniqueIds, scriptIds);
 
         ValidateAffinityChart(ruleset, affinityIds, issues);
         ValidateDamageModel(ruleset, issues);
@@ -159,6 +229,11 @@ public static class ContentPackValidator
         ValidateStatProfiles(ruleset, issues);
         ValidateTraits(ruleset, effectContext, issues);
         ValidateTechniques(ruleset, affinityIds, effectContext, issues);
+        foreach (var hook in ruleset.ScriptHooks)
+        {
+            ValidateEffect(hook.Atom, $"ruleset.scriptHooks.{hook.Id}", effectContext, issues);
+        }
+
         ValidateCombatants(ruleset, affinityIds, traitSlotIds, traitIds, traitsById, techniqueIds, statProfileIds, assetIds, issues);
         ValidatePresentation(pack.Presentation, assetIds, tokenIds, traitIds, affinityIds, issues);
     }
@@ -851,6 +926,8 @@ public static class ContentPackValidator
                     $"Effect uses unsupported atom kind '{effect.Kind}'.",
                     issues);
             }
+
+            ValidateScriptAtomStructure(effect, effectPath, issues);
 
             if (effect.Kind == AtomKind.BlockTokenApplication)
             {
@@ -2376,6 +2453,17 @@ public static class ContentPackValidator
             }
         }
 
+        if (ValidateScriptAtomStructure(effect, path, issues) &&
+            effect.Kind == AtomKind.InvokeScript &&
+            !effectContext.ScriptIds.Contains(effect.ScriptId!.Trim()))
+        {
+            AddError(
+                "missing-script",
+                $"{path}.scriptId",
+                $"Effect references missing script '{effect.ScriptId}'.",
+                issues);
+        }
+
         ValidatePropertyAtom(effect, path, issues);
         ValidateInterceptionAndSourceTagAtom(effect, path, issues);
         ValidateCombatMutationAtomStructure(effect, path, issues);
@@ -2383,6 +2471,52 @@ public static class ContentPackValidator
         ValidateFormula(effect.Amount, $"{path}.amount", effectContext.FormulaContext, issues);
         ValidateFormula(effect.ChancePercent, $"{path}.chancePercent", effectContext.FormulaContext, issues);
         ValidateGuard(effect.Guard, $"{path}.guard", effectContext, issues);
+    }
+
+    /// <summary>
+    /// Validates <c>invokeScript</c> fields. Returns <see langword="true"/> when the atom's script fields are
+    /// structurally valid (including non-script atoms that carry no script fields).
+    /// </summary>
+    private static bool ValidateScriptAtomStructure(
+        EffectAtom effect,
+        string path,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        if (effect.Kind != AtomKind.InvokeScript)
+        {
+            if (effect.ScriptId is null && effect.ScriptHook is null && effect.ScriptStage == EffectExecutionStage.Standard)
+            {
+                return true;
+            }
+
+            AddError(
+                "invalid-script-hook",
+                $"{path}.kind",
+                $"Effect kind '{effect.Kind}' cannot declare script fields; only '{nameof(AtomKind.InvokeScript)}' atoms invoke scripts.",
+                issues);
+            return false;
+        }
+
+        var valid = true;
+        if (string.IsNullOrWhiteSpace(effect.ScriptId))
+        {
+            AddError("invalid-script-hook", $"{path}.scriptId", "Script hooks require a non-blank 'scriptId'.", issues);
+            valid = false;
+        }
+
+        if (string.IsNullOrWhiteSpace(effect.ScriptHook))
+        {
+            AddError("invalid-script-hook", $"{path}.hook", "Script hooks require a non-blank 'hook'.", issues);
+            valid = false;
+        }
+
+        if (!Enum.IsDefined(effect.ScriptStage))
+        {
+            AddError("invalid-script-hook", $"{path}.stage", $"Script hook stage '{effect.ScriptStage}' is not supported.", issues);
+            valid = false;
+        }
+
+        return valid;
     }
 
     private static void ValidatePropertyBag(
@@ -3555,7 +3689,8 @@ public static class ContentPackValidator
         ISet<string> TraitSlotIds,
         ISet<string> TraitIds,
         IReadOnlyDictionary<string, TraitDefinition> TraitsById,
-        ISet<string> TechniqueIds);
+        ISet<string> TechniqueIds,
+        ISet<string> ScriptIds);
 
     private static void ValidateGuard(
         GuardExpression? guard,

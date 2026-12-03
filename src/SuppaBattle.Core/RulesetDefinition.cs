@@ -9,6 +9,7 @@ public sealed class RulesetDefinition
     private readonly Dictionary<string, TechniqueDefinition> techniques;
     private readonly Dictionary<string, CombatantArchetypeDefinition> combatantArchetypes;
     private readonly Dictionary<string, StatProfileDefinition> statProfiles;
+    private readonly RulesetScriptHook[] scriptHooks;
 
     public RulesetDefinition(
         string id,
@@ -24,7 +25,8 @@ public sealed class RulesetDefinition
         IReadOnlyCollection<TechniqueDefinition>? techniques = null,
         IReadOnlyCollection<CombatantArchetypeDefinition>? combatantArchetypes = null,
         ResourceExhaustionPolicy? resourceExhaustion = null,
-        SwitchOutCleanupPolicy? switchOutCleanup = null)
+        SwitchOutCleanupPolicy? switchOutCleanup = null,
+        IReadOnlyCollection<RulesetScriptHook>? scriptHooks = null)
     {
         Id = RequireId(id, nameof(id));
         this.affinities = (affinities ?? []).ToDictionary(x => x.Id, StringComparer.OrdinalIgnoreCase);
@@ -40,6 +42,7 @@ public sealed class RulesetDefinition
         this.traits = (traits ?? []).ToDictionary(x => x.Id, StringComparer.OrdinalIgnoreCase);
         this.techniques = (techniques ?? []).ToDictionary(x => x.Id, StringComparer.OrdinalIgnoreCase);
         this.combatantArchetypes = (combatantArchetypes ?? []).ToDictionary(x => x.Id, StringComparer.OrdinalIgnoreCase);
+        this.scriptHooks = OrderScriptHooks(scriptHooks);
     }
 
     public string Id { get; }
@@ -69,6 +72,35 @@ public sealed class RulesetDefinition
     public IReadOnlyCollection<TechniqueDefinition> Techniques => techniques.Values.ToArray();
 
     public IReadOnlyCollection<CombatantArchetypeDefinition> CombatantArchetypes => combatantArchetypes.Values.ToArray();
+
+    /// <summary>
+    /// Ruleset-wide script hooks in canonical id order (<see cref="StringComparer.OrdinalIgnoreCase"/>, then
+    /// <see cref="StringComparer.Ordinal"/>). Ids are unique case-insensitively.
+    /// </summary>
+    public IReadOnlyList<RulesetScriptHook> ScriptHooks => scriptHooks;
+
+    private static RulesetScriptHook[] OrderScriptHooks(IReadOnlyCollection<RulesetScriptHook>? hooks)
+    {
+        if (hooks is null || hooks.Count == 0)
+        {
+            return [];
+        }
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var hook in hooks)
+        {
+            ArgumentNullException.ThrowIfNull(hook, nameof(hooks));
+            if (!seen.Add(hook.Id))
+            {
+                throw new ArgumentException($"Duplicate ruleset script hook id '{hook.Id}'.", nameof(hooks));
+            }
+        }
+
+        return hooks
+            .OrderBy(x => x.Id, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(x => x.Id, StringComparer.Ordinal)
+            .ToArray();
+    }
 
     public TechniqueDefinition GetTechnique(string id)
     {
@@ -714,6 +746,7 @@ public sealed class RulesetBuilder
     private readonly Dictionary<string, TechniqueDefinition> techniques = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, CombatantArchetypeDefinition> combatantArchetypes = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, StatProfileDefinition> statProfiles = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, RulesetScriptHook> scriptHooks = new(StringComparer.OrdinalIgnoreCase);
     private StatSchema statSchema = StatSchema.Default;
     private DamageModel damageModel = DamageModel.PowerPlusStatDelta();
     private StatDerivationDefinition? statDerivation;
@@ -804,6 +837,16 @@ public sealed class RulesetBuilder
         return this;
     }
 
+    /// <summary>
+    /// Adds (or replaces, by case-insensitive id) a ruleset-wide script hook.
+    /// </summary>
+    public RulesetBuilder AddScriptHook(RulesetScriptHook hook)
+    {
+        ArgumentNullException.ThrowIfNull(hook);
+        scriptHooks[hook.Id] = hook;
+        return this;
+    }
+
     public RulesetDefinition Build()
     {
         return new RulesetDefinition(
@@ -820,6 +863,7 @@ public sealed class RulesetBuilder
             techniques.Values.ToArray(),
             combatantArchetypes.Values.ToArray(),
             resourceExhaustion,
-            switchOutCleanup);
+            switchOutCleanup,
+            scriptHooks.Values.ToArray());
     }
 }

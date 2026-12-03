@@ -117,6 +117,10 @@ Validation issue codes:
 | `dependency-cycle` | Error | Two or more packs (or a pack referencing itself) form a circular dependency chain. |
 | `conflicting-base-ruleset` | Error | Multiple unrelated packs declare conflicting values for the same base ruleset policy (`statSchema`, `damageModel`, `statDerivation`, `resourceExhaustion`, or `switchOutCleanup`) without a dependency ordering. |
 | `malformed-patch` | Error | An entity patch (`"mode": "patch"`) declares no operations, blank ids/keys, conflicting replace + incremental ops, conflicting add + remove of the same id/key, or duplicate/conflicting preset patch ids (error in both authoring and strict modes). |
+| `unresolved-script-source` | Error | A declared script's source could not be resolved (missing file, no resolver supplied to `LoadJson`, or a programmatic `PackScriptDefinition` with `null` source). Not downgraded in authoring mode. |
+| `missing-script` | Error | An `invokeScript` atom or ruleset script hook references a script id not declared by any pack in the validation set (downgraded to a warning in `ValidateAuthoring`). |
+| `invalid-script` | Error | A programmatically built pack declares a blank or duplicate (case-insensitive) script id or a blank script path. |
+| `invalid-script-hook` | Error | An `invokeScript` atom has a blank `scriptId`/`hook` or unknown stage, or a non-`invokeScript` atom carries script fields. |
 | `missing-patch-target` | Error | An entity patch (or combatant `patchPresets` entry) targets an entity or preset id not defined by any preceding pack in topological order (downgraded to a warning in single-pack `ValidateAuthoring`). |
 
 Paths use dependency ids, base ruleset policy names, or patched entity paths, for example:
@@ -211,11 +215,61 @@ child-pack dependency versions).
 - `ContentPackComposer` computes a composed hash from the composed id and
   canonically topologically ordered source pack hashes (so composed hashes are
   invariant across arbitrary directory enumeration orders).
+- Packs that declare `scripts` (see below) hash a canonical document holding the
+  raw-JSON hash plus each script's id, normalized path, and source hash
+  (`null` when unresolved), ordered by script id. Packs without scripts, or with
+  an empty `scripts` array, keep the plain raw-JSON hash, so existing hashes are
+  unchanged.
 - Changing pack metadata, including `version` or `dependencies`, changes the
-  loaded pack hash because the raw JSON changed.
+  loaded pack hash because the raw JSON changed. Editing the decoded text of a
+  declared script file (including line endings) changes the loaded hash and
+  therefore the composed hash, so `BattleReplayRunner` reports `ContentHash`
+  drift.
 - Do not hand-author or manually bump `ContentHash`.
 - Use `ContentHash` for replay drift and content identity checks, not for
   compatibility ranges.
+
+## Pack Scripts
+
+Packs may declare script files for optional custom effect hooks:
+
+```json
+{
+  "id": "scripted-pack",
+  "scripts": [ { "id": "decoy", "path": "scripts/decoy.lua" } ]
+}
+```
+
+Rules:
+
+- Each entry accepts only `id` and `path`. Ids are trimmed, case-insensitive,
+  and unique within a pack. Paths must be lexically relative to the pack
+  directory: rooted paths, drive letters/URI schemes (`:`), `..` segments, empty
+  segments, and segments with leading/trailing whitespace are rejected at load.
+  Containment is checked on the declared path only; symbolic links are not
+  resolved. Script text is hashed as decoded text re-encoded as UTF-8, so a
+  byte-order mark or a re-encoding that keeps the same text does not change the
+  hash. Paths are normalized to `/` separators
+  without `.` segments.
+- `ContentPackLoader.LoadFile` / `LoadDirectory` read scripts relative to the
+  manifest. `LoadJson(json, scriptSourceResolver)` passes each normalized path to
+  a host resolver. `LoadJson(json)` leaves sources unresolved. Unresolved sources
+  load as `PackScriptDefinition.Source == null` and are reported by
+  `unresolved-script-source`.
+- Composition unions scripts across source packs; a later pack in topological
+  order replaces a script with the same id. Composed scripts are ordered by id
+  so flat and staged compositions match. The composed `ContentHash` keeps its
+  existing derivation from source-pack hashes, which already cover script
+  contents.
+- `invokeScript` atoms accept `scriptId`, `hook`, and optional `stage`
+  (`standard` or `scopeModifier`); other atom kinds reject those properties at
+  load. Ruleset `scriptHooks` run every time an on-field phase resolves (an
+  `endRound` hook runs once per active living combatant's pass, like field
+  tokens) and on `onTokenExpired`, but not in the off-field `endRound` pass.
+- The script language and sandbox are owned by the optional
+  `ICustomEffectRuntime` adapter supplied by the host; Core never executes
+  script text. Replays of scripted battles must pass an equivalent fresh runtime
+  to `BattleReplayRunner.Run`.
 
 ## Replay Identity
 
