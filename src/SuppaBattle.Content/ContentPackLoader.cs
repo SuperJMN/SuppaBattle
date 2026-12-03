@@ -890,22 +890,25 @@ public static class ContentPackLoader
         };
     }
 
-    private static string? ReadOptionalNonWhitespaceTokenId(JsonElement element, string context)
+    private static string? ReadOptionalNonWhitespaceTokenId(JsonElement element, string context) =>
+        ReadOptionalNonWhitespaceString(element, "tokenId", context);
+
+    private static string? ReadOptionalNonWhitespaceString(JsonElement element, string property, string context)
     {
-        if (!element.TryGetProperty("tokenId", out var value) || value.ValueKind == JsonValueKind.Null)
+        if (!element.TryGetProperty(property, out var value) || value.ValueKind == JsonValueKind.Null)
         {
             return null;
         }
 
         if (value.ValueKind != JsonValueKind.String)
         {
-            throw new ContentValidationException($"{context} property 'tokenId' must be a string.");
+            throw new ContentValidationException($"{context} property '{property}' must be a string.");
         }
 
         var text = value.GetString();
         if (string.IsNullOrWhiteSpace(text))
         {
-            throw new ContentValidationException($"{context} property 'tokenId' cannot be empty or whitespace.");
+            throw new ContentValidationException($"{context} property '{property}' cannot be empty or whitespace.");
         }
 
         return text.Trim();
@@ -1762,7 +1765,59 @@ public static class ContentPackLoader
             "propertyequals" => LoadPropertyEqualsGuard(element),
             "techniquepropertyequals" => LoadTechniquePropertyEqualsGuard(element),
             "traitpropertyequals" => LoadTraitPropertyEqualsGuard(element),
+            "compareformula" => LoadCompareFormulaGuard(element),
+            "actorhasaffinity" => GuardExpression.ActorHasAffinity(
+                ReadRequiredCombatantSelector(element, "ActorHasAffinity guard"),
+                RequiredNonWhitespaceString(element, "affinityId")),
+            "actorhastraitinslot" => GuardExpression.ActorHasTraitInSlot(
+                ReadRequiredCombatantSelector(element, "ActorHasTraitInSlot guard"),
+                RequiredNonWhitespaceString(element, "slotId"),
+                ReadOptionalNonWhitespaceString(element, "traitId", "ActorHasTraitInSlot guard")),
+            "usersharestechniqueaffinity" => GuardExpression.UserSharesTechniqueAffinity(),
+            "actortookdamagethisturn" => GuardExpression.ActorTookDamageThisTurn(
+                ReadRequiredCombatantSelector(element, "ActorTookDamageThisTurn guard"),
+                ReadOptionalNonWhitespaceString(element, "categoryId", "ActorTookDamageThisTurn guard")),
+            "lasttechniqueis" => GuardExpression.LastTechniqueIs(
+                ReadRequiredCombatantSelector(element, "LastTechniqueIs guard"),
+                RequiredNonWhitespaceString(element, "techniqueId")),
             _ => throw new ContentValidationException($"Guard kind '{RequiredString(element, "kind")}' is not supported."),
+        };
+    }
+
+    private static GuardExpression LoadCompareFormulaGuard(JsonElement element)
+    {
+        var left = RequiredFormula(element, "left", "CompareFormula guard");
+        var op = ParseFormulaComparisonOperator(RequiredString(element, "operator"));
+        var right = RequiredFormula(element, "right", "CompareFormula guard");
+        return GuardExpression.CompareFormula(left, op, right);
+    }
+
+    private static FormulaComparisonOperator ParseFormulaComparisonOperator(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            throw new ContentValidationException("CompareFormula guard property 'operator' cannot be empty or whitespace.");
+        }
+
+        var trimmed = value.Trim();
+        return trimmed switch
+        {
+            "<" => FormulaComparisonOperator.LessThan,
+            "<=" => FormulaComparisonOperator.LessThanOrEqual,
+            "==" => FormulaComparisonOperator.Equal,
+            "!=" => FormulaComparisonOperator.NotEqual,
+            ">=" => FormulaComparisonOperator.GreaterThanOrEqual,
+            ">" => FormulaComparisonOperator.GreaterThan,
+            _ => Normalize(trimmed) switch
+            {
+                "lt" or "lessthan" => FormulaComparisonOperator.LessThan,
+                "lte" or "le" or "lessthanorequal" => FormulaComparisonOperator.LessThanOrEqual,
+                "eq" or "equal" or "equals" => FormulaComparisonOperator.Equal,
+                "ne" or "neq" or "notequal" or "notequals" => FormulaComparisonOperator.NotEqual,
+                "gte" or "ge" or "greaterthanorequal" => FormulaComparisonOperator.GreaterThanOrEqual,
+                "gt" or "greaterthan" => FormulaComparisonOperator.GreaterThan,
+                _ => throw new ContentValidationException($"CompareFormula guard operator '{value}' is not supported."),
+            },
         };
     }
 
@@ -1866,6 +1921,9 @@ public static class ContentPackLoader
             "floor" => FormulaExpression.Floor(RequiredFormula(element, "value", "Floor formula")),
             "ceiling" => FormulaExpression.Ceiling(RequiredFormula(element, "value", "Ceiling formula")),
             "damagedealt" => FormulaExpression.DamageDealt(),
+            "lastdamagereceived" => FormulaExpression.LastDamageReceived(
+                ReadRequiredCombatantSelector(element, "LastDamageReceived formula"),
+                ReadOptionalNonWhitespaceString(element, "categoryId", "LastDamageReceived formula")),
             "weightedrandom" => FormulaExpression.WeightedRandom(
                 OptionalArray(element, "choices").Select(LoadWeightedFormulaChoice).ToArray()),
             "property" => LoadPropertyFormula(element),

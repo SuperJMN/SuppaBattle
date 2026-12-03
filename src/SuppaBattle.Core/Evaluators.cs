@@ -41,6 +41,12 @@ internal static class GuardEvaluator
             GuardKind.PropertyEquals => PropertyEquals(guard.Actor, guard.PropertyKey, guard.PropertyValue, guard.TokenId, context),
             GuardKind.TechniquePropertyEquals => TechniquePropertyEquals(guard.PropertyKey, guard.PropertyValue, context),
             GuardKind.TraitPropertyEquals => TraitPropertyEquals(guard.PropertyKey, guard.PropertyValue, context),
+            GuardKind.CompareFormula => CompareFormula(guard, context),
+            GuardKind.ActorHasAffinity => ActorHasAffinity(guard.Actor, guard.AffinityId, context),
+            GuardKind.ActorHasTraitInSlot => ActorHasTraitInSlot(guard.Actor, guard.TraitSlotId, guard.TraitId, context),
+            GuardKind.UserSharesTechniqueAffinity => UserSharesTechniqueAffinity(context),
+            GuardKind.ActorTookDamageThisTurn => ActorTookDamageThisTurn(guard.Actor, guard.CategoryId, context),
+            GuardKind.LastTechniqueIs => LastTechniqueIs(guard.Actor, guard.TechniqueId, context),
             _ => false,
         };
     }
@@ -248,6 +254,92 @@ internal static class GuardEvaluator
                actual.Equals(expectedValue, StringComparison.OrdinalIgnoreCase);
     }
 
+    private static bool CompareFormula(GuardExpression guard, RuleExecutionContext context)
+    {
+        if (guard.Left is null || guard.Right is null)
+        {
+            return false;
+        }
+
+        var left = FormulaEvaluator.Evaluate(guard.Left, context);
+        var right = FormulaEvaluator.Evaluate(guard.Right, context);
+        return guard.ComparisonOperator switch
+        {
+            FormulaComparisonOperator.LessThan => left < right,
+            FormulaComparisonOperator.LessThanOrEqual => left <= right,
+            FormulaComparisonOperator.Equal => left == right,
+            FormulaComparisonOperator.NotEqual => left != right,
+            FormulaComparisonOperator.GreaterThanOrEqual => left >= right,
+            FormulaComparisonOperator.GreaterThan => left > right,
+            _ => false,
+        };
+    }
+
+    private static bool ActorHasAffinity(ActorSelector selector, string? affinityId, RuleExecutionContext context)
+    {
+        if (string.IsNullOrWhiteSpace(affinityId))
+        {
+            return false;
+        }
+
+        var actor = ResolveActor(selector, context);
+        return actor is not null &&
+               actor.AffinityIds.Contains(affinityId.Trim(), StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static bool ActorHasTraitInSlot(
+        ActorSelector selector,
+        string? slotId,
+        string? traitId,
+        RuleExecutionContext context)
+    {
+        if (string.IsNullOrWhiteSpace(slotId))
+        {
+            return false;
+        }
+
+        if (traitId is not null && string.IsNullOrWhiteSpace(traitId))
+        {
+            return false;
+        }
+
+        var actor = ResolveActor(selector, context);
+        if (actor is null ||
+            !actor.TraitsBySlot.TryGetValue(slotId.Trim(), out var heldTraitId) ||
+            string.IsNullOrWhiteSpace(heldTraitId))
+        {
+            return false;
+        }
+
+        return traitId is null ||
+               string.Equals(heldTraitId, traitId.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool UserSharesTechniqueAffinity(RuleExecutionContext context)
+    {
+        var affinityId = context.Action.Technique?.AffinityId;
+        return !string.IsNullOrWhiteSpace(affinityId) &&
+               context.User.AffinityIds.Contains(affinityId, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static bool ActorTookDamageThisTurn(ActorSelector selector, string? categoryId, RuleExecutionContext context)
+    {
+        var actor = ResolveActor(selector, context);
+        return actor is not null && context.Runtime.TookDamageThisTurn(actor.Id, categoryId);
+    }
+
+    private static bool LastTechniqueIs(ActorSelector selector, string? techniqueId, RuleExecutionContext context)
+    {
+        if (string.IsNullOrWhiteSpace(techniqueId))
+        {
+            return false;
+        }
+
+        var actor = ResolveActor(selector, context);
+        return actor?.LastTechniqueId is not null &&
+               string.Equals(actor.LastTechniqueId, techniqueId.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
+
     private static CombatantState? ResolveActor(ActorSelector selector, RuleExecutionContext context) =>
         PropertyResolver.ResolveActor(selector, context);
 }
@@ -281,6 +373,7 @@ internal static class FormulaEvaluator
             FormulaKind.Floor => decimal.Floor(EvaluateOrZero(formula.Operand, context)),
             FormulaKind.Ceiling => decimal.Ceiling(EvaluateOrZero(formula.Operand, context)),
             FormulaKind.DamageDealt => context.DamageDealt,
+            FormulaKind.LastDamageReceived => EvaluateLastDamageReceived(formula, context),
             FormulaKind.WeightedRandom => EvaluateWeightedRandom(formula, context),
             FormulaKind.Property => EvaluateProperty(formula, context),
             FormulaKind.TechniqueProperty => EvaluateTechniqueProperty(formula, context),
@@ -527,6 +620,12 @@ internal static class FormulaEvaluator
         }
 
         return formula.Fallback is not null ? Evaluate(formula.Fallback, context) : formula.Value;
+    }
+
+    private static decimal EvaluateLastDamageReceived(FormulaExpression formula, RuleExecutionContext context)
+    {
+        var actor = ResolveActor(formula.Actor, context);
+        return actor is null ? 0m : context.Runtime.GetLastDamageReceived(actor.Id, formula.CategoryId);
     }
 
     private static decimal EvaluateWeightedRandom(FormulaExpression formula, RuleExecutionContext context)

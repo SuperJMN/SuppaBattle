@@ -26,7 +26,8 @@ public sealed class CombatantState
         IReadOnlyDictionary<string, int>? TechniqueResources = null,
         IReadOnlyDictionary<string, string>? TechniqueLocks = null,
         IReadOnlyDictionary<string, int>? StatStages = null,
-        IReadOnlyDictionary<string, PropertyValue>? Properties = null)
+        IReadOnlyDictionary<string, PropertyValue>? Properties = null,
+        string? LastTechniqueId = null)
     {
         this.Id = RulesetDefinition.RequireId(Id, nameof(Id));
         this.ArchetypeId = RulesetDefinition.RequireId(ArchetypeId, nameof(ArchetypeId));
@@ -43,6 +44,7 @@ public sealed class CombatantState
         statStages = (StatStages ?? new Dictionary<string, int>())
             .ToDictionary(x => x.Key, x => ClampStatStage(x.Value), StringComparer.OrdinalIgnoreCase);
         properties = PropertyBag.CopyMutable(Properties, nameof(Properties));
+        this.LastTechniqueId = string.IsNullOrWhiteSpace(LastTechniqueId) ? null : LastTechniqueId.Trim();
     }
 
     public string Id { get; }
@@ -74,6 +76,8 @@ public sealed class CombatantState
     public int CurrentHealth { get; private set; }
 
     public string? PendingTechniqueId { get; private set; }
+
+    public string? LastTechniqueId { get; private set; }
 
     public List<StateToken> Tokens { get; } = [];
 
@@ -240,6 +244,11 @@ public sealed class CombatantState
         PendingTechniqueId = techniqueId;
     }
 
+    internal void SetLastTechnique(string? techniqueId)
+    {
+        LastTechniqueId = string.IsNullOrWhiteSpace(techniqueId) ? null : techniqueId.Trim();
+    }
+
     public CombatantState Clone()
     {
         var clone = new CombatantState(
@@ -256,7 +265,8 @@ public sealed class CombatantState
             new Dictionary<string, int>(techniqueResources, StringComparer.OrdinalIgnoreCase),
             new Dictionary<string, string>(techniqueLocks, StringComparer.OrdinalIgnoreCase),
             new Dictionary<string, int>(statStages, StringComparer.OrdinalIgnoreCase),
-            properties);
+            properties,
+            LastTechniqueId);
 
         clone.SetPendingTechnique(PendingTechniqueId);
         clone.Tokens.AddRange(Tokens.Select(x => x.Clone()));

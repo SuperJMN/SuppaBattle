@@ -268,7 +268,18 @@ public sealed class BattleEngine
         }
 
         runtime.AddMessage(BattleEventKind.TechniqueUsed, action.UserId, target?.Id, technique.Id);
+        ExecuteUsedTechnique(action, user, target, technique, runtime, context);
+        user.SetLastTechnique(technique.Id);
+    }
 
+    private void ExecuteUsedTechnique(
+        PlannedAction action,
+        CombatantState user,
+        CombatantState? target,
+        TechniqueDefinition technique,
+        BattleRuntime runtime,
+        RuleExecutionContext context)
+    {
         ApplyEffects(EffectPhase.BeforeAccuracy, context, includeTechnique: true);
         if (context.ActionBlocked)
         {
@@ -337,6 +348,7 @@ public sealed class BattleEngine
         var technique = action.Technique!;
         ApplyEffects(EffectPhase.DetermineHitCount, context, includeTechnique: true);
 
+        TurnDamageRecord? actionDamageRecord = null;
         for (var hit = 1; hit <= Math.Clamp(context.HitCount, 1, MaximumHitCount); hit++)
         {
             if (target.IsDefeated)
@@ -397,7 +409,19 @@ public sealed class BattleEngine
 
             var applied = runtime.ApplyDamage(target.Id, finalDamage, technique.Id);
             runtime.LastDamage = applied;
-            context.DamageDealt += applied;
+            context.DamageDealt = SaturatingAddInt32(context.DamageDealt, applied);
+            if (applied > 0)
+            {
+                if (actionDamageRecord is null)
+                {
+                    actionDamageRecord = runtime.RecordDamageReceived(target.Id, user.Id, technique.CategoryId, applied);
+                }
+                else
+                {
+                    runtime.UpdateDamageRecord(actionDamageRecord, context.DamageDealt);
+                }
+            }
+
             ApplyEffects(EffectPhase.AfterHit, context, includeTechnique: true);
             if (applied == 0 && finalDamage == 0)
             {
@@ -1174,7 +1198,23 @@ public sealed class BattleEngine
         }
 
         var damage = FloorToInt32(FormulaEvaluator.Evaluate(atom.Amount, context));
-        context.Runtime.ApplyDamage(target.Id, damage, atom.TokenId ?? SourceId(context));
+        var applied = context.Runtime.ApplyDamage(target.Id, damage, atom.TokenId ?? SourceId(context));
+        if (applied > 0)
+        {
+            var isDirectTechniqueAttack = context.SourceToken is null &&
+                                          context.SourceTraitId is null &&
+                                          context.Action.Technique is not null;
+            var attackerId = isDirectTechniqueAttack
+                ? context.User.Id
+                : context.SourceToken is not null
+                    ? context.SourceToken.SourceOwnerId ?? context.SourceOwnerId
+                    : context.SourceOwnerId;
+            var categoryId = isDirectTechniqueAttack &&
+                             !string.Equals(target.Id, context.User.Id, StringComparison.OrdinalIgnoreCase)
+                ? context.Action.Technique!.CategoryId
+                : null;
+            context.Runtime.RecordDamageReceived(target.Id, attackerId, categoryId, applied);
+        }
     }
 
     private void ApplyHealing(EffectAtom atom, RuleExecutionContext context)

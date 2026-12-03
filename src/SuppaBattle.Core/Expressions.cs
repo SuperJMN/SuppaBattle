@@ -20,6 +20,22 @@ public sealed class GuardExpression
 
     public string? Tag { get; init; }
 
+    public string? AffinityId { get; init; }
+
+    public string? TraitSlotId { get; init; }
+
+    public string? TraitId { get; init; }
+
+    public string? CategoryId { get; init; }
+
+    public string? TechniqueId { get; init; }
+
+    public FormulaExpression? Left { get; init; }
+
+    public FormulaExpression? Right { get; init; }
+
+    public FormulaComparisonOperator ComparisonOperator { get; init; }
+
     public IReadOnlyCollection<string> CategoryIds { get; init; } = [];
 
     public int Numerator { get; init; } = 1;
@@ -134,6 +150,73 @@ public sealed class GuardExpression
             PropertyKey = RulesetDefinition.RequireId(key, nameof(key)),
             PropertyValue = value,
         };
+
+    public static GuardExpression CompareFormula(
+        FormulaExpression left,
+        FormulaComparisonOperator comparison,
+        FormulaExpression right)
+    {
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
+        if (!Enum.IsDefined(comparison))
+        {
+            throw new ArgumentOutOfRangeException(nameof(comparison), comparison, "Formula comparison operator is not defined.");
+        }
+
+        return new GuardExpression
+        {
+            Kind = GuardKind.CompareFormula,
+            Left = left,
+            ComparisonOperator = comparison,
+            Right = right,
+        };
+    }
+
+    public static GuardExpression ActorHasAffinity(ActorSelector actor, string affinityId) =>
+        new()
+        {
+            Kind = GuardKind.ActorHasAffinity,
+            Actor = FormulaExpression.RequireCombatantSelector(actor, nameof(actor)),
+            AffinityId = RulesetDefinition.RequireId(affinityId, nameof(affinityId)),
+        };
+
+    public static GuardExpression ActorHasTraitInSlot(ActorSelector actor, string slotId, string? traitId = null) =>
+        new()
+        {
+            Kind = GuardKind.ActorHasTraitInSlot,
+            Actor = FormulaExpression.RequireCombatantSelector(actor, nameof(actor)),
+            TraitSlotId = RulesetDefinition.RequireId(slotId, nameof(slotId)),
+            TraitId = traitId is null ? null : RulesetDefinition.RequireId(traitId, nameof(traitId)),
+        };
+
+    public static GuardExpression UserSharesTechniqueAffinity() =>
+        new() { Kind = GuardKind.UserSharesTechniqueAffinity };
+
+    public static GuardExpression ActorTookDamageThisTurn(ActorSelector actor, string? categoryId = null) =>
+        new()
+        {
+            Kind = GuardKind.ActorTookDamageThisTurn,
+            Actor = FormulaExpression.RequireCombatantSelector(actor, nameof(actor)),
+            CategoryId = categoryId is null ? null : RulesetDefinition.RequireId(categoryId, nameof(categoryId)),
+        };
+
+    public static GuardExpression LastTechniqueIs(ActorSelector actor, string techniqueId) =>
+        new()
+        {
+            Kind = GuardKind.LastTechniqueIs,
+            Actor = FormulaExpression.RequireCombatantSelector(actor, nameof(actor)),
+            TechniqueId = RulesetDefinition.RequireId(techniqueId, nameof(techniqueId)),
+        };
+}
+
+public enum FormulaComparisonOperator
+{
+    LessThan,
+    LessThanOrEqual,
+    Equal,
+    NotEqual,
+    GreaterThanOrEqual,
+    GreaterThan,
 }
 
 public enum GuardKind
@@ -167,6 +250,12 @@ public enum GuardKind
     PropertyEquals,
     TechniquePropertyEquals,
     TraitPropertyEquals,
+    CompareFormula,
+    ActorHasAffinity,
+    ActorHasTraitInSlot,
+    UserSharesTechniqueAffinity,
+    ActorTookDamageThisTurn,
+    LastTechniqueIs,
 }
 
 public sealed class FormulaExpression
@@ -182,6 +271,8 @@ public sealed class FormulaExpression
     public string? StatId { get; init; }
 
     public string? AffinityId { get; init; }
+
+    public string? CategoryId { get; init; }
 
     public bool Effective { get; init; } = true;
 
@@ -349,6 +440,14 @@ public sealed class FormulaExpression
 
     public static FormulaExpression DamageDealt() => new() { Kind = FormulaKind.DamageDealt };
 
+    public static FormulaExpression LastDamageReceived(ActorSelector actor, string? categoryId = null) =>
+        new()
+        {
+            Kind = FormulaKind.LastDamageReceived,
+            Actor = RequireCombatantSelector(actor, nameof(actor)),
+            CategoryId = categoryId is null ? null : RulesetDefinition.RequireId(categoryId, nameof(categoryId)),
+        };
+
     public static bool IsCombatantSelector(ActorSelector selector) => selector is
         ActorSelector.User or
         ActorSelector.Target or
@@ -357,7 +456,7 @@ public sealed class FormulaExpression
         ActorSelector.TokenSource or
         ActorSelector.OpponentActive;
 
-    private static ActorSelector RequireCombatantSelector(ActorSelector selector, string paramName)
+    internal static ActorSelector RequireCombatantSelector(ActorSelector selector, string paramName)
     {
         if (!IsCombatantSelector(selector))
         {
@@ -484,4 +583,5 @@ public enum FormulaKind
     AffinityMultiplier,
     TokenRoundsActive,
     BasePower,
+    LastDamageReceived,
 }

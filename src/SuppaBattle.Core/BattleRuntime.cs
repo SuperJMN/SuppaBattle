@@ -4,6 +4,7 @@ internal sealed class BattleRuntime
 {
     private readonly Dictionary<string, TechniqueDefinition?> turnPlan = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> acted = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<TurnDamageRecord> damageReceived = [];
     private readonly List<BattleEvent> messages = [];
     private readonly List<CalculationTrace> calculations = [];
 
@@ -42,6 +43,68 @@ internal sealed class BattleRuntime
     }
 
     public bool HasActed(string combatantId) => acted.Contains(combatantId);
+
+    public TurnDamageRecord RecordDamageReceived(string targetId, string? attackerId, string? categoryId, int amount)
+    {
+        var normalizedCategory = string.IsNullOrWhiteSpace(categoryId) ? null : categoryId.Trim();
+        var record = new TurnDamageRecord(targetId, attackerId, normalizedCategory, amount);
+        damageReceived.Add(record);
+        return record;
+    }
+
+    public void UpdateDamageRecord(TurnDamageRecord record, int totalAmount)
+    {
+        record.Amount = totalAmount;
+        if (damageReceived.Count > 0 && !ReferenceEquals(damageReceived[^1], record))
+        {
+            damageReceived.Remove(record);
+            damageReceived.Add(record);
+        }
+    }
+
+    public bool TookDamageThisTurn(string targetId, string? categoryId = null)
+    {
+        if (categoryId is not null && string.IsNullOrWhiteSpace(categoryId))
+        {
+            return false;
+        }
+
+        var normalizedCategory = categoryId?.Trim();
+        for (var index = damageReceived.Count - 1; index >= 0; index--)
+        {
+            var record = damageReceived[index];
+            if (record.Amount > 0 &&
+                string.Equals(record.TargetId, targetId, StringComparison.OrdinalIgnoreCase) &&
+                (normalizedCategory is null || string.Equals(record.CategoryId, normalizedCategory, StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public int GetLastDamageReceived(string targetId, string? categoryId = null)
+    {
+        if (categoryId is not null && string.IsNullOrWhiteSpace(categoryId))
+        {
+            return 0;
+        }
+
+        var normalizedCategory = categoryId?.Trim();
+        for (var index = damageReceived.Count - 1; index >= 0; index--)
+        {
+            var record = damageReceived[index];
+            if (record.Amount > 0 &&
+                string.Equals(record.TargetId, targetId, StringComparison.OrdinalIgnoreCase) &&
+                (normalizedCategory is null || string.Equals(record.CategoryId, normalizedCategory, StringComparison.OrdinalIgnoreCase)))
+            {
+                return record.Amount;
+            }
+        }
+
+        return 0;
+    }
 
     public void AddMessage(BattleEventKind kind, string? subjectId, string? targetId = null, string? sourceId = null, string? detailId = null, int? value = null)
     {
@@ -118,4 +181,23 @@ public enum BattleEventKind
     TokenCleared,
     TraitActivated,
     StatStageChanged,
+}
+
+internal sealed class TurnDamageRecord
+{
+    public TurnDamageRecord(string targetId, string? attackerId, string? categoryId, int amount)
+    {
+        TargetId = targetId;
+        AttackerId = attackerId;
+        CategoryId = categoryId;
+        Amount = amount;
+    }
+
+    public string TargetId { get; }
+
+    public string? AttackerId { get; }
+
+    public string? CategoryId { get; }
+
+    public int Amount { get; set; }
 }

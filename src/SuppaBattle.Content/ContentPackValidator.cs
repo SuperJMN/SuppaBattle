@@ -150,13 +150,14 @@ public static class ContentPackValidator
         var assetIds = pack.Presentation.Assets.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var formulaContext = BuildFormulaValidationContext(ruleset, tokenIds, affinityIds);
+        var effectContext = new EffectValidationContext(formulaContext, traitSlotIds, traitIds, traitsById, techniqueIds);
 
         ValidateAffinityChart(ruleset, affinityIds, issues);
         ValidateDamageModel(ruleset, issues);
         ValidateResourceExhaustion(ruleset, techniqueIds, issues);
         ValidateStatProfiles(ruleset, issues);
-        ValidateTraits(ruleset, traitSlotIds, formulaContext, techniqueIds, issues);
-        ValidateTechniques(ruleset, affinityIds, traitSlotIds, formulaContext, techniqueIds, issues);
+        ValidateTraits(ruleset, effectContext, issues);
+        ValidateTechniques(ruleset, affinityIds, effectContext, issues);
         ValidateCombatants(ruleset, affinityIds, traitSlotIds, traitIds, traitsById, techniqueIds, statProfileIds, assetIds, issues);
         ValidatePresentation(pack.Presentation, assetIds, tokenIds, traitIds, affinityIds, issues);
     }
@@ -865,7 +866,7 @@ public static class ContentPackValidator
             ValidatePropertyAtom(effect, effectPath, issues);
             ValidateFormulaStructure(effect.Amount, $"{effectPath}.amount", issues);
             ValidateFormulaStructure(effect.ChancePercent, $"{effectPath}.chancePercent", issues);
-            ValidatePropertyGuardStructure(effect.Guard, $"{effectPath}.guard", issues);
+            ValidateGuardStructure(effect.Guard, $"{effectPath}.guard", issues);
         }
     }
 
@@ -1497,9 +1498,7 @@ public static class ContentPackValidator
 
     private static void ValidateTraits(
         RulesetDefinition ruleset,
-        ISet<string> traitSlotIds,
-        FormulaValidationContext formulaContext,
-        ISet<string> techniqueIds,
+        EffectValidationContext effectContext,
         ICollection<ContentPackValidationIssue> issues)
     {
         foreach (var token in ruleset.Tokens)
@@ -1527,18 +1526,16 @@ public static class ContentPackValidator
             ValidateEffects(
                 token.Effects,
                 $"ruleset.tokens.{token.Id}.effects",
-                traitSlotIds,
-                formulaContext,
-                techniqueIds,
+                effectContext,
                 issues);
         }
 
         foreach (var trait in ruleset.Traits)
         {
-            if (traitSlotIds.Count > 0)
+            if (effectContext.TraitSlotIds.Count > 0)
             {
                 RequireKnown(
-                    traitSlotIds,
+                    effectContext.TraitSlotIds,
                     trait.SlotId,
                     "missing-trait-slot",
                     $"ruleset.traits.{trait.Id}.slotId",
@@ -1551,9 +1548,7 @@ public static class ContentPackValidator
             ValidateEffects(
                 trait.Effects,
                 $"ruleset.traits.{trait.Id}.effects",
-                traitSlotIds,
-                formulaContext,
-                techniqueIds,
+                effectContext,
                 issues);
         }
     }
@@ -1561,9 +1556,7 @@ public static class ContentPackValidator
     private static void ValidateTechniques(
         RulesetDefinition ruleset,
         ISet<string> affinityIds,
-        ISet<string> traitSlotIds,
-        FormulaValidationContext formulaContext,
-        ISet<string> techniqueIds,
+        EffectValidationContext effectContext,
         ICollection<ContentPackValidationIssue> issues)
     {
         foreach (var technique in ruleset.Techniques)
@@ -1595,9 +1588,7 @@ public static class ContentPackValidator
             ValidateEffects(
                 technique.Effects,
                 $"ruleset.techniques.{technique.Id}.effects",
-                traitSlotIds,
-                formulaContext,
-                techniqueIds,
+                effectContext,
                 issues);
         }
     }
@@ -2239,23 +2230,19 @@ public static class ContentPackValidator
     private static void ValidateEffects(
         IReadOnlyList<EffectAtom> effects,
         string path,
-        ISet<string> traitSlotIds,
-        FormulaValidationContext formulaContext,
-        ISet<string> techniqueIds,
+        EffectValidationContext effectContext,
         ICollection<ContentPackValidationIssue> issues)
     {
         for (var index = 0; index < effects.Count; index++)
         {
-            ValidateEffect(effects[index], $"{path}[{index}]", traitSlotIds, formulaContext, techniqueIds, issues);
+            ValidateEffect(effects[index], $"{path}[{index}]", effectContext, issues);
         }
     }
 
     private static void ValidateEffect(
         EffectAtom effect,
         string path,
-        ISet<string> traitSlotIds,
-        FormulaValidationContext formulaContext,
-        ISet<string> techniqueIds,
+        EffectValidationContext effectContext,
         ICollection<ContentPackValidationIssue> issues)
     {
         if (!BattleEngine.IsSupportedAtomKind(effect.Kind))
@@ -2270,7 +2257,7 @@ public static class ContentPackValidator
         if (!string.IsNullOrWhiteSpace(effect.TokenId))
         {
             RequireKnown(
-                formulaContext.TokenIds,
+                effectContext.FormulaContext.TokenIds,
                 effect.TokenId,
                 "missing-token",
                 $"{path}.tokenId",
@@ -2281,7 +2268,7 @@ public static class ContentPackValidator
         if (!string.IsNullOrWhiteSpace(effect.ContinuationTechniqueId))
         {
             RequireKnown(
-                techniqueIds,
+                effectContext.TechniqueIds,
                 effect.ContinuationTechniqueId,
                 "missing-technique",
                 $"{path}.continuationTechniqueId",
@@ -2289,10 +2276,10 @@ public static class ContentPackValidator
                 issues);
         }
 
-        if (traitSlotIds.Count > 0 && !string.IsNullOrWhiteSpace(effect.TraitSlotId))
+        if (effectContext.TraitSlotIds.Count > 0 && !string.IsNullOrWhiteSpace(effect.TraitSlotId))
         {
             RequireKnown(
-                traitSlotIds,
+                effectContext.TraitSlotIds,
                 effect.TraitSlotId,
                 "missing-trait-slot",
                 $"{path}.traitSlotId",
@@ -2322,9 +2309,9 @@ public static class ContentPackValidator
         }
 
         ValidatePropertyAtom(effect, path, issues);
-        ValidateFormula(effect.Amount, $"{path}.amount", formulaContext, issues);
-        ValidateFormula(effect.ChancePercent, $"{path}.chancePercent", formulaContext, issues);
-        ValidateGuard(effect.Guard, $"{path}.guard", formulaContext.TokenIds, issues);
+        ValidateFormula(effect.Amount, $"{path}.amount", effectContext.FormulaContext, issues);
+        ValidateFormula(effect.ChancePercent, $"{path}.chancePercent", effectContext.FormulaContext, issues);
+        ValidateGuard(effect.Guard, $"{path}.guard", effectContext, issues);
     }
 
     private static void ValidatePropertyBag(
@@ -2609,6 +2596,19 @@ public static class ContentPackValidator
                 }
 
                 break;
+
+            case FormulaKind.LastDamageReceived:
+                ValidateCombatantFormulaSelector(formula, path, issues);
+                if (formula.CategoryId is not null && string.IsNullOrWhiteSpace(formula.CategoryId))
+                {
+                    AddError(
+                        "invalid-category-id",
+                        $"{path}.categoryId",
+                        "Formula kind 'LastDamageReceived' cannot specify a blank 'categoryId'.",
+                        issues);
+                }
+
+                break;
         }
     }
 
@@ -2627,7 +2627,22 @@ public static class ContentPackValidator
         }
     }
 
-    private static void ValidatePropertyGuardStructure(
+    private static void ValidateCombatantGuardSelector(
+        GuardExpression guard,
+        string path,
+        ICollection<ContentPackValidationIssue> issues)
+    {
+        if (!FormulaExpression.IsCombatantSelector(guard.Actor))
+        {
+            AddError(
+                "invalid-guard-selector",
+                $"{path}.actor",
+                $"Guard kind '{guard.Kind}' requires a combatant actor selector, but '{guard.Actor}' is not a combatant selector.",
+                issues);
+        }
+    }
+
+    private static void ValidateGuardStructure(
         GuardExpression? guard,
         string path,
         ICollection<ContentPackValidationIssue> issues)
@@ -2637,37 +2652,149 @@ public static class ContentPackValidator
             return;
         }
 
-        ValidatePropertyGuardNode(guard, path, issues);
+        ValidateGuardNodeStructure(guard, path, issues);
+        if (guard.Kind == GuardKind.CompareFormula)
+        {
+            ValidateFormulaStructure(guard.Left, $"{path}.left", issues);
+            ValidateFormulaStructure(guard.Right, $"{path}.right", issues);
+        }
+
         for (var index = 0; index < guard.Children.Count; index++)
         {
-            ValidatePropertyGuardStructure(guard.Children[index], $"{path}.children[{index}]", issues);
+            ValidateGuardStructure(guard.Children[index], $"{path}.children[{index}]", issues);
         }
     }
 
-    private static void ValidatePropertyGuardNode(
+    private static void ValidateGuardNodeStructure(
         GuardExpression guard,
         string path,
         ICollection<ContentPackValidationIssue> issues)
     {
-        if (guard.Kind is GuardKind.PropertyEquals or GuardKind.TechniquePropertyEquals or GuardKind.TraitPropertyEquals)
+        if (!Enum.IsDefined(guard.Kind))
         {
-            if (string.IsNullOrWhiteSpace(guard.PropertyKey))
-            {
-                AddError(
-                    "invalid-property-key",
-                    $"{path}.key",
-                    $"Guard kind '{guard.Kind}' requires a non-empty 'key'.",
-                    issues);
-            }
+            AddError(
+                "invalid-guard-kind",
+                $"{path}.kind",
+                $"Guard uses unsupported kind '{guard.Kind}'.",
+                issues);
+            return;
+        }
 
-            if (!guard.PropertyValue.HasValue)
-            {
-                AddError(
-                    "invalid-property-value",
-                    $"{path}.value",
-                    $"Guard kind '{guard.Kind}' requires a 'value'.",
-                    issues);
-            }
+        switch (guard.Kind)
+        {
+            case GuardKind.PropertyEquals:
+            case GuardKind.TechniquePropertyEquals:
+            case GuardKind.TraitPropertyEquals:
+                if (string.IsNullOrWhiteSpace(guard.PropertyKey))
+                {
+                    AddError(
+                        "invalid-property-key",
+                        $"{path}.key",
+                        $"Guard kind '{guard.Kind}' requires a non-empty 'key'.",
+                        issues);
+                }
+
+                if (!guard.PropertyValue.HasValue)
+                {
+                    AddError(
+                        "invalid-property-value",
+                        $"{path}.value",
+                        $"Guard kind '{guard.Kind}' requires a 'value'.",
+                        issues);
+                }
+
+                break;
+
+            case GuardKind.CompareFormula:
+                if (!Enum.IsDefined(guard.ComparisonOperator))
+                {
+                    AddError(
+                        "invalid-guard-operator",
+                        $"{path}.operator",
+                        $"Guard kind 'CompareFormula' uses undefined comparison operator '{guard.ComparisonOperator}'.",
+                        issues);
+                }
+
+                if (guard.Left is null)
+                {
+                    AddError(
+                        "invalid-guard-operand",
+                        $"{path}.left",
+                        "Guard kind 'CompareFormula' requires a 'left' formula operand.",
+                        issues);
+                }
+
+                if (guard.Right is null)
+                {
+                    AddError(
+                        "invalid-guard-operand",
+                        $"{path}.right",
+                        "Guard kind 'CompareFormula' requires a 'right' formula operand.",
+                        issues);
+                }
+
+                break;
+
+            case GuardKind.ActorHasAffinity:
+                ValidateCombatantGuardSelector(guard, path, issues);
+                if (string.IsNullOrWhiteSpace(guard.AffinityId))
+                {
+                    AddError(
+                        "invalid-affinity-id",
+                        $"{path}.affinityId",
+                        "Guard kind 'ActorHasAffinity' requires a non-empty 'affinityId'.",
+                        issues);
+                }
+
+                break;
+
+            case GuardKind.ActorHasTraitInSlot:
+                ValidateCombatantGuardSelector(guard, path, issues);
+                if (string.IsNullOrWhiteSpace(guard.TraitSlotId))
+                {
+                    AddError(
+                        "invalid-trait-slot-id",
+                        $"{path}.slotId",
+                        "Guard kind 'ActorHasTraitInSlot' requires a non-empty 'slotId'.",
+                        issues);
+                }
+
+                if (guard.TraitId is not null && string.IsNullOrWhiteSpace(guard.TraitId))
+                {
+                    AddError(
+                        "invalid-trait-id",
+                        $"{path}.traitId",
+                        "Guard kind 'ActorHasTraitInSlot' cannot specify a blank 'traitId'.",
+                        issues);
+                }
+
+                break;
+
+            case GuardKind.ActorTookDamageThisTurn:
+                ValidateCombatantGuardSelector(guard, path, issues);
+                if (guard.CategoryId is not null && string.IsNullOrWhiteSpace(guard.CategoryId))
+                {
+                    AddError(
+                        "invalid-category-id",
+                        $"{path}.categoryId",
+                        "Guard kind 'ActorTookDamageThisTurn' cannot specify a blank 'categoryId'.",
+                        issues);
+                }
+
+                break;
+
+            case GuardKind.LastTechniqueIs:
+                ValidateCombatantGuardSelector(guard, path, issues);
+                if (string.IsNullOrWhiteSpace(guard.TechniqueId))
+                {
+                    AddError(
+                        "invalid-technique-id",
+                        $"{path}.techniqueId",
+                        "Guard kind 'LastTechniqueIs' requires a non-empty 'techniqueId'.",
+                        issues);
+                }
+
+                break;
         }
     }
 
@@ -2746,10 +2873,17 @@ public static class ContentPackValidator
         ISet<string> StatIds,
         ISet<string> StageStatIds);
 
+    private sealed record EffectValidationContext(
+        FormulaValidationContext FormulaContext,
+        ISet<string> TraitSlotIds,
+        ISet<string> TraitIds,
+        IReadOnlyDictionary<string, TraitDefinition> TraitsById,
+        ISet<string> TechniqueIds);
+
     private static void ValidateGuard(
         GuardExpression? guard,
         string path,
-        ISet<string> tokenIds,
+        EffectValidationContext context,
         ICollection<ContentPackValidationIssue> issues)
     {
         if (guard is null)
@@ -2757,13 +2891,13 @@ public static class ContentPackValidator
             return;
         }
 
-        ValidatePropertyGuardNode(guard, path, issues);
+        ValidateGuardNodeStructure(guard, path, issues);
 
         if ((guard.Kind is GuardKind.ActorHasToken or GuardKind.ActorReceivedTokenThisAction or GuardKind.PropertyEquals) &&
             !string.IsNullOrWhiteSpace(guard.TokenId))
         {
             RequireKnown(
-                tokenIds,
+                context.FormulaContext.TokenIds,
                 guard.TokenId,
                 "missing-token",
                 $"{path}.tokenId",
@@ -2771,9 +2905,74 @@ public static class ContentPackValidator
                 issues);
         }
 
+        if (guard.Kind == GuardKind.CompareFormula)
+        {
+            ValidateFormula(guard.Left, $"{path}.left", context.FormulaContext, issues);
+            ValidateFormula(guard.Right, $"{path}.right", context.FormulaContext, issues);
+        }
+
+        if (guard.Kind == GuardKind.ActorHasAffinity && !string.IsNullOrWhiteSpace(guard.AffinityId))
+        {
+            RequireKnown(
+                context.FormulaContext.AffinityIds,
+                guard.AffinityId.Trim(),
+                "missing-affinity",
+                $"{path}.affinityId",
+                $"Guard references missing affinity '{guard.AffinityId}'.",
+                issues);
+        }
+
+        if (guard.Kind == GuardKind.ActorHasTraitInSlot)
+        {
+            if (context.TraitSlotIds.Count > 0 && !string.IsNullOrWhiteSpace(guard.TraitSlotId))
+            {
+                RequireKnown(
+                    context.TraitSlotIds,
+                    guard.TraitSlotId.Trim(),
+                    "missing-trait-slot",
+                    $"{path}.slotId",
+                    $"Guard references missing trait slot '{guard.TraitSlotId}'.",
+                    issues);
+            }
+
+            if (!string.IsNullOrWhiteSpace(guard.TraitId))
+            {
+                var trimmedTraitId = guard.TraitId.Trim();
+                RequireKnown(
+                    context.TraitIds,
+                    trimmedTraitId,
+                    "missing-trait",
+                    $"{path}.traitId",
+                    $"Guard references missing trait '{guard.TraitId}'.",
+                    issues);
+
+                if (!string.IsNullOrWhiteSpace(guard.TraitSlotId) &&
+                    context.TraitsById.TryGetValue(trimmedTraitId, out var trait) &&
+                    !string.Equals(trait.SlotId, guard.TraitSlotId.Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    AddError(
+                        "trait-slot-mismatch",
+                        $"{path}.traitId",
+                        $"Guard checks trait '{trimmedTraitId}' in slot '{guard.TraitSlotId}', but the trait belongs to slot '{trait.SlotId}'.",
+                        issues);
+                }
+            }
+        }
+
+        if (guard.Kind == GuardKind.LastTechniqueIs && !string.IsNullOrWhiteSpace(guard.TechniqueId))
+        {
+            RequireKnown(
+                context.TechniqueIds,
+                guard.TechniqueId.Trim(),
+                "missing-technique",
+                $"{path}.techniqueId",
+                $"Guard references missing technique '{guard.TechniqueId}'.",
+                issues);
+        }
+
         for (var index = 0; index < guard.Children.Count; index++)
         {
-            ValidateGuard(guard.Children[index], $"{path}.children[{index}]", tokenIds, issues);
+            ValidateGuard(guard.Children[index], $"{path}.children[{index}]", context, issues);
         }
     }
 
