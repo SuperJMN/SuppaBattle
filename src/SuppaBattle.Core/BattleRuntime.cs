@@ -115,45 +115,6 @@ internal sealed class BattleRuntime
     {
         calculations.Add(trace);
     }
-
-    public int ApplyDamage(string combatantId, int amount, string? sourceId)
-    {
-        var target = State.GetCombatant(combatantId);
-        if (target.IsDefeated)
-        {
-            return 0;
-        }
-
-        var applied = target.ApplyDamage(amount);
-        if (applied > 0)
-        {
-            AddMessage(BattleEventKind.DamageApplied, target.Id, sourceId: sourceId, value: applied);
-        }
-
-        if (target.IsDefeated)
-        {
-            AddMessage(BattleEventKind.CombatantDefeated, target.Id, sourceId: sourceId);
-        }
-
-        return applied;
-    }
-
-    public int ApplyHealing(string combatantId, int amount, string? sourceId)
-    {
-        var target = State.GetCombatant(combatantId);
-        if (target.IsDefeated)
-        {
-            return 0;
-        }
-
-        var applied = target.Heal(amount, Ruleset.StatSchema.Health);
-        if (applied > 0)
-        {
-            AddMessage(BattleEventKind.HealingApplied, target.Id, sourceId: sourceId, value: applied);
-        }
-
-        return applied;
-    }
 }
 
 public sealed record BattleEvent(

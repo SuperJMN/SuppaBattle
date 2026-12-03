@@ -15,6 +15,17 @@ public sealed class BattleEngine
         this.random = random;
     }
 
+    /// <summary>
+    /// Creates an operations facade over <paramref name="state"/> that mutates the supplied state in place
+    /// using this engine's ruleset, random source, interception hooks, and event/calculation logs.
+    /// Clone <paramref name="state"/> first for speculative or what-if evaluation.
+    /// </summary>
+    public IBattleOperations CreateOperations(BattleState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return CreateBattleOperations(state);
+    }
+
     // Keep in sync with ApplyAtom and ApplyResolvedEffects; verified by AtomExhaustivenessAndTokenBlockerTests.
     public static bool IsSupportedAtomKind(AtomKind kind)
     {
@@ -58,8 +69,9 @@ public sealed class BattleEngine
         ArgumentNullException.ThrowIfNull(choices);
 
         var working = state.Clone();
-        var runtime = new BattleRuntime(working, ruleset, random);
-        var planned = choices.Select((choice, index) => Plan(choice, index, runtime)).ToArray();
+        var operations = CreateBattleOperations(working);
+        var runtime = operations.Runtime;
+        var planned = choices.Select((choice, index) => Plan(choice, index, operations)).ToArray();
 
         foreach (var action in planned)
         {
@@ -68,14 +80,14 @@ public sealed class BattleEngine
 
         foreach (var action in planned.OrderByDescending(x => x.Priority).ThenByDescending(x => x.ActionStat).ThenBy(x => x.Sequence))
         {
-            ExecuteAction(action, runtime);
+            ExecuteAction(action, operations);
             runtime.MarkActed(action.UserId);
         }
 
-        ApplyEndRoundEffects(runtime);
+        ApplyEndRoundEffects(operations);
         TickTokens(working);
         working.AdvanceRound();
-        return new TurnResult(working, runtime.Messages, runtime.Calculations);
+        return new TurnResult(working, operations.Events, operations.Calculations);
     }
 
     public TurnResult ReplaceDefeatedActiveCombatant(BattleState state, string sideId, string incomingCombatantId)
@@ -85,7 +97,7 @@ public sealed class BattleEngine
         ArgumentException.ThrowIfNullOrWhiteSpace(incomingCombatantId);
 
         var working = state.Clone();
-        var runtime = new BattleRuntime(working, ruleset, random);
+        var operations = CreateBattleOperations(working);
         var side = working.GetSide(sideId);
         var outgoing = working.GetCombatant(side.ActiveCombatantId);
         if (!outgoing.IsDefeated)
@@ -118,21 +130,20 @@ public sealed class BattleEngine
             ActionStat: 0,
             IsContinuationRelease: false);
 
-        outgoing.SetPendingTechnique(null);
-        ApplySwitchOutCleanup(outgoing, runtime, "replacement");
-
-        runtime.State.SetActiveCombatant(outgoing.SideId, incoming.Id);
-        runtime.AddMessage(BattleEventKind.CombatantSwitched, outgoing.Id, incoming.Id, "replacement");
-
-        var context = new RuleExecutionContext(runtime, action, outgoing, incoming, incoming, null, outgoing.SideId, null);
-        ApplyEffects(EffectPhase.SwitchIn, context, includeTechnique: false);
-        return new TurnResult(working, runtime.Messages, runtime.Calculations);
+        operations.ExecuteReplacementSwitch(action, outgoing, incoming, "replacement");
+        return new TurnResult(working, operations.Events, operations.Calculations);
     }
 
-    private PlannedAction Plan(TurnChoice choice, int sequence, BattleRuntime runtime)
+    private BattleOperations CreateBattleOperations(BattleState state)
     {
-        var user = runtime.State.GetCombatant(choice.UserId);
-        if (!runtime.State.IsActiveCombatant(user.Id))
+        var runtime = new BattleRuntime(state, ruleset, random);
+        return new BattleOperations(runtime, ApplyEffects);
+    }
+
+    private PlannedAction Plan(TurnChoice choice, int sequence, BattleOperations operations)
+    {
+        var user = operations.State.GetCombatant(choice.UserId);
+        if (!operations.State.IsActiveCombatant(user.Id))
         {
             throw new InvalidOperationException($"Combatant '{user.Id}' is not active.");
         }
@@ -157,9 +168,9 @@ public sealed class BattleEngine
         var priority = technique.Priority;
         var actionStat = user.GetEffectiveStat(ruleset.StatSchema.Action);
         var action = new PlannedAction(choice, user.Id, technique, sequence, priority, actionStat, release, resourceFallbackSourceId);
-        var target = ResolveTarget(action, runtime);
+        var target = ResolveTarget(action, operations.State);
         var context = new RuleExecutionContext(
-            runtime,
+            operations,
             action,
             user,
             target,
@@ -206,19 +217,19 @@ public sealed class BattleEngine
             .All(technique => !user.CanPayTechniqueResource(technique));
     }
 
-    private void ExecuteAction(PlannedAction action, BattleRuntime runtime)
+    private void ExecuteAction(PlannedAction action, BattleOperations operations)
     {
-        var user = runtime.State.GetCombatant(action.UserId);
-        if (user.IsDefeated || !runtime.State.IsActiveCombatant(user.Id))
+        var user = operations.State.GetCombatant(action.UserId);
+        if (user.IsDefeated || !operations.State.IsActiveCombatant(user.Id))
         {
             return;
         }
 
         if (action.Choice.Kind == TurnChoiceKind.Switch)
         {
-            var incoming = runtime.State.GetCombatant(action.Choice.IncomingCombatantId ?? throw new InvalidOperationException("Switch choice is missing an incoming combatant."));
+            var incoming = operations.State.GetCombatant(action.Choice.IncomingCombatantId ?? throw new InvalidOperationException("Switch choice is missing an incoming combatant."));
             var switchContext = new RuleExecutionContext(
-                runtime,
+                operations,
                 action,
                 user,
                 incoming,
@@ -230,18 +241,18 @@ public sealed class BattleEngine
             ApplyEffects(EffectPhase.BeforeAction, switchContext, includeTechnique: false);
             if (switchContext.ActionBlocked)
             {
-                runtime.AddMessage(BattleEventKind.ActionFailed, action.UserId, incoming.Id, detailId: switchContext.BlockDetailId);
+                operations.EmitEvent(BattleEventKind.ActionFailed, action.UserId, incoming.Id, detailId: switchContext.BlockDetailId);
                 return;
             }
 
-            ExecuteSwitch(action, runtime, fireSwitchInEffects: true);
+            operations.ExecuteSwitch(action, fireSwitchInEffects: true);
             return;
         }
 
         var technique = action.Technique!;
-        var target = ResolveTarget(action, runtime);
+        var target = ResolveTarget(action, operations.State);
         var context = new RuleExecutionContext(
-            runtime,
+            operations,
             action,
             user,
             target,
@@ -253,23 +264,23 @@ public sealed class BattleEngine
         ApplyEffects(EffectPhase.BeforeAction, context, includeTechnique: true);
         if (context.ActionBlocked)
         {
-            runtime.AddMessage(BattleEventKind.ActionFailed, action.UserId, target?.Id, technique.Id, context.BlockDetailId);
+            operations.EmitEvent(BattleEventKind.ActionFailed, action.UserId, target?.Id, technique.Id, context.BlockDetailId);
             return;
         }
 
         if (action.ResourceFallbackSourceId is not null)
         {
-            runtime.AddMessage(BattleEventKind.ResourceFallbackUsed, action.UserId, target?.Id, technique.Id, action.ResourceFallbackSourceId);
+            operations.EmitEvent(BattleEventKind.ResourceFallbackUsed, action.UserId, target?.Id, technique.Id, action.ResourceFallbackSourceId);
         }
-        else if (!user.TrySpendTechniqueResource(technique))
+        else if (!operations.TrySpendTechniqueResource(user.Id, technique))
         {
-            runtime.AddMessage(BattleEventKind.ActionFailed, action.UserId, target?.Id, technique.Id, "resource.empty");
+            operations.EmitEvent(BattleEventKind.ActionFailed, action.UserId, target?.Id, technique.Id, "resource.empty");
             return;
         }
 
-        runtime.AddMessage(BattleEventKind.TechniqueUsed, action.UserId, target?.Id, technique.Id);
-        ExecuteUsedTechnique(action, user, target, technique, runtime, context);
-        user.SetLastTechnique(technique.Id);
+        operations.EmitEvent(BattleEventKind.TechniqueUsed, action.UserId, target?.Id, technique.Id);
+        ExecuteUsedTechnique(action, user, target, technique, operations, context);
+        operations.SetLastTechnique(user.Id, technique.Id);
     }
 
     private void ExecuteUsedTechnique(
@@ -277,62 +288,62 @@ public sealed class BattleEngine
         CombatantState user,
         CombatantState? target,
         TechniqueDefinition technique,
-        BattleRuntime runtime,
+        BattleOperations operations,
         RuleExecutionContext context)
     {
         ApplyEffects(EffectPhase.BeforeAccuracy, context, includeTechnique: true);
         if (context.ActionBlocked)
         {
-            runtime.AddMessage(BattleEventKind.ActionFailed, action.UserId, target?.Id, technique.Id, context.BlockDetailId);
+            operations.EmitEvent(BattleEventKind.ActionFailed, action.UserId, target?.Id, technique.Id, context.BlockDetailId);
             return;
         }
 
         if (IsBlockedByNonDamagingAffinityImmunity(technique, target))
         {
-            runtime.AddMessage(BattleEventKind.TechniqueHadNoEffect, action.UserId, target!.Id, technique.Id);
+            operations.EmitEvent(BattleEventKind.TechniqueHadNoEffect, action.UserId, target!.Id, technique.Id);
             ApplyEffects(EffectPhase.AfterAction, context, includeTechnique: false);
-            ClearContinuationIfReleased(action, user);
+            ClearContinuationIfReleased(action, user, operations);
             return;
         }
 
         var effectiveAccuracy = CalculateAccuracy(technique, user, target, context.AccuracyMultiplier);
-        if (!technique.BypassAccuracyCheck && effectiveAccuracy < 100 && random.Next(100) >= effectiveAccuracy)
+        if (!technique.BypassAccuracyCheck && effectiveAccuracy < 100 && operations.RollRandom(100) >= effectiveAccuracy)
         {
-            runtime.AddMessage(BattleEventKind.TechniqueMissed, action.UserId, target?.Id, technique.Id);
+            operations.EmitEvent(BattleEventKind.TechniqueMissed, action.UserId, target?.Id, technique.Id);
             ApplyEffects(EffectPhase.AfterAction, context, includeTechnique: true);
-            ClearContinuationIfReleased(action, user);
+            ClearContinuationIfReleased(action, user, operations);
             return;
         }
 
         context.ActionHit = true;
         if (target is not null && technique.DealsDamage)
         {
-            ResolveDamage(action, user, target, runtime, context);
+            ResolveDamage(action, user, target, operations, context);
         }
 
         ApplyEffects(EffectPhase.AfterAction, context, includeTechnique: true);
-        ClearContinuationIfReleased(action, user);
+        ClearContinuationIfReleased(action, user, operations);
     }
 
-    private void ClearContinuationIfReleased(PlannedAction action, CombatantState user)
+    private static void ClearContinuationIfReleased(PlannedAction action, CombatantState user, BattleOperations operations)
     {
         if (action.IsContinuationRelease)
         {
-            user.SetPendingTechnique(null);
+            operations.SetPendingTechnique(user.Id, null);
         }
     }
 
-    private CombatantState? ResolveTarget(PlannedAction action, BattleRuntime runtime)
+    private static CombatantState? ResolveTarget(PlannedAction action, BattleState state)
     {
         var technique = action.Technique!;
         if (technique.Targeting == TargetPolicy.Self)
         {
-            return runtime.State.GetCombatant(action.UserId);
+            return state.GetCombatant(action.UserId);
         }
 
         if (action.Choice.TargetSideId is not null)
         {
-            return runtime.State.GetActiveCombatant(action.Choice.TargetSideId);
+            return state.GetActiveCombatant(action.Choice.TargetSideId);
         }
 
         if (action.Choice.TargetId is null)
@@ -340,10 +351,10 @@ public sealed class BattleEngine
             return null;
         }
 
-        return runtime.State.GetCombatant(action.Choice.TargetId);
+        return state.GetCombatant(action.Choice.TargetId);
     }
 
-    private void ResolveDamage(PlannedAction action, CombatantState user, CombatantState target, BattleRuntime runtime, RuleExecutionContext context)
+    private void ResolveDamage(PlannedAction action, CombatantState user, CombatantState target, BattleOperations operations, RuleExecutionContext context)
     {
         var technique = action.Technique!;
         ApplyEffects(EffectPhase.DetermineHitCount, context, includeTechnique: true);
@@ -358,7 +369,7 @@ public sealed class BattleEngine
 
             context.HitNumber = hit;
             var ignoreUnfavorableStagesOnCrit = ruleset.DamageModel.CriticalIgnoresUnfavorableStages;
-            var isCritical = ignoreUnfavorableStagesOnCrit && RollCriticalHit(context.CriticalStage);
+            var isCritical = ignoreUnfavorableStagesOnCrit && RollCriticalHit(context.CriticalStage, operations);
             var ignoreUnfavorableStages = ignoreUnfavorableStagesOnCrit && isCritical;
 
             var offenseStatId = ruleset.StatSchema.GetOffenseStat(technique.CategoryId);
@@ -379,7 +390,7 @@ public sealed class BattleEngine
 
             if (!ignoreUnfavorableStagesOnCrit)
             {
-                isCritical = RollCriticalHit(context.CriticalStage);
+                isCritical = RollCriticalHit(context.CriticalStage, operations);
             }
 
             if (finalDamage > 0 && isCritical)
@@ -391,13 +402,13 @@ public sealed class BattleEngine
 
             if (TryGetDamageVarianceRange(out var minVariance, out var maxVariance) && finalDamage > 0)
             {
-                var factor = RollDamageVariance(minVariance, maxVariance);
+                var factor = RollDamageVariance(minVariance, maxVariance, operations);
                 var before = finalDamage;
                 finalDamage = ScaleDamageWithFloor(before, factor, preserveMinimumOneForPositiveFactor: true);
                 modifiers.Add(new CalculationModifier("damage.variance", before, finalDamage, factor));
             }
 
-            runtime.AddCalculation(new CalculationTrace(
+            operations.RecordCalculation(new CalculationTrace(
                 CalculationKind.Damage,
                 user.Id,
                 target.Id,
@@ -407,25 +418,25 @@ public sealed class BattleEngine
                 modifiers,
                 hit));
 
-            var applied = runtime.ApplyDamage(target.Id, finalDamage, technique.Id);
-            runtime.LastDamage = applied;
+            var applied = operations.DealDamage(target.Id, finalDamage, technique.Id);
+            operations.Runtime.LastDamage = applied;
             context.DamageDealt = SaturatingAddInt32(context.DamageDealt, applied);
             if (applied > 0)
             {
                 if (actionDamageRecord is null)
                 {
-                    actionDamageRecord = runtime.RecordDamageReceived(target.Id, user.Id, technique.CategoryId, applied);
+                    actionDamageRecord = operations.Runtime.RecordDamageReceived(target.Id, user.Id, technique.CategoryId, applied);
                 }
                 else
                 {
-                    runtime.UpdateDamageRecord(actionDamageRecord, context.DamageDealt);
+                    operations.Runtime.UpdateDamageRecord(actionDamageRecord, context.DamageDealt);
                 }
             }
 
             ApplyEffects(EffectPhase.AfterHit, context, includeTechnique: true);
             if (applied == 0 && finalDamage == 0)
             {
-                runtime.AddMessage(BattleEventKind.TechniqueHadNoEffect, user.Id, target.Id, technique.Id);
+                operations.EmitEvent(BattleEventKind.TechniqueHadNoEffect, user.Id, target.Id, technique.Id);
             }
         }
     }
@@ -550,10 +561,10 @@ public sealed class BattleEngine
             : target.GetEffectiveStat(statId);
     }
 
-    private bool RollCriticalHit(int stage)
+    private bool RollCriticalHit(int stage, BattleOperations operations)
     {
         var criticalPercent = CriticalPercent(stage);
-        return criticalPercent >= 100 || (criticalPercent > 0 && random.Next(100) < criticalPercent);
+        return criticalPercent >= 100 || (criticalPercent > 0 && operations.RollRandom(100) < criticalPercent);
     }
 
     private static int ScaleDamageWithFloor(int baseDamage, decimal factor, bool preserveMinimumOneForPositiveFactor)
@@ -621,7 +632,7 @@ public sealed class BattleEngine
         return true;
     }
 
-    private decimal RollDamageVariance(decimal min, decimal max)
+    private static decimal RollDamageVariance(decimal min, decimal max, BattleOperations operations)
     {
         if (min == max)
         {
@@ -646,7 +657,7 @@ public sealed class BattleEngine
             return min;
         }
 
-        var roll = random.Next(spanSteps + 1);
+        var roll = operations.RollRandom(spanSteps + 1);
         return Math.Min(max, min + (roll * step));
     }
 
@@ -661,96 +672,6 @@ public sealed class BattleEngine
         }
 
         return places;
-    }
-
-    private void ExecuteSwitch(
-        PlannedAction action,
-        BattleRuntime runtime,
-        bool fireSwitchInEffects,
-        List<PendingSwitchOutCleanup>? deferredCleanups = null)
-    {
-        var user = runtime.State.GetCombatant(action.UserId);
-        var incomingId = action.Choice.IncomingCombatantId ?? throw new InvalidOperationException("Switch choice is missing an incoming combatant.");
-        var incoming = runtime.State.GetCombatant(incomingId);
-        ExecuteSwitch(action, runtime, user, incoming, "switch", fireSwitchInEffects, deferredCleanups);
-    }
-
-    private void ExecuteSwitch(
-        PlannedAction action,
-        BattleRuntime runtime,
-        CombatantState outgoing,
-        CombatantState incoming,
-        string sourceId,
-        bool fireSwitchInEffects,
-        List<PendingSwitchOutCleanup>? deferredCleanups = null)
-    {
-        if (!runtime.State.IsActiveCombatant(outgoing.Id))
-        {
-            throw new InvalidOperationException($"Combatant '{outgoing.Id}' is not active.");
-        }
-
-        if (!string.Equals(outgoing.SideId, incoming.SideId, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidOperationException($"Combatant '{incoming.Id}' is not on side '{outgoing.SideId}'.");
-        }
-
-        if (incoming.IsDefeated)
-        {
-            throw new InvalidOperationException($"Incoming combatant '{incoming.Id}' is defeated.");
-        }
-
-        if (string.Equals(outgoing.Id, incoming.Id, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidOperationException("Incoming combatant is already active.");
-        }
-
-        outgoing.SetPendingTechnique(null);
-        var switchOutContext = new RuleExecutionContext(runtime, action, outgoing, incoming, incoming, null, outgoing.SideId, null);
-        ApplyEffects(EffectPhase.SwitchOut, switchOutContext, includeTechnique: false);
-
-        if (deferredCleanups is not null)
-        {
-            deferredCleanups.Add(new PendingSwitchOutCleanup(outgoing, sourceId));
-        }
-        else
-        {
-            ApplySwitchOutCleanup(outgoing, runtime, sourceId);
-        }
-
-        runtime.State.SetActiveCombatant(outgoing.SideId, incoming.Id);
-        runtime.AddMessage(BattleEventKind.CombatantSwitched, outgoing.Id, incoming.Id, sourceId);
-
-        if (fireSwitchInEffects)
-        {
-            var context = new RuleExecutionContext(runtime, action, outgoing, incoming, incoming, null, outgoing.SideId, null);
-            ApplyEffects(EffectPhase.SwitchIn, context, includeTechnique: false);
-        }
-    }
-
-    private void ApplySwitchOutCleanup(CombatantState outgoing, BattleRuntime runtime, string sourceId)
-    {
-        var policy = ruleset.SwitchOutCleanup;
-        if (policy.ResetStatStages)
-        {
-            outgoing.ResetStatStages();
-        }
-
-        if (!policy.ClearMarkedTokens)
-        {
-            return;
-        }
-
-        foreach (var token in outgoing.Tokens.ToArray())
-        {
-            var definition = ruleset.FindToken(token.Id);
-            if (definition is not { Scope: TokenScope.Combatant, ClearOnSwitchOut: true })
-            {
-                continue;
-            }
-
-            outgoing.Tokens.Remove(token);
-            runtime.AddMessage(BattleEventKind.TokenCleared, outgoing.Id, sourceId: sourceId, detailId: token.Id);
-        }
     }
 
     private void ApplyEffects(
@@ -791,11 +712,15 @@ public sealed class BattleEngine
 
                 if (atom.ChancePercent is not null && !RollChance(atom, enriched))
                 {
-                    enriched.Runtime.AddMessage(BattleEventKind.ChanceFailed, enriched.User.Id, enriched.Target?.Id, SourceId(enriched), atom.TokenId);
+                    enriched.Operations.EmitEvent(BattleEventKind.ChanceFailed, enriched.User.Id, enriched.Target?.Id, SourceId(enriched), atom.TokenId);
                     continue;
                 }
 
-                ApplyAtom(atom, enriched, deferredCleanups);
+                using (enriched.Operations.PushContext(enriched))
+                {
+                    ApplyAtom(atom, enriched, deferredCleanups);
+                }
+
                 context.Priority = enriched.Priority;
                 context.ActionStat = enriched.ActionStat;
                 context.DamageValue = enriched.DamageValue;
@@ -819,12 +744,12 @@ public sealed class BattleEngine
         {
             foreach (var pending in deferredCleanups)
             {
-                ApplySwitchOutCleanup(pending.Outgoing, context.Runtime, pending.SourceId);
+                context.Operations.ApplySwitchOutCleanup(pending.Outgoing, pending.SourceId);
             }
         }
     }
 
-    private bool RollChance(EffectAtom atom, RuleExecutionContext context)
+    private static bool RollChance(EffectAtom atom, RuleExecutionContext context)
     {
         var chance = FormulaEvaluator.Evaluate(atom.ChancePercent!, context);
         if (chance <= 0)
@@ -837,7 +762,7 @@ public sealed class BattleEngine
             return true;
         }
 
-        return random.Next(100) < chance;
+        return context.Operations.RollRandom(100) < chance;
     }
 
     private IReadOnlyList<ResolvedEffectAtom> CollectEffects(
@@ -899,6 +824,7 @@ public sealed class BattleEngine
         RuleExecutionContext context,
         CombatantEffectScope combatantScope)
     {
+        var state = context.Runtime.State;
         foreach (var traitId in combatant.TraitsBySlot.Values)
         {
             var trait = ruleset.FindTrait(traitId);
@@ -908,7 +834,7 @@ public sealed class BattleEngine
             }
 
             effects.AddRange(trait.Effects
-                .Where(x => x.Phase == phase && IsCombatantEffectEligible(combatant, phase, context, x, combatantScope))
+                .Where(x => x.Phase == phase && CombatantEligibility.CanTriggerEffect(state, combatant, phase, context, x, combatantScope))
                 .Select(x => new ResolvedEffectAtom(x, combatant.Id, combatant.SideId, null, trait.Id, trait.SlotId)));
         }
 
@@ -921,32 +847,9 @@ public sealed class BattleEngine
             }
 
             effects.AddRange(definition.Effects
-                .Where(x => x.Phase == phase && IsCombatantEffectEligible(combatant, phase, context, x, combatantScope))
+                .Where(x => x.Phase == phase && CombatantEligibility.CanTriggerEffect(state, combatant, phase, context, x, combatantScope))
                 .Select(x => new ResolvedEffectAtom(x, combatant.Id, combatant.SideId, token, null, null)));
         }
-    }
-
-    private static bool IsCombatantEffectEligible(
-        CombatantState combatant,
-        EffectPhase phase,
-        RuleExecutionContext context,
-        EffectAtom atom,
-        CombatantEffectScope combatantScope)
-    {
-        var isActive = context.Runtime.State.IsActiveCombatant(combatant.Id);
-        if (combatantScope == CombatantEffectScope.ActiveLivingOnly)
-        {
-            return isActive && !combatant.IsDefeated;
-        }
-
-        // Preserve SwitchOut (outgoing User) and SwitchIn (Incoming) participants even if
-        // a switch flow evaluates those phases before or after active-slot mutation.
-        var isSwitchParticipant =
-            (phase == EffectPhase.SwitchOut && string.Equals(combatant.Id, context.User.Id, StringComparison.OrdinalIgnoreCase)) ||
-            (phase == EffectPhase.SwitchIn && context.Incoming is not null && string.Equals(combatant.Id, context.Incoming.Id, StringComparison.OrdinalIgnoreCase));
-
-        return (isActive || isSwitchParticipant || atom.TriggerWhileBenched) &&
-               (!combatant.IsDefeated || atom.TriggerWhileDefeated);
     }
 
     private void ApplyAtom(EffectAtom atom, RuleExecutionContext context, List<PendingSwitchOutCleanup> deferredCleanups)
@@ -978,12 +881,12 @@ public sealed class BattleEngine
                 context.BlockDetailId = atom.DetailId;
                 break;
             case AtomKind.QueueContinuation:
-                context.User.SetPendingTechnique(atom.ContinuationTechniqueId ?? context.Action.Technique?.Id);
+                context.Operations.SetPendingTechnique(context.User.Id, atom.ContinuationTechniqueId ?? context.Action.Technique?.Id);
                 context.ActionBlocked = true;
                 context.BlockDetailId = atom.DetailId;
                 break;
             case AtomKind.SwitchActive:
-                ExecuteSwitch(context.Action, context.Runtime, fireSwitchInEffects: false, deferredCleanups);
+                context.Operations.ExecuteSwitch(context.Action, fireSwitchInEffects: false, deferredCleanups);
                 break;
             case AtomKind.ForceSwitch:
                 ApplyForceSwitch(atom, context);
@@ -1007,8 +910,7 @@ public sealed class BattleEngine
                 ApplyHealthFloor(atom, context);
                 break;
             case AtomKind.SelfFaint:
-                context.User.Defeat();
-                context.Runtime.AddMessage(BattleEventKind.CombatantDefeated, context.User.Id, null, context.Action.Technique?.Id);
+                context.Operations.DefeatUnconditionally(context.User.Id, context.Action.Technique?.Id);
                 break;
             case AtomKind.SetHitCount:
                 if (atom.Amount is not null)
@@ -1079,38 +981,32 @@ public sealed class BattleEngine
             : 3m / (3m - stage);
     }
 
-    private void ApplyStatStage(EffectAtom atom, RuleExecutionContext context)
+    private static void ApplyStatStage(EffectAtom atom, RuleExecutionContext context)
     {
         if (string.IsNullOrWhiteSpace(atom.StatId) || atom.Amount is null)
         {
             return;
         }
 
-        var target = ResolveActor(atom.Target, context);
+        var target = ActorSelectorResolver.ResolveActor(atom.Target, context);
         if (target is null)
         {
             return;
         }
 
-        var before = target.GetStatStage(atom.StatId);
-        var after = target.ChangeStatStage(atom.StatId, FloorToInt32(FormulaEvaluator.Evaluate(atom.Amount, context)));
-        var delta = after - before;
-        if (delta != 0)
-        {
-            context.StatStageChanges.Add(new StatStageChange(target.Id, atom.StatId, delta));
-            context.Runtime.AddMessage(BattleEventKind.StatStageChanged, target.Id, sourceId: SourceId(context), detailId: atom.StatId, value: delta);
-        }
+        var delta = FloorToInt32(FormulaEvaluator.Evaluate(atom.Amount, context));
+        context.Operations.ModifyStatStage(target.Id, atom.StatId, delta, SourceId(context));
     }
 
-    private void ApplyResetStatStages(EffectAtom atom, RuleExecutionContext context)
+    private static void ApplyResetStatStages(EffectAtom atom, RuleExecutionContext context)
     {
-        var target = ResolveActor(atom.Target, context);
+        var target = ActorSelectorResolver.ResolveActor(atom.Target, context);
         if (target is null)
         {
             return;
         }
 
-        target.ResetStatStages();
+        context.Operations.ResetStatStages(target.Id);
     }
 
     private static void ApplyDamageModifier(EffectAtom atom, RuleExecutionContext context)
@@ -1165,9 +1061,9 @@ public sealed class BattleEngine
             Math.Max(0m, FormulaEvaluator.Evaluate(atom.Amount, context)));
     }
 
-    private void ApplyHealthFloor(EffectAtom atom, RuleExecutionContext context)
+    private static void ApplyHealthFloor(EffectAtom atom, RuleExecutionContext context)
     {
-        var target = ResolveActor(atom.Target, context);
+        var target = ActorSelectorResolver.ResolveActor(atom.Target, context);
         if (target is null || atom.Amount is null || context.DamageValue <= 0)
         {
             return;
@@ -1189,16 +1085,16 @@ public sealed class BattleEngine
             floor));
     }
 
-    private void ApplyDirectDamage(EffectAtom atom, RuleExecutionContext context)
+    private static void ApplyDirectDamage(EffectAtom atom, RuleExecutionContext context)
     {
-        var target = ResolveActor(atom.Target, context);
+        var target = ActorSelectorResolver.ResolveActor(atom.Target, context);
         if (target is null || atom.Amount is null)
         {
             return;
         }
 
         var damage = FloorToInt32(FormulaEvaluator.Evaluate(atom.Amount, context));
-        var applied = context.Runtime.ApplyDamage(target.Id, damage, atom.TokenId ?? SourceId(context));
+        var applied = context.Operations.DealDamage(target.Id, damage, atom.TokenId ?? SourceId(context));
         if (applied > 0)
         {
             var isDirectTechniqueAttack = context.SourceToken is null &&
@@ -1217,16 +1113,16 @@ public sealed class BattleEngine
         }
     }
 
-    private void ApplyHealing(EffectAtom atom, RuleExecutionContext context)
+    private static void ApplyHealing(EffectAtom atom, RuleExecutionContext context)
     {
-        var target = ResolveActor(atom.Target, context);
+        var target = ActorSelectorResolver.ResolveActor(atom.Target, context);
         if (target is null || atom.Amount is null)
         {
             return;
         }
 
         var amount = FloorToInt32(FormulaEvaluator.Evaluate(atom.Amount, context));
-        context.Runtime.ApplyHealing(target.Id, amount, atom.TokenId ?? SourceId(context));
+        context.Operations.Heal(target.Id, amount, atom.TokenId ?? SourceId(context));
     }
 
     private static int FloorToInt32(decimal value)
@@ -1250,43 +1146,33 @@ public sealed class BattleEngine
         return (int)Math.Clamp((long)current + delta, int.MinValue, int.MaxValue);
     }
 
-    private void ClearToken(EffectAtom atom, RuleExecutionContext context)
+    private static void ClearToken(EffectAtom atom, RuleExecutionContext context)
     {
-        if (atom.TokenId is null)
+        if (string.IsNullOrWhiteSpace(atom.TokenId))
         {
             return;
         }
 
+        var tokenId = atom.TokenId.Trim();
+        var sourceId = SourceId(context);
         switch (atom.Target)
         {
             case ActorSelector.UserSide:
             case ActorSelector.TargetSide:
-                var side = ResolveSide(atom.Target, context);
-                RemoveToken(side.Tokens, atom.TokenId, side.ActiveCombatantId, context);
+                var side = ActorSelectorResolver.ResolveSideOrUserSide(atom.Target, context);
+                context.Operations.ClearToken(BattleTarget.Side(side.Id), tokenId, sourceId);
                 break;
             case ActorSelector.Field:
-                RemoveToken(context.Runtime.State.FieldTokens, atom.TokenId, context.User.Id, context);
+                context.Operations.ClearToken(BattleTarget.Field(), tokenId, sourceId);
                 break;
             default:
-                var actor = ResolveActor(atom.Target, context);
+                var actor = ActorSelectorResolver.ResolveActor(atom.Target, context);
                 if (actor is not null)
                 {
-                    RemoveToken(actor.Tokens, atom.TokenId, actor.Id, context);
+                    context.Operations.ClearToken(BattleTarget.Combatant(actor.Id), tokenId, sourceId);
                 }
                 break;
         }
-    }
-
-    private static void RemoveToken(List<StateToken> tokens, string tokenId, string subjectId, RuleExecutionContext context)
-    {
-        var token = tokens.FirstOrDefault(x => string.Equals(x.Id, tokenId, StringComparison.OrdinalIgnoreCase));
-        if (token is null)
-        {
-            return;
-        }
-
-        tokens.Remove(token);
-        context.Runtime.AddMessage(BattleEventKind.TokenCleared, subjectId, sourceId: SourceId(context), detailId: tokenId);
     }
 
     private void ApplyToken(EffectAtom atom, RuleExecutionContext context)
@@ -1296,301 +1182,116 @@ public sealed class BattleEngine
             return;
         }
 
-        var definition = ruleset.FindToken(atom.TokenId);
+        var tokenId = RulesetDefinition.RequireId(atom.TokenId, nameof(atom.TokenId));
+        var definition = ruleset.FindToken(tokenId);
         var scope = definition?.Scope ?? InferScope(atom.Target);
-        var token = new StateToken(atom.TokenId, atom.Stacks, atom.Duration, context.SourceOwnerId ?? context.User.Id);
+        var sourceOwnerId = context.SourceOwnerId ?? context.User.Id;
+        var sourceId = SourceId(context);
 
         switch (scope)
         {
             case TokenScope.Combatant:
-                var combatant = ResolveActor(atom.Target, context);
+                var combatant = ActorSelectorResolver.ResolveActor(atom.Target, context);
                 if (combatant is not null)
                 {
-                    if (IsTokenApplicationBlocked(atom, context, TokenApplicationTarget.Combatant(combatant)))
-                    {
-                        return;
-                    }
-
-                    StateToken.AddOrStack(combatant.Tokens, token, definition?.MaxStacks);
-                    context.AppliedTokens.Add(new AppliedToken(combatant.Id, atom.TokenId));
-                    context.Runtime.AddMessage(BattleEventKind.TokenApplied, combatant.Id, null, SourceId(context), atom.TokenId);
+                    context.Operations.ApplyToken(
+                        BattleTarget.Combatant(combatant.Id),
+                        tokenId,
+                        atom.Stacks,
+                        atom.Duration,
+                        sourceOwnerId,
+                        sourceId);
                 }
                 break;
             case TokenScope.Side:
-                var side = ResolveSide(atom.Target, context);
-                if (IsTokenApplicationBlocked(atom, context, TokenApplicationTarget.Side(side)))
-                {
-                    return;
-                }
-
-                StateToken.AddOrStack(side.Tokens, token, definition?.MaxStacks);
-                context.Runtime.AddMessage(BattleEventKind.TokenApplied, side.ActiveCombatantId, null, SourceId(context), atom.TokenId);
+                var side = ActorSelectorResolver.ResolveSideOrUserSide(atom.Target, context);
+                context.Operations.ApplyToken(
+                    BattleTarget.Side(side.Id),
+                    tokenId,
+                    atom.Stacks,
+                    atom.Duration,
+                    sourceOwnerId,
+                    sourceId);
                 break;
             case TokenScope.Field:
             case TokenScope.Battle:
-                if (IsTokenApplicationBlocked(atom, context, TokenApplicationTarget.Field(context.User.Id)))
-                {
-                    return;
-                }
-
-                StateToken.AddOrStack(context.Runtime.State.FieldTokens, token, definition?.MaxStacks);
-                context.Runtime.AddMessage(BattleEventKind.TokenApplied, context.User.Id, null, SourceId(context), atom.TokenId);
+                context.Operations.ApplyToken(
+                    BattleTarget.Field(),
+                    tokenId,
+                    atom.Stacks,
+                    atom.Duration,
+                    sourceOwnerId,
+                    sourceId);
                 break;
         }
     }
 
-    private bool IsTokenApplicationBlocked(
-        EffectAtom atom,
-        RuleExecutionContext context,
-        TokenApplicationTarget target)
+    private static void ActivateTrait(EffectAtom atom, RuleExecutionContext context)
     {
-        if (atom.TokenId is null)
-        {
-            return false;
-        }
-
-        var token = ruleset.FindToken(atom.TokenId);
-        if (token is null || token.Tags.Count == 0)
-        {
-            return false;
-        }
-
-        var recipient = ResolveTokenApplicationRecipient(context, target);
-
-        foreach (var (blocker, sourceOwnerId, sourceSideId, sourceToken, sourceTraitId, sourceSlotId) in
-                 CollectTokenApplicationBlockers(context, target))
-        {
-            if (string.IsNullOrWhiteSpace(blocker.TokenTag) ||
-                token.Tags.Contains(blocker.TokenTag, StringComparer.OrdinalIgnoreCase) != true)
-            {
-                continue;
-            }
-
-            var enriched = context with
-            {
-                Target = recipient,
-                SourceOwnerId = sourceOwnerId,
-                SourceSideId = sourceSideId,
-                SourceToken = sourceToken,
-                SourceTraitId = sourceTraitId,
-                SourceSlotId = sourceSlotId,
-            };
-
-            if (blocker.Guard is not null && !GuardEvaluator.Evaluate(blocker.Guard, enriched))
-            {
-                continue;
-            }
-
-            if (!BlockTargetMatches(blocker.Target, enriched, target))
-            {
-                continue;
-            }
-
-            context.Runtime.AddMessage(
-                BattleEventKind.TokenApplicationBlocked,
-                target.SubjectId,
-                sourceId: SourceId(context),
-                detailId: atom.TokenId);
-            return true;
-        }
-
-        return false;
-    }
-
-    private static CombatantState? ResolveTokenApplicationRecipient(
-        RuleExecutionContext context,
-        TokenApplicationTarget target)
-    {
-        if (target.CombatantId is not null)
-        {
-            return context.Runtime.State.GetCombatant(target.CombatantId);
-        }
-
-        if (target.SideId is not null)
-        {
-            return context.Runtime.State.GetActiveCombatant(target.SideId);
-        }
-
-        return context.Target;
-    }
-
-    private IReadOnlyList<ResolvedEffectAtom> CollectTokenApplicationBlockers(
-        RuleExecutionContext context,
-        TokenApplicationTarget target)
-    {
-        var blockers = new List<ResolvedEffectAtom>();
-
-        if (target.CombatantId is not null)
-        {
-            var combatant = context.Runtime.State.GetCombatant(target.CombatantId);
-            AddCombatantBlockers(blockers, combatant);
-        }
-
-        if (target.SideId is not null)
-        {
-            var side = context.Runtime.State.GetSide(target.SideId);
-            AddSideBlockers(blockers, side);
-        }
-
-        AddFieldBlockers(blockers, context.Runtime.State.FieldTokens);
-        return blockers;
-    }
-
-    private void AddCombatantBlockers(
-        List<ResolvedEffectAtom> blockers,
-        CombatantState combatant)
-    {
-        foreach (var traitId in combatant.TraitsBySlot.Values)
-        {
-            var trait = ruleset.FindTrait(traitId);
-            if (trait is null)
-            {
-                continue;
-            }
-
-            blockers.AddRange(trait.Effects
-                .Where(effect =>
-                    effect.Kind == AtomKind.BlockTokenApplication &&
-                    (!combatant.IsDefeated || effect.TriggerWhileDefeated))
-                .Select(effect => new ResolvedEffectAtom(effect, combatant.Id, combatant.SideId, null, trait.Id, trait.SlotId)));
-        }
-
-        foreach (var token in combatant.Tokens)
-        {
-            var definition = ruleset.FindToken(token.Id);
-            if (definition is null)
-            {
-                continue;
-            }
-
-            blockers.AddRange(definition.Effects
-                .Where(effect =>
-                    effect.Kind == AtomKind.BlockTokenApplication &&
-                    (!combatant.IsDefeated || effect.TriggerWhileDefeated))
-                .Select(effect => new ResolvedEffectAtom(effect, combatant.Id, combatant.SideId, token, null, null)));
-        }
-    }
-
-    private void AddSideBlockers(List<ResolvedEffectAtom> blockers, BattleSideState side)
-    {
-        foreach (var token in side.Tokens)
-        {
-            var definition = ruleset.FindToken(token.Id);
-            if (definition is null)
-            {
-                continue;
-            }
-
-            blockers.AddRange(definition.Effects
-                .Where(effect => effect.Kind == AtomKind.BlockTokenApplication)
-                .Select(effect => new ResolvedEffectAtom(effect, null, side.Id, token, null, null)));
-        }
-    }
-
-    private void AddFieldBlockers(List<ResolvedEffectAtom> blockers, IEnumerable<StateToken> fieldTokens)
-    {
-        foreach (var token in fieldTokens)
-        {
-            var definition = ruleset.FindToken(token.Id);
-            if (definition is null)
-            {
-                continue;
-            }
-
-            blockers.AddRange(definition.Effects
-                .Where(effect => effect.Kind == AtomKind.BlockTokenApplication)
-                .Select(effect => new ResolvedEffectAtom(effect, null, null, token, null, null)));
-        }
-    }
-
-    private bool BlockTargetMatches(
-        ActorSelector selector,
-        RuleExecutionContext context,
-        TokenApplicationTarget target)
-    {
-        return selector switch
-        {
-            ActorSelector.Field => target.IsField,
-            ActorSelector.UserSide or ActorSelector.TargetSide => target.SideId is not null &&
-                string.Equals(ResolveSide(selector, context).Id, target.SideId, StringComparison.OrdinalIgnoreCase),
-            _ => ResolveActor(selector, context) is { } actor &&
-                (target.CombatantId is not null
-                    ? string.Equals(actor.Id, target.CombatantId, StringComparison.OrdinalIgnoreCase)
-                    : target.SideId is not null &&
-                      string.Equals(actor.SideId, target.SideId, StringComparison.OrdinalIgnoreCase)),
-        };
-    }
-
-    private void ActivateTrait(EffectAtom atom, RuleExecutionContext context)
-    {
-        var actor = ResolveActor(atom.Target, context);
-        context.Runtime.AddMessage(
+        var actor = ActorSelectorResolver.ResolveActor(atom.Target, context);
+        context.Operations.EmitEvent(
             BattleEventKind.TraitActivated,
             actor?.Id ?? context.SourceOwnerId ?? context.User.Id,
             sourceId: context.SourceTraitId ?? SourceId(context),
             detailId: context.SourceSlotId);
     }
 
-    private void ClearTraitSlot(EffectAtom atom, RuleExecutionContext context)
+    private static void ClearTraitSlot(EffectAtom atom, RuleExecutionContext context)
     {
         if (string.IsNullOrWhiteSpace(atom.TraitSlotId))
         {
             return;
         }
 
-        ResolveActor(atom.Target, context)?.ClearTraitSlot(atom.TraitSlotId);
+        var actor = ActorSelectorResolver.ResolveActor(atom.Target, context);
+        if (actor is not null)
+        {
+            context.Operations.ClearTraitSlot(actor.Id, atom.TraitSlotId);
+        }
     }
 
-    private void ClearTokensByTag(EffectAtom atom, RuleExecutionContext context)
+    private static void ClearTokensByTag(EffectAtom atom, RuleExecutionContext context)
     {
         if (string.IsNullOrWhiteSpace(atom.TokenTag))
         {
             return;
         }
 
-        var actor = ResolveActor(atom.Target, context);
-        if (actor is null)
+        var actor = ActorSelectorResolver.ResolveActor(atom.Target, context);
+        if (actor is not null)
         {
-            return;
-        }
-
-        foreach (var token in actor.Tokens.ToArray())
-        {
-            var definition = ruleset.FindToken(token.Id);
-            if (definition?.Tags.Contains(atom.TokenTag, StringComparer.OrdinalIgnoreCase) != true)
-            {
-                continue;
-            }
-
-            actor.Tokens.Remove(token);
-            context.Runtime.AddMessage(BattleEventKind.TokenCleared, actor.Id, sourceId: SourceId(context), detailId: token.Id);
+            context.Operations.ClearTokensByTag(actor.Id, atom.TokenTag, SourceId(context));
         }
     }
 
-    private void SetTechniqueLock(EffectAtom atom, RuleExecutionContext context)
+    private static void SetTechniqueLock(EffectAtom atom, RuleExecutionContext context)
     {
         if (string.IsNullOrWhiteSpace(atom.LockId) || context.Action.Technique is null)
         {
             return;
         }
 
-        var actor = ResolveActor(atom.Target, context);
+        var actor = ActorSelectorResolver.ResolveActor(atom.Target, context);
         if (actor is null || actor.GetTechniqueLock(atom.LockId) is not null)
         {
             return;
         }
 
-        actor.SetTechniqueLock(atom.LockId, context.Action.Technique.Id);
+        context.Operations.SetTechniqueLock(actor.Id, atom.LockId, context.Action.Technique.Id);
     }
 
-    private void ClearTechniqueLock(EffectAtom atom, RuleExecutionContext context)
+    private static void ClearTechniqueLock(EffectAtom atom, RuleExecutionContext context)
     {
         if (string.IsNullOrWhiteSpace(atom.LockId))
         {
             return;
         }
 
-        ResolveActor(atom.Target, context)?.ClearTechniqueLock(atom.LockId);
+        var actor = ActorSelectorResolver.ResolveActor(atom.Target, context);
+        if (actor is not null)
+        {
+            context.Operations.ClearTechniqueLock(actor.Id, atom.LockId);
+        }
     }
 
     private static void ApplySetProperty(EffectAtom atom, RuleExecutionContext context)
@@ -1614,7 +1315,10 @@ public sealed class BattleEngine
             return;
         }
 
-        PropertyResolver.Set(atom.Target, atom.PropertyKey, value, atom.TokenId, context);
+        if (ActorSelectorResolver.TryResolveTarget(atom.Target, atom.TokenId, context, out var target))
+        {
+            context.Operations.SetProperty(target, atom.PropertyKey, value);
+        }
     }
 
     private static void ApplyClearProperty(EffectAtom atom, RuleExecutionContext context)
@@ -1624,64 +1328,24 @@ public sealed class BattleEngine
             return;
         }
 
-        PropertyResolver.Clear(atom.Target, atom.PropertyKey, atom.TokenId, context);
+        if (ActorSelectorResolver.TryResolveTarget(atom.Target, atom.TokenId, context, out var target))
+        {
+            context.Operations.ClearProperty(target, atom.PropertyKey);
+        }
     }
 
-    private void ApplyForceSwitch(EffectAtom atom, RuleExecutionContext context)
+    private static void ApplyForceSwitch(EffectAtom atom, RuleExecutionContext context)
     {
-        var outgoing = ResolveActor(atom.Target, context);
-        if (outgoing is null || outgoing.IsDefeated || !context.Runtime.State.IsActiveCombatant(outgoing.Id))
+        var outgoing = ActorSelectorResolver.ResolveActor(atom.Target, context);
+        if (outgoing is null)
         {
             return;
         }
 
-        var incoming = SelectForceSwitchReserve(
-            context.Runtime.State,
-            outgoing,
+        context.Operations.ForceSwitch(
+            outgoing.Id,
             atom.ReplacementPolicy,
-            context.Runtime.Random);
-        if (incoming is null)
-        {
-            return;
-        }
-
-        var forcedAction = context.Action with
-        {
-            Choice = TurnChoice.Switch(outgoing.Id, incoming.Id),
-            UserId = outgoing.Id,
-            IsContinuationRelease = false,
-            ResourceFallbackSourceId = null,
-        };
-
-        ExecuteSwitch(
-            forcedAction,
-            context.Runtime,
-            outgoing,
-            incoming,
-            SourceId(context) ?? atom.DetailId ?? "force-switch",
-            fireSwitchInEffects: true);
-    }
-
-    private static CombatantState? SelectForceSwitchReserve(
-        BattleState state,
-        CombatantState outgoing,
-        ForceSwitchReplacementPolicy replacementPolicy,
-        IRandomSource random)
-    {
-        var reserves = state.Combatants
-            .Where(combatant =>
-                string.Equals(combatant.SideId, outgoing.SideId, StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(combatant.Id, outgoing.Id, StringComparison.OrdinalIgnoreCase) &&
-                !combatant.IsDefeated &&
-                !state.IsActiveCombatant(combatant.Id))
-            .ToArray();
-
-        return replacementPolicy switch
-        {
-            ForceSwitchReplacementPolicy.FirstLiving => reserves.FirstOrDefault(),
-            ForceSwitchReplacementPolicy.RandomLiving => reserves.Length == 0 ? null : reserves[random.Next(reserves.Length)],
-            _ => reserves.FirstOrDefault(),
-        };
+            SourceId(context) ?? atom.DetailId ?? "force-switch");
     }
 
     private static TokenScope InferScope(ActorSelector target)
@@ -1694,95 +1358,44 @@ public sealed class BattleEngine
         };
     }
 
-    private void TransferTokens(EffectAtom atom, RuleExecutionContext context)
+    private static void TransferTokens(EffectAtom atom, RuleExecutionContext context)
     {
-        if (atom.TokenTag is null || context.Action.Choice.IncomingCombatantId is null)
+        if (string.IsNullOrWhiteSpace(atom.TokenTag) || context.Action.Choice.IncomingCombatantId is null)
         {
             return;
         }
 
-        var incoming = context.Runtime.State.GetCombatant(context.Action.Choice.IncomingCombatantId);
-        var transferable = context.User.Tokens
-            .Where(t => ruleset.FindToken(t.Id)?.Tags.Contains(atom.TokenTag, StringComparer.OrdinalIgnoreCase) == true)
-            .ToArray();
-
-        foreach (var token in transferable)
-        {
-            StateToken.AddOrStack(incoming.Tokens, token.Clone(), ruleset.FindToken(token.Id)?.MaxStacks);
-            context.User.Tokens.Remove(token);
-        }
+        context.Operations.TransferTokens(context.User.Id, context.Action.Choice.IncomingCombatantId, atom.TokenTag);
     }
 
-    internal CombatantState? ResolveActor(ActorSelector selector, RuleExecutionContext context)
+    private void ApplyEndRoundEffects(BattleOperations operations)
     {
-        return selector switch
-        {
-            ActorSelector.User => context.User,
-            ActorSelector.Target => context.Target,
-            ActorSelector.Incoming => context.Incoming,
-            ActorSelector.SourceOwner when context.SourceOwnerId is not null => context.Runtime.State.GetCombatant(context.SourceOwnerId),
-            ActorSelector.TokenSource when context.SourceToken?.SourceOwnerId is not null => context.Runtime.State.GetCombatant(context.SourceToken.SourceOwnerId),
-            ActorSelector.OpponentActive => ResolveOpponentActive(context),
-            _ => null,
-        };
-    }
-
-    private static CombatantState? ResolveOpponentActive(RuleExecutionContext context)
-    {
-        var sideId = context.SourceOwnerId is not null
-            ? context.Runtime.State.GetCombatant(context.SourceOwnerId).SideId
-            : context.User.SideId;
-
-        var opponentSide = context.Runtime.State.Sides
-            .FirstOrDefault(side => !string.Equals(side.Id, sideId, StringComparison.OrdinalIgnoreCase));
-
-        return opponentSide is null ? null : context.Runtime.State.GetCombatant(opponentSide.ActiveCombatantId);
-    }
-
-    internal BattleSideState ResolveSide(ActorSelector selector, RuleExecutionContext context)
-    {
-        return selector switch
-        {
-            ActorSelector.UserSide => context.Runtime.State.GetSide(context.User.SideId),
-            ActorSelector.TargetSide => context.Target is null
-                ? context.Runtime.State.GetSide(context.User.SideId)
-                : context.Runtime.State.GetSide(context.Target.SideId),
-            _ => context.Runtime.State.GetSide(context.User.SideId),
-        };
-    }
-
-    private void ApplyEndRoundEffects(BattleRuntime runtime)
-    {
-        var sides = runtime.State.Sides.ToArray();
+        var state = operations.State;
+        var sides = state.Sides.ToArray();
         var processedActiveIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         for (var index = 0; index < sides.Length; index++)
         {
-            var combatant = runtime.State.GetCombatant(sides[index].ActiveCombatantId);
-            if (combatant.IsDefeated)
+            var combatant = state.GetCombatant(sides[index].ActiveCombatantId);
+            if (!CombatantEligibility.IsActiveLiving(state, combatant))
             {
                 continue;
             }
 
             processedActiveIds.Add(combatant.Id);
-            var context = CreateEndRoundContext(runtime, combatant, index);
+            var context = CreateEndRoundContext(operations, combatant, index);
             ApplyEffects(EffectPhase.EndRound, context, includeTechnique: false, CombatantEffectScope.ActiveLivingOnly);
         }
 
         var offFieldSequence = sides.Length;
-        foreach (var combatant in runtime.State.Combatants)
+        foreach (var combatant in state.Combatants)
         {
-            if (processedActiveIds.Contains(combatant.Id))
+            if (processedActiveIds.Contains(combatant.Id) || CombatantEligibility.IsActiveLiving(state, combatant))
             {
                 continue;
             }
 
-            if (runtime.State.IsActiveCombatant(combatant.Id) && !combatant.IsDefeated)
-            {
-                continue;
-            }
-
-            var context = CreateEndRoundContext(runtime, combatant, offFieldSequence++);
+            var context = CreateEndRoundContext(operations, combatant, offFieldSequence++);
             var effects = new List<ResolvedEffectAtom>();
             CollectCombatantEffects(effects, combatant, EffectPhase.EndRound, context, CombatantEffectScope.EligibleWithOptIns);
             if (effects.Count > 0)
@@ -1792,7 +1405,7 @@ public sealed class BattleEngine
         }
     }
 
-    private static RuleExecutionContext CreateEndRoundContext(BattleRuntime runtime, CombatantState combatant, int sequence)
+    private static RuleExecutionContext CreateEndRoundContext(BattleOperations operations, CombatantState combatant, int sequence)
     {
         var action = new PlannedAction(
             new TurnChoice(TurnChoiceKind.UseTechnique, combatant.Id),
@@ -1803,7 +1416,7 @@ public sealed class BattleEngine
             ActionStat: 0,
             IsContinuationRelease: false);
         return new RuleExecutionContext(
-            runtime,
+            operations,
             action,
             combatant,
             Target: null,
@@ -1817,15 +1430,9 @@ public sealed class BattleEngine
     {
         foreach (var combatant in state.Combatants)
         {
-            if (combatant.IsDefeated)
-            {
-                continue;
-            }
-
-            var isActive = state.IsActiveCombatant(combatant.Id);
             foreach (var token in combatant.Tokens.ToArray())
             {
-                if (!isActive && ruleset.FindToken(token.Id)?.TickWhileBenched != true)
+                if (!CombatantEligibility.CanTickCombatantToken(state, ruleset, combatant, token))
                 {
                     continue;
                 }
@@ -1855,12 +1462,6 @@ public sealed class BattleEngine
     {
         return context.SourceToken?.Id ?? context.SourceTraitId ?? context.Action.Technique?.Id;
     }
-
-    private enum CombatantEffectScope
-    {
-        EligibleWithOptIns,
-        ActiveLivingOnly,
-    }
 }
 
 internal sealed record PlannedAction(
@@ -1882,7 +1483,7 @@ internal sealed record ResolvedEffectAtom(
     string? SourceSlotId);
 
 internal sealed record RuleExecutionContext(
-    BattleRuntime Runtime,
+    BattleOperations Operations,
     PlannedAction Action,
     CombatantState User,
     CombatantState? Target,
@@ -1893,6 +1494,8 @@ internal sealed record RuleExecutionContext(
     string? SourceTraitId = null,
     string? SourceSlotId = null)
 {
+    public BattleRuntime Runtime => Operations.Runtime;
+
     public bool ActionBlocked { get; set; }
 
     public string? BlockDetailId { get; set; }
@@ -1901,7 +1504,7 @@ internal sealed record RuleExecutionContext(
 
     public int HitNumber { get; set; }
 
-    public int CriticalStage { get; set; } = Runtime.Ruleset.DamageModel.DefaultCriticalStage;
+    public int CriticalStage { get; set; } = Operations.Ruleset.DamageModel.DefaultCriticalStage;
 
     public decimal AccuracyMultiplier { get; set; } = 1m;
 
@@ -1924,18 +1527,4 @@ internal sealed record RuleExecutionContext(
 
 internal sealed record AppliedToken(string ActorId, string TokenId);
 
-internal sealed record TokenApplicationTarget(string? CombatantId, string? SideId, bool IsField, string SubjectId)
-{
-    public static TokenApplicationTarget Combatant(CombatantState combatant) =>
-        new(combatant.Id, combatant.SideId, IsField: false, combatant.Id);
-
-    public static TokenApplicationTarget Side(BattleSideState side) =>
-        new(CombatantId: null, side.Id, IsField: false, side.ActiveCombatantId);
-
-    public static TokenApplicationTarget Field(string subjectId) =>
-        new(CombatantId: null, SideId: null, IsField: true, subjectId);
-}
-
 internal sealed record StatStageChange(string ActorId, string StatId, int Delta);
-
-internal sealed record PendingSwitchOutCleanup(CombatantState Outgoing, string SourceId);

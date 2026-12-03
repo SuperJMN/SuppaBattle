@@ -58,7 +58,7 @@ internal static class GuardEvaluator
             return false;
         }
 
-        var actor = ResolveActor(selector, context);
+        var actor = ActorSelectorResolver.ResolveActor(selector, context);
         if (actor is null)
         {
             return false;
@@ -77,7 +77,7 @@ internal static class GuardEvaluator
             return false;
         }
 
-        var actor = ResolveActor(selector, context);
+        var actor = ActorSelectorResolver.ResolveActor(selector, context);
         if (actor is null)
         {
             return false;
@@ -96,7 +96,7 @@ internal static class GuardEvaluator
             return false;
         }
 
-        var actor = ResolveActor(selector, context);
+        var actor = ActorSelectorResolver.ResolveActor(selector, context);
         if (actor is null)
         {
             return false;
@@ -113,7 +113,7 @@ internal static class GuardEvaluator
             return false;
         }
 
-        var actor = ResolveActor(selector, context);
+        var actor = ActorSelectorResolver.ResolveActor(selector, context);
         if (actor is null)
         {
             return false;
@@ -130,7 +130,7 @@ internal static class GuardEvaluator
             return false;
         }
 
-        var actor = ResolveActor(selector, context);
+        var actor = ActorSelectorResolver.ResolveActor(selector, context);
         return actor is not null && context.AppliedTokens.Any(token =>
             string.Equals(token.ActorId, actor.Id, StringComparison.OrdinalIgnoreCase) &&
             string.Equals(token.TokenId, tokenId, StringComparison.OrdinalIgnoreCase));
@@ -138,7 +138,7 @@ internal static class GuardEvaluator
 
     private static bool ActorHadStatStageLoweredThisAction(ActorSelector selector, string? statId, RuleExecutionContext context)
     {
-        var actor = ResolveActor(selector, context);
+        var actor = ActorSelectorResolver.ResolveActor(selector, context);
         return actor is not null && context.StatStageChanges.Any(change =>
             string.Equals(change.ActorId, actor.Id, StringComparison.OrdinalIgnoreCase) &&
             change.Delta < 0 &&
@@ -152,7 +152,7 @@ internal static class GuardEvaluator
             return false;
         }
 
-        var actor = ResolveActor(selector, context);
+        var actor = ActorSelectorResolver.ResolveActor(selector, context);
         if (actor is null)
         {
             return false;
@@ -186,13 +186,7 @@ internal static class GuardEvaluator
             return false;
         }
 
-        return selector switch
-        {
-            ActorSelector.Field => context.Runtime.State.FieldTokens.Any(t => string.Equals(t.Id, tokenId, StringComparison.OrdinalIgnoreCase)),
-            ActorSelector.UserSide => context.Runtime.State.GetSide(context.User.SideId).HasToken(tokenId),
-            ActorSelector.TargetSide when context.Target is not null => context.Runtime.State.GetSide(context.Target.SideId).HasToken(tokenId),
-            _ => ResolveActor(selector, context)?.HasToken(tokenId) == true,
-        };
+        return ActorSelectorResolver.ResolveToken(selector, tokenId, context) is not null;
     }
 
     private static bool TechniqueLockMismatch(ActorSelector selector, string? lockId, RuleExecutionContext context)
@@ -202,7 +196,7 @@ internal static class GuardEvaluator
             return false;
         }
 
-        var actor = ResolveActor(selector, context);
+        var actor = ActorSelectorResolver.ResolveActor(selector, context);
         var lockedTechniqueId = actor?.GetTechniqueLock(lockId);
         return lockedTechniqueId is not null &&
                !string.Equals(lockedTechniqueId, context.Action.Technique.Id, StringComparison.OrdinalIgnoreCase);
@@ -282,7 +276,7 @@ internal static class GuardEvaluator
             return false;
         }
 
-        var actor = ResolveActor(selector, context);
+        var actor = ActorSelectorResolver.ResolveActor(selector, context);
         return actor is not null &&
                actor.AffinityIds.Contains(affinityId.Trim(), StringComparer.OrdinalIgnoreCase);
     }
@@ -303,7 +297,7 @@ internal static class GuardEvaluator
             return false;
         }
 
-        var actor = ResolveActor(selector, context);
+        var actor = ActorSelectorResolver.ResolveActor(selector, context);
         if (actor is null ||
             !actor.TraitsBySlot.TryGetValue(slotId.Trim(), out var heldTraitId) ||
             string.IsNullOrWhiteSpace(heldTraitId))
@@ -324,7 +318,7 @@ internal static class GuardEvaluator
 
     private static bool ActorTookDamageThisTurn(ActorSelector selector, string? categoryId, RuleExecutionContext context)
     {
-        var actor = ResolveActor(selector, context);
+        var actor = ActorSelectorResolver.ResolveActor(selector, context);
         return actor is not null && context.Runtime.TookDamageThisTurn(actor.Id, categoryId);
     }
 
@@ -335,13 +329,10 @@ internal static class GuardEvaluator
             return false;
         }
 
-        var actor = ResolveActor(selector, context);
+        var actor = ActorSelectorResolver.ResolveActor(selector, context);
         return actor?.LastTechniqueId is not null &&
                string.Equals(actor.LastTechniqueId, techniqueId.Trim(), StringComparison.OrdinalIgnoreCase);
     }
-
-    private static CombatantState? ResolveActor(ActorSelector selector, RuleExecutionContext context) =>
-        PropertyResolver.ResolveActor(selector, context);
 }
 
 internal static class FormulaEvaluator
@@ -351,8 +342,8 @@ internal static class FormulaEvaluator
         return formula.Kind switch
         {
             FormulaKind.Constant => formula.Value,
-            FormulaKind.MaxHealth => ResolveActor(formula.Actor, context)?.MaxHealth(context.Runtime.Ruleset.StatSchema.Health) ?? 0m,
-            FormulaKind.CurrentHealth => ResolveActor(formula.Actor, context)?.CurrentHealth ?? 0m,
+            FormulaKind.MaxHealth => ActorSelectorResolver.ResolveActor(formula.Actor, context)?.MaxHealth(context.Runtime.Ruleset.StatSchema.Health) ?? 0m,
+            FormulaKind.CurrentHealth => ActorSelectorResolver.ResolveActor(formula.Actor, context)?.CurrentHealth ?? 0m,
             FormulaKind.MissingHealth => EvaluateMissingHealth(formula, context),
             FormulaKind.Level => EvaluateLevel(formula, context),
             FormulaKind.Stat => EvaluateStat(formula, context),
@@ -395,7 +386,7 @@ internal static class FormulaEvaluator
 
     private static decimal EvaluateMissingHealth(FormulaExpression formula, RuleExecutionContext context)
     {
-        var actor = ResolveActor(formula.Actor, context);
+        var actor = ActorSelectorResolver.ResolveActor(formula.Actor, context);
         if (actor is null)
         {
             return 0m;
@@ -407,7 +398,7 @@ internal static class FormulaEvaluator
 
     private static decimal EvaluateLevel(FormulaExpression formula, RuleExecutionContext context)
     {
-        var actor = ResolveActor(formula.Actor, context);
+        var actor = ActorSelectorResolver.ResolveActor(formula.Actor, context);
         if (actor is null)
         {
             return 0m;
@@ -442,7 +433,7 @@ internal static class FormulaEvaluator
             return 0m;
         }
 
-        var actor = ResolveActor(formula.Actor, context);
+        var actor = ActorSelectorResolver.ResolveActor(formula.Actor, context);
         if (actor is null)
         {
             return 0m;
@@ -459,13 +450,13 @@ internal static class FormulaEvaluator
             return 0m;
         }
 
-        var actor = ResolveActor(formula.Actor, context);
+        var actor = ActorSelectorResolver.ResolveActor(formula.Actor, context);
         return actor?.GetStatStage(formula.StatId.Trim()) ?? 0m;
     }
 
     private static decimal EvaluateStatStageSum(FormulaExpression formula, RuleExecutionContext context)
     {
-        var actor = ResolveActor(formula.Actor, context);
+        var actor = ActorSelectorResolver.ResolveActor(formula.Actor, context);
         if (actor is null || (formula.PositiveOnly && formula.NegativeOnly))
         {
             return 0m;
@@ -497,7 +488,7 @@ internal static class FormulaEvaluator
             return 0m;
         }
 
-        var actor = ResolveActor(formula.Actor, context);
+        var actor = ActorSelectorResolver.ResolveActor(formula.Actor, context);
         if (actor is null)
         {
             return 0m;
@@ -624,7 +615,7 @@ internal static class FormulaEvaluator
 
     private static decimal EvaluateLastDamageReceived(FormulaExpression formula, RuleExecutionContext context)
     {
-        var actor = ResolveActor(formula.Actor, context);
+        var actor = ActorSelectorResolver.ResolveActor(formula.Actor, context);
         return actor is null ? 0m : context.Runtime.GetLastDamageReceived(actor.Id, formula.CategoryId);
     }
 
@@ -637,7 +628,7 @@ internal static class FormulaEvaluator
         }
 
         var totalWeight = choices.Sum(choice => choice.Weight);
-        var roll = context.Runtime.Random.Next(totalWeight);
+        var roll = context.Operations.RollRandom(totalWeight);
         var threshold = 0;
         foreach (var choice in choices)
         {
@@ -658,7 +649,7 @@ internal static class FormulaEvaluator
             return 0;
         }
 
-        return PropertyResolver.ResolveToken(selector, tokenId.Trim(), context)?.Stacks ?? 0;
+        return ActorSelectorResolver.ResolveToken(selector, tokenId.Trim(), context)?.Stacks ?? 0;
     }
 
     private static int CountTokenRoundsActive(ActorSelector selector, string? tokenId, RuleExecutionContext context)
@@ -668,11 +659,8 @@ internal static class FormulaEvaluator
             return 0;
         }
 
-        return PropertyResolver.ResolveToken(selector, tokenId.Trim(), context)?.RoundsActive ?? 0;
+        return ActorSelectorResolver.ResolveToken(selector, tokenId.Trim(), context)?.RoundsActive ?? 0;
     }
-
-    private static CombatantState? ResolveActor(ActorSelector selector, RuleExecutionContext context) =>
-        PropertyResolver.ResolveActor(selector, context);
 }
 
 internal static class PropertyResolver
@@ -687,7 +675,7 @@ internal static class PropertyResolver
         var normalizedKey = key.Trim();
         if (!string.IsNullOrWhiteSpace(tokenId))
         {
-            var token = ResolveToken(selector, tokenId.Trim(), context);
+            var token = ActorSelectorResolver.ResolveToken(selector, tokenId.Trim(), context);
             if (token is null)
             {
                 value = default;
@@ -714,17 +702,17 @@ internal static class PropertyResolver
             case ActorSelector.Field:
                 return context.Runtime.State.TryGetProperty(normalizedKey, out value);
             case ActorSelector.UserSide:
-                return context.Runtime.State.GetSide(context.User.SideId).TryGetProperty(normalizedKey, out value);
             case ActorSelector.TargetSide:
-                if (context.Target is null)
+                var side = ActorSelectorResolver.ResolveSideOrNull(selector, context);
+                if (side is null)
                 {
                     value = default;
                     return false;
                 }
 
-                return context.Runtime.State.GetSide(context.Target.SideId).TryGetProperty(normalizedKey, out value);
+                return side.TryGetProperty(normalizedKey, out value);
             default:
-                var actor = ResolveActor(selector, context);
+                var actor = ActorSelectorResolver.ResolveActor(selector, context);
                 if (actor is null)
                 {
                     value = default;
@@ -745,113 +733,5 @@ internal static class PropertyResolver
                 value = default;
                 return false;
         }
-    }
-
-    public static void Set(
-        ActorSelector selector,
-        string key,
-        PropertyValue value,
-        string? tokenId,
-        RuleExecutionContext context)
-    {
-        if (!string.IsNullOrWhiteSpace(tokenId))
-        {
-            ResolveToken(selector, tokenId.Trim(), context)?.SetProperty(key, value);
-            return;
-        }
-
-        switch (selector)
-        {
-            case ActorSelector.Field:
-                context.Runtime.State.SetProperty(key, value);
-                break;
-            case ActorSelector.UserSide:
-                context.Runtime.State.GetSide(context.User.SideId).SetProperty(key, value);
-                break;
-            case ActorSelector.TargetSide:
-                if (context.Target is not null)
-                {
-                    context.Runtime.State.GetSide(context.Target.SideId).SetProperty(key, value);
-                }
-
-                break;
-            default:
-                ResolveActor(selector, context)?.SetProperty(key, value);
-                break;
-        }
-    }
-
-    public static void Clear(
-        ActorSelector selector,
-        string key,
-        string? tokenId,
-        RuleExecutionContext context)
-    {
-        if (!string.IsNullOrWhiteSpace(tokenId))
-        {
-            ResolveToken(selector, tokenId.Trim(), context)?.ClearProperty(key);
-            return;
-        }
-
-        switch (selector)
-        {
-            case ActorSelector.Field:
-                context.Runtime.State.ClearProperty(key);
-                break;
-            case ActorSelector.UserSide:
-                context.Runtime.State.GetSide(context.User.SideId).ClearProperty(key);
-                break;
-            case ActorSelector.TargetSide:
-                if (context.Target is not null)
-                {
-                    context.Runtime.State.GetSide(context.Target.SideId).ClearProperty(key);
-                }
-
-                break;
-            default:
-                ResolveActor(selector, context)?.ClearProperty(key);
-                break;
-        }
-    }
-
-    internal static StateToken? ResolveToken(ActorSelector selector, string tokenId, RuleExecutionContext context)
-    {
-        return selector switch
-        {
-            ActorSelector.Field => context.Runtime.State.FieldTokens
-                .FirstOrDefault(t => string.Equals(t.Id, tokenId, StringComparison.OrdinalIgnoreCase)),
-            ActorSelector.UserSide => context.Runtime.State.GetSide(context.User.SideId).Tokens
-                .FirstOrDefault(t => string.Equals(t.Id, tokenId, StringComparison.OrdinalIgnoreCase)),
-            ActorSelector.TargetSide when context.Target is not null => context.Runtime.State.GetSide(context.Target.SideId).Tokens
-                .FirstOrDefault(t => string.Equals(t.Id, tokenId, StringComparison.OrdinalIgnoreCase)),
-            ActorSelector.TargetSide => null,
-            _ => ResolveActor(selector, context)?.GetToken(tokenId),
-        };
-    }
-
-    internal static CombatantState? ResolveActor(ActorSelector selector, RuleExecutionContext context)
-    {
-        return selector switch
-        {
-            ActorSelector.User => context.User,
-            ActorSelector.Target => context.Target,
-            ActorSelector.Incoming => context.Incoming,
-            ActorSelector.SourceOwner when context.SourceOwnerId is not null => context.Runtime.State.GetCombatant(context.SourceOwnerId),
-            ActorSelector.TokenSource when context.SourceToken?.SourceOwnerId is not null => context.Runtime.State.GetCombatant(context.SourceToken.SourceOwnerId),
-            ActorSelector.OpponentActive => ResolveOpponentActive(context),
-            _ => null,
-        };
-    }
-
-    private static CombatantState? ResolveOpponentActive(RuleExecutionContext context)
-    {
-        var sideId = context.SourceOwnerId is not null
-            ? context.Runtime.State.GetCombatant(context.SourceOwnerId).SideId
-            : context.User.SideId;
-
-        var opponentSide = context.Runtime.State.Sides
-            .FirstOrDefault(side => !string.Equals(side.Id, sideId, StringComparison.OrdinalIgnoreCase));
-
-        return opponentSide is null ? null : context.Runtime.State.GetCombatant(opponentSide.ActiveCombatantId);
     }
 }

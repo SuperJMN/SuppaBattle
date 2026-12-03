@@ -1,3 +1,5 @@
+using System.Collections.ObjectModel;
+
 namespace SuppaBattle.Core;
 
 public sealed class CombatantState
@@ -5,6 +7,8 @@ public sealed class CombatantState
     private const int MinStatStage = -6;
     private const int MaxStatStage = 6;
 
+    private readonly List<string> affinityIds;
+    private readonly ReadOnlyCollection<string> readOnlyAffinityIds;
     private readonly Dictionary<string, int> stats;
     private readonly Dictionary<string, string> traitsBySlot;
     private readonly Dictionary<string, int> techniqueResources;
@@ -33,7 +37,8 @@ public sealed class CombatantState
         this.ArchetypeId = RulesetDefinition.RequireId(ArchetypeId, nameof(ArchetypeId));
         this.DisplayName = string.IsNullOrWhiteSpace(DisplayName) ? this.Id : DisplayName;
         this.SideId = RulesetDefinition.RequireId(SideId, nameof(SideId));
-        this.AffinityIds = AffinityIds.ToArray();
+        affinityIds = AffinityIds.ToList();
+        readOnlyAffinityIds = affinityIds.AsReadOnly();
         stats = new Dictionary<string, int>(Stats, StringComparer.OrdinalIgnoreCase);
         this.CurrentHealth = CurrentHealth;
         this.TechniqueIds = TechniqueIds.ToArray();
@@ -55,7 +60,7 @@ public sealed class CombatantState
 
     public string SideId { get; }
 
-    public IReadOnlyList<string> AffinityIds { get; }
+    public IReadOnlyList<string> AffinityIds => readOnlyAffinityIds;
 
     public IReadOnlyList<string> TechniqueIds { get; }
 
@@ -157,6 +162,37 @@ public sealed class CombatantState
         return true;
     }
 
+    internal int ModifyTechniqueResource(string techniqueId, int delta, int? baseResource = null)
+    {
+        var normalizedId = RulesetDefinition.RequireId(techniqueId, nameof(techniqueId));
+        var wasTracked = techniqueResources.TryGetValue(normalizedId, out var tracked);
+        int current;
+        if (wasTracked)
+        {
+            current = Math.Max(0, tracked);
+        }
+        else if (baseResource is { } initial)
+        {
+            current = Math.Max(0, initial);
+        }
+        else
+        {
+            return 0;
+        }
+
+        var maxCap = baseResource is { } cap
+            ? Math.Max(current, Math.Max(0, cap))
+            : int.MaxValue;
+        var next = (int)Math.Clamp((long)current + delta, 0L, maxCap);
+        if (!wasTracked && next == current)
+        {
+            return 0;
+        }
+
+        techniqueResources[normalizedId] = next;
+        return next - current;
+    }
+
     public string? GetTechniqueLock(string lockId)
     {
         return techniqueLocks.TryGetValue(lockId, out var techniqueId) ? techniqueId : null;
@@ -201,14 +237,40 @@ public sealed class CombatantState
 
     public StateToken? GetToken(string tokenId) => Tokens.FirstOrDefault(x => string.Equals(x.Id, tokenId, StringComparison.OrdinalIgnoreCase));
 
+    internal void SetAffinities(IEnumerable<string> affinityIds)
+    {
+        ArgumentNullException.ThrowIfNull(affinityIds);
+
+        var normalized = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var affinityId in affinityIds)
+        {
+            var id = RulesetDefinition.RequireId(affinityId, nameof(affinityIds));
+            if (seen.Add(id))
+            {
+                normalized.Add(id);
+            }
+        }
+
+        this.affinityIds.Clear();
+        this.affinityIds.AddRange(normalized);
+    }
+
+    internal void SetTraitSlot(string slotId, string traitId)
+    {
+        traitsBySlot[RulesetDefinition.RequireId(slotId, nameof(slotId))] =
+            RulesetDefinition.RequireId(traitId, nameof(traitId));
+    }
+
     public string? ClearTraitSlot(string slotId)
     {
-        if (!traitsBySlot.TryGetValue(slotId, out var traitId))
+        var normalizedSlotId = RulesetDefinition.RequireId(slotId, nameof(slotId));
+        if (!traitsBySlot.TryGetValue(normalizedSlotId, out var traitId))
         {
             return null;
         }
 
-        traitsBySlot.Remove(slotId);
+        traitsBySlot.Remove(normalizedSlotId);
         return traitId;
     }
 
@@ -241,7 +303,7 @@ public sealed class CombatantState
 
     internal void SetPendingTechnique(string? techniqueId)
     {
-        PendingTechniqueId = techniqueId;
+        PendingTechniqueId = string.IsNullOrWhiteSpace(techniqueId) ? null : techniqueId.Trim();
     }
 
     internal void SetLastTechnique(string? techniqueId)
