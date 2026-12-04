@@ -6,6 +6,30 @@
 `ruleset.scriptHooks` resolve. Declarative atoms, guards and formulas remain
 the preferred authoring path; use scripts only for long-tail mechanics.
 
+## When to Script
+
+Scripts are the last resort, not an alternative authoring style. Before writing
+one, express the mechanic with atoms, guards, formulas, selectors, properties
+and interception phases. Write a script only when that is impossible, for
+example a decoy with its own HP pool, reflecting or redirecting an action, or
+copying a combatant's full form.
+
+Declarative content is preferred because:
+
+- the validator checks it when the pack loads, while a script fails only when
+  it runs;
+- AI lookahead runs scripts in every simulated line, so each hook costs
+  decision time, which matters on low-end devices;
+- it composes and patches across packs, while a script is opaque to
+  composition and validation;
+- its determinism does not depend on the interpreter version, budgets or the
+  runtime identity recorded in replays.
+
+Promotion rule: when the same pattern appears in several scripts, or a JSON
+pack needs a mechanic that only scripts can reach (today: action redirection
+and form copy), add a declarative atom or seam to the engine and retire the
+scripts that duplicated it.
+
 ## Runtime
 
 - Interpreter: [LuaCSharp](https://github.com/nuskey8/Lua-CSharp) 0.5.8
