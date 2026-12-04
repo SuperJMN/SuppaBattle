@@ -1762,7 +1762,7 @@ public sealed class BattleEngine
         var tokenId = RulesetDefinition.RequireId(atom.TokenId, nameof(atom.TokenId));
         var definition = ruleset.FindToken(tokenId);
         var scope = definition?.Scope ?? InferScope(atom.Target);
-        var sourceOwnerId = context.SourceOwnerId ?? TokenPlanterId(context) ?? context.User.Id;
+        var sourceOwnerId = ResolveEffectOwnerId(context);
         var sourceId = SourceId(context);
 
         switch (scope)
@@ -1802,19 +1802,23 @@ public sealed class BattleEngine
         }
     }
 
-    // Side and field token effects have no owning combatant; a token they apply is attributed to the combatant that
-    // planted the side or field token (when that id is present in the battle state) rather than to the acting combatant.
-    private static string? TokenPlanterId(RuleExecutionContext context) =>
-        context.SourceToken?.SourceOwnerId is { } planterId
-            ? context.Runtime.State.Combatants.FirstOrDefault(c => string.Equals(c.Id, planterId, StringComparison.OrdinalIgnoreCase))?.Id
-            : null;
+    // The combatant an effect acts on behalf of: the owner of its source (trait holder, combatant-token holder or
+    // technique user), else the combatant that planted the side or field token carrying it, else the acting combatant.
+    // Ids absent from the battle state are skipped, and the canonical combatant id is returned.
+    private static string ResolveEffectOwnerId(RuleExecutionContext context)
+    {
+        var state = context.Runtime.State;
+        return ResolveOptionalCombatantId(state, context.SourceOwnerId) ??
+               ResolveOptionalCombatantId(state, context.SourceToken?.SourceOwnerId) ??
+               context.User.Id;
+    }
 
     private static void ActivateTrait(EffectAtom atom, RuleExecutionContext context)
     {
         var actor = ActorSelectorResolver.ResolveActor(atom.Target, context);
         context.Operations.EmitEvent(
             BattleEventKind.TraitActivated,
-            actor?.Id ?? context.SourceOwnerId ?? context.User.Id,
+            actor?.Id ?? ResolveEffectOwnerId(context),
             sourceId: context.SourceTraitId ?? SourceId(context),
             detailId: context.SourceSlotId);
     }

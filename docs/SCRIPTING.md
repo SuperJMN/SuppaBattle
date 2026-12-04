@@ -271,7 +271,10 @@ phase where it applies:
   effect reports the combatant that owns the trait or holds the token (not
   whoever planted that token); a side or field token effect reports the
   combatant that planted that side or field token (the acting combatant when
-  it has none). A token that a defender's reaction applies during the attacker's
+  it has none or the planter is not in the battle). Ids are matched ignoring
+  case and surrounding whitespace and reported in their canonical form. An
+  `activateTrait` effect whose target resolves to no combatant names its
+  `traitActivated` event after the same owner. A token that a defender's reaction applies during the attacker's
   action therefore reports the defender even when `ctx.userId` (the combatant
   the engine attributes the application to, e.g. whoever planted the token
   whose effect is resolving) is the attacker.

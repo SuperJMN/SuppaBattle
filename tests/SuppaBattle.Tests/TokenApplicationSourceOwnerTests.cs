@@ -204,6 +204,41 @@ public sealed class TokenApplicationSourceOwnerTests
         Assert.Equal("alpha", Assert.Single(interceptor.Proposals).SourceOwnerId);
     }
 
+    [Theory]
+    [InlineData("left", "snare-grid")]
+    [InlineData(null, "miasma")]
+    public void Token_applied_by_a_side_or_field_token_effect_planted_by_an_id_absent_from_the_battle_reports_and_records_the_acting_combatant(
+        string? sideId,
+        string carrierTokenId)
+    {
+        var interceptor = new RecordingInterceptor();
+        var state = Duel();
+        var carrier = new StateToken(carrierTokenId, 1, null, "ghost");
+        (sideId is null ? state.FieldTokens : state.GetSide(sideId).Tokens).Add(carrier);
+
+        var result = new BattleEngine(Builder().Build(), new SequenceRandomSource([0]), interceptor)
+            .ExecuteRound(state, TurnChoice.UseTechnique("alpha", "jab", "beta"));
+
+        Assert.Equal(
+            [("mark", BattleTarget.Combatant("alpha"), "alpha")],
+            interceptor.Proposals.Select(x => (x.TokenId, x.Target, x.SourceOwnerId)));
+        Assert.Equal("alpha", result.State.GetCombatant("alpha").GetToken("mark")!.SourceOwnerId);
+    }
+
+    [Fact]
+    public void Token_applied_by_a_side_token_effect_records_the_canonical_id_of_a_planter_written_in_another_case()
+    {
+        var interceptor = new RecordingInterceptor();
+        var state = Duel();
+        state.GetSide("left").Tokens.Add(new StateToken("snare-grid", 1, null, " BETA "));
+
+        var result = new BattleEngine(Builder().Build(), new SequenceRandomSource([0]), interceptor)
+            .ExecuteRound(state, TurnChoice.UseTechnique("alpha", "jab", "beta"));
+
+        Assert.Equal("beta", Assert.Single(interceptor.Proposals).SourceOwnerId);
+        Assert.Equal("beta", result.State.GetCombatant("alpha").GetToken("mark")!.SourceOwnerId);
+    }
+
     private const string WatchScript = """
         return {
           watch = function(ctx)
