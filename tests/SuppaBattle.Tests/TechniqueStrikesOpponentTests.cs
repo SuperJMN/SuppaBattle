@@ -162,13 +162,27 @@ public sealed class TechniqueStrikesOpponentTests
         Assert.False(composed.Ruleset.GetTechnique("jab").StrikesOpponent);
     }
 
+    public static TheoryData<string> DeclaredTechniqueIds()
+    {
+        var data = new TheoryData<string>();
+        foreach (var technique in ContentPackLoader.LoadJson(Pack).Ruleset.Techniques)
+        {
+            data.Add(technique.Id);
+        }
+
+        return data;
+    }
+
+    // Guards the agreement between the declared signal and battle resolution for every shape in the pack, so a change
+    // to the engine's power-damage gate or to the phases it runs before it cannot make StrikesOpponent drift silently.
     [Theory]
-    [InlineData("side-strike")]
-    [InlineData("late-rising-strike")]
-    [InlineData("after-hit-rising-strike")]
-    public void Technique_reported_as_not_striking_leaves_the_opposing_active_unharmed(string techniqueId)
+    [MemberData(nameof(DeclaredTechniqueIds))]
+    public void Opposing_active_loses_health_exactly_when_the_technique_strikes_the_opponent(string techniqueId)
     {
         var pack = ContentPackLoader.LoadJson(Pack);
+        var validation = ContentPackValidator.ValidateStrict(pack);
+        Assert.True(validation.IsValid, string.Join(Environment.NewLine, validation.Issues.Select(x => x.Message)));
+        var technique = pack.Ruleset.GetTechnique(techniqueId);
         var state = BattleState.Create(
             [
                 TestCombatant.Create("alpha", "left", ["neutral"], [techniqueId], health: 100, speed: 20),
@@ -180,8 +194,12 @@ public sealed class TechniqueStrikesOpponentTests
             state,
             TurnChoice.UseTechnique("alpha", techniqueId, "beta"));
 
-        Assert.Contains(result.Messages, e => e.Kind == BattleEventKind.TechniqueUsed && e.SubjectId == "alpha");
-        Assert.Equal(100, result.State.GetCombatant("beta").CurrentHealth);
+        Assert.Contains(result.Messages, e =>
+            e.Kind is BattleEventKind.TechniqueUsed or BattleEventKind.ActionFailed &&
+            e.SubjectId == "alpha" &&
+            e.SourceId == techniqueId);
+        var opponentLostHealth = result.State.GetCombatant("beta").CurrentHealth < 100;
+        Assert.Equal(technique.StrikesOpponent, opponentLostHealth);
     }
 
     private static TechniqueDefinition LoadTechnique(string techniqueId)

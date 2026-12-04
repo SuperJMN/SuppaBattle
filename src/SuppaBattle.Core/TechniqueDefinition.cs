@@ -58,7 +58,7 @@ public sealed class TechniqueDefinition
     /// Whether the technique deals base-power damage: a positive declared <see cref="Power"/> outside the
     /// <c>utility</c> category. Gates the power-damage step and non-damaging affinity immunity.
     /// </summary>
-    public bool DealsDamage => Power > 0 && !IsUtilityCategory;
+    public bool DealsDamage => BattleEngine.PowerOpensDamageGate(Power, CategoryId);
 
     /// <summary>
     /// Whether the technique, as declared, can damage the opposing side's active combatant. True when it deals
@@ -71,15 +71,17 @@ public sealed class TechniqueDefinition
     /// damage aimed at a side selector does not count.
     /// Derived from declared data only: guards, chances and formula values are not evaluated,
     /// <see cref="AtomKind.InvokeScript"/> bodies and base power granted by traits or tokens are not inspected, and
-    /// <see cref="TargetPolicy.AnyCombatant"/> is assumed to aim at the opponent. Unlike <see cref="DealsDamage"/> it
-    /// has no effect on battle resolution; hosts can read it, for example, to pick presentation for techniques.
+    /// <see cref="TargetPolicy.AnyCombatant"/> is assumed to aim at the opponent. A declared
+    /// <see cref="AtomKind.ModifyBasePower"/> never clears the signal, even when it lowers a positive declared power to
+    /// zero. Unlike <see cref="DealsDamage"/> it has no effect on battle resolution; hosts can read it, for example, to
+    /// pick presentation for techniques.
     /// </summary>
     public bool StrikesOpponent
     {
         get
         {
             var targetsOpponent = Targeting != TargetPolicy.Self;
-            if (targetsOpponent && (DealsDamage || (!IsUtilityCategory && Effects.Any(IsEarlyBasePowerGrant))))
+            if (targetsOpponent && (DealsDamage || (!BattleEngine.CategoryExcludesPowerDamage(CategoryId) && Effects.Any(IsEarlyBasePowerGrant))))
             {
                 return true;
             }
@@ -91,15 +93,12 @@ public sealed class TechniqueDefinition
         }
     }
 
-    // Only base power granted before the power-damage gate (evaluated after BeforeAccuracy) can make a technique
-    // without declared power run the power-damage step.
+    // Only base power granted before the engine evaluates its power-damage gate can make a technique without declared
+    // power run the power-damage step.
     private static bool IsEarlyBasePowerGrant(EffectAtom effect)
     {
-        return effect.Kind == AtomKind.ModifyBasePower &&
-               effect.Phase is EffectPhase.BeforeAction or EffectPhase.BeforeAccuracy;
+        return effect.Kind == AtomKind.ModifyBasePower && BattleEngine.RunsBeforePowerDamageGate(effect.Phase);
     }
-
-    private bool IsUtilityCategory => string.Equals(CategoryId, "utility", StringComparison.OrdinalIgnoreCase);
 
     public string GetDisplayName(string? locale)
     {

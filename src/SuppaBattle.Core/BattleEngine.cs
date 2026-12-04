@@ -415,6 +415,31 @@ public sealed class BattleEngine
         return context with { Target = newTarget, BypassedTokenRules = bypassRules };
     }
 
+    // The power-damage gate: the single decision site shared by battle resolution (EffectiveDealsDamage), the declared
+    // TechniqueDefinition.DealsDamage / StrikesOpponent signals, and the content validator through DealsDamage.
+
+    /// <summary>Whether a technique category never deals base-power damage, whatever its power.</summary>
+    internal static bool CategoryExcludesPowerDamage(string? categoryId)
+    {
+        return string.Equals(categoryId, "utility", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Whether the given base power, in the given category, runs the power-damage step.</summary>
+    internal static bool PowerOpensDamageGate(int power, string? categoryId)
+    {
+        return power > 0 && !CategoryExcludesPowerDamage(categoryId);
+    }
+
+    /// <summary>
+    /// Whether a technique's effects in <paramref name="phase"/> run before the power-damage gate is evaluated:
+    /// <see cref="EffectPhase.BeforeAction"/> in <see cref="ExecuteAction"/>, then <see cref="EffectPhase.BeforeAccuracy"/>
+    /// at the start of <see cref="ExecuteUsedTechnique"/>. Keep it in step with those methods when reordering phases.
+    /// </summary>
+    internal static bool RunsBeforePowerDamageGate(EffectPhase phase)
+    {
+        return phase is EffectPhase.BeforeAction or EffectPhase.BeforeAccuracy;
+    }
+
     private void ExecuteUsedTechnique(
         PlannedAction action,
         CombatantState user,
@@ -678,8 +703,7 @@ public sealed class BattleEngine
 
     private static bool EffectiveDealsDamage(TechniqueDefinition technique, RuleExecutionContext context)
     {
-        var effectivePower = context.EffectiveBasePower ?? technique.Power;
-        return effectivePower > 0 && !string.Equals(technique.CategoryId, "utility", StringComparison.OrdinalIgnoreCase);
+        return PowerOpensDamageGate(context.EffectiveBasePower ?? technique.Power, technique.CategoryId);
     }
 
     private static bool HasSameAffinity(string? effectiveAffinityId, CombatantState user)
