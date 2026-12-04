@@ -54,7 +54,52 @@ public sealed class TechniqueDefinition
         init => properties = PropertyBag.CopyReadOnly(value, nameof(Properties));
     }
 
-    public bool DealsDamage => Power > 0 && !string.Equals(CategoryId, "utility", StringComparison.OrdinalIgnoreCase);
+    /// <summary>
+    /// Whether the technique deals base-power damage: a positive declared <see cref="Power"/> outside the
+    /// <c>utility</c> category. Gates the power-damage step and non-damaging affinity immunity.
+    /// </summary>
+    public bool DealsDamage => Power > 0 && !IsUtilityCategory;
+
+    /// <summary>
+    /// Whether the technique, as declared, can damage the opposing side's active combatant. True when it deals
+    /// base-power damage (<see cref="DealsDamage"/>, or base power granted at runtime by one of its own
+    /// <see cref="AtomKind.ModifyBasePower"/> effects in <see cref="EffectPhase.BeforeAction"/> or
+    /// <see cref="EffectPhase.BeforeAccuracy"/> outside the <c>utility</c> category) aimed at a target other than
+    /// its user, or when one of its own <see cref="AtomKind.DealDamage"/> / <see cref="AtomKind.DamageAndFailAction"/>
+    /// effects aims at <see cref="ActorSelector.OpponentActive"/>, or at <see cref="ActorSelector.Target"/> while the
+    /// technique does not target its user (<see cref="TargetPolicy.Self"/>). Damage to the user, its side or team, and
+    /// damage aimed at a side selector does not count.
+    /// Derived from declared data only: guards, chances and formula values are not evaluated,
+    /// <see cref="AtomKind.InvokeScript"/> bodies and base power granted by traits or tokens are not inspected, and
+    /// <see cref="TargetPolicy.AnyCombatant"/> is assumed to aim at the opponent. Unlike <see cref="DealsDamage"/> it
+    /// has no effect on battle resolution; hosts can read it, for example, to pick presentation for techniques.
+    /// </summary>
+    public bool StrikesOpponent
+    {
+        get
+        {
+            var targetsOpponent = Targeting != TargetPolicy.Self;
+            if (targetsOpponent && (DealsDamage || (!IsUtilityCategory && Effects.Any(IsEarlyBasePowerGrant))))
+            {
+                return true;
+            }
+
+            return Effects.Any(effect =>
+                effect.Kind is AtomKind.DealDamage or AtomKind.DamageAndFailAction &&
+                (effect.Target == ActorSelector.OpponentActive ||
+                 (targetsOpponent && effect.Target == ActorSelector.Target)));
+        }
+    }
+
+    // Only base power granted before the power-damage gate (evaluated after BeforeAccuracy) can make a technique
+    // without declared power run the power-damage step.
+    private static bool IsEarlyBasePowerGrant(EffectAtom effect)
+    {
+        return effect.Kind == AtomKind.ModifyBasePower &&
+               effect.Phase is EffectPhase.BeforeAction or EffectPhase.BeforeAccuracy;
+    }
+
+    private bool IsUtilityCategory => string.Equals(CategoryId, "utility", StringComparison.OrdinalIgnoreCase);
 
     public string GetDisplayName(string? locale)
     {
