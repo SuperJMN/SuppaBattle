@@ -1029,16 +1029,7 @@ internal sealed class BattleOperations : IBattleOperations
         return activeContext.User;
     }
 
-    private CombatantState? ResolveOptionalCombatant(string? combatantId)
-    {
-        if (string.IsNullOrWhiteSpace(combatantId))
-        {
-            return null;
-        }
-
-        var trimmed = combatantId.Trim();
-        return Runtime.State.Combatants.FirstOrDefault(c => string.Equals(c.Id, trimmed, StringComparison.OrdinalIgnoreCase));
-    }
+    private CombatantState? ResolveOptionalCombatant(string? combatantId) => Runtime.State.FindCombatant(combatantId);
 
     private bool IsBlockedByExclusiveTag(
         IReadOnlyList<StateToken> existingTokens,

@@ -9,8 +9,8 @@ internal static class ActorSelectorResolver
             ActorSelector.User => context.User,
             ActorSelector.Target => context.Target,
             ActorSelector.Incoming => context.Incoming,
-            ActorSelector.SourceOwner when context.SourceOwnerId is not null => context.Runtime.State.GetCombatant(context.SourceOwnerId),
-            ActorSelector.TokenSource when context.SourceToken?.SourceOwnerId is not null => context.Runtime.State.GetCombatant(context.SourceToken.SourceOwnerId),
+            ActorSelector.SourceOwner => context.Runtime.State.FindCombatant(context.SourceOwnerId),
+            ActorSelector.TokenSource => context.Runtime.State.FindCombatant(context.SourceToken?.SourceOwnerId),
             ActorSelector.OpponentActive => ResolveOpponentActive(context),
             _ => null,
         };
@@ -106,9 +106,7 @@ internal static class ActorSelectorResolver
 
     public static CombatantState? ResolveOpponentActive(RuleExecutionContext context)
     {
-        var sideId = context.SourceOwnerId is not null
-            ? context.Runtime.State.GetCombatant(context.SourceOwnerId).SideId
-            : context.User.SideId;
+        var sideId = context.Runtime.State.FindCombatant(context.SourceOwnerId)?.SideId ?? context.User.SideId;
 
         var opponentSide = context.Runtime.State.Sides
             .FirstOrDefault(side => !string.Equals(side.Id, sideId, StringComparison.OrdinalIgnoreCase));

@@ -84,6 +84,17 @@ public sealed class BattleState
         throw new InvalidOperationException($"Combatant '{id}' is not in this battle.");
     }
 
+    /// <summary>
+    /// Finds the combatant with the given id (trimmed, case-insensitive) and returns its canonical state, or
+    /// <see langword="null"/> when the id is blank or not a combatant of this battle.
+    /// </summary>
+    internal CombatantState? FindCombatant(string? id)
+    {
+        return !string.IsNullOrWhiteSpace(id) && combatants.TryGetValue(id.Trim(), out var combatant)
+            ? combatant
+            : null;
+    }
+
     public BattleSideState GetSide(string id)
     {
         if (sides.TryGetValue(id, out var side))

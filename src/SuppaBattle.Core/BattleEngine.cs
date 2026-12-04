@@ -1671,16 +1671,8 @@ public sealed class BattleEngine
         return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }
 
-    private static string? ResolveOptionalCombatantId(BattleState state, string? candidateId)
-    {
-        var normalized = NormalizeOptionalOriginId(candidateId);
-        if (normalized is null)
-        {
-            return null;
-        }
-
-        return state.Combatants.FirstOrDefault(c => string.Equals(c.Id, normalized, StringComparison.OrdinalIgnoreCase))?.Id;
-    }
+    private static string? ResolveOptionalCombatantId(BattleState state, string? candidateId) =>
+        state.FindCombatant(candidateId)?.Id;
 
     private static void ApplyHealing(EffectAtom atom, RuleExecutionContext context)
     {
