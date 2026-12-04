@@ -297,6 +297,19 @@ Replay manifests record:
   passed to `BattleReplayManifest.Capture(..., customEffectRuntime)`, or `null`
   when no runtime is passed (unscripted battles keep unchanged manifests).
 - Seed, choices, and event-log hash.
+- `StepKind`: the engine call the manifest replays. `Round` (the default, so
+  manifests built before step kinds existed stay rounds) replays
+  `BattleEngine.ExecuteRound`; `Replacement`, captured with
+  `BattleReplayManifest.CaptureReplacement`, replays
+  `BattleEngine.ReplaceDefeatedActiveCombatant` from a single
+  `TurnChoice.Switch(outgoing, incoming)` choice whose outgoing combatant must be
+  its side's active. A replacement draws from its own seeded random source and
+  can run `SwitchIn` effects and script hooks, so it is a replay step of its own.
+  Malformed replacement manifests (not exactly one switch with an incoming id,
+  unknown or inactive outgoing combatant) and undefined step kinds throw
+  `InvalidOperationException` instead of reporting drift. Each manifest replays
+  one step from the state passed to the runner; chaining steps into a whole
+  match (and any host-owned state changes between them) is the host's job.
 
 `BattleReplayRunner` reports each differing value as its own
 `BattleReplayMismatchKind`, in this order: `EngineVersion`, `RulesetVersion`,

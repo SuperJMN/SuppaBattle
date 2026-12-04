@@ -63,7 +63,7 @@ Status values:
 | Feature | Status | Notes |
 |---|---|---|
 | Deterministic turn execution | Done | Choices are planned, ordered, executed, traced, and returned as immutable results. |
-| Battle replay manifests | Done | `BattleReplayManifest` captures engine version, ruleset version, content hash, optional custom-effect runtime identity (`ICustomEffectRuntime.Identity`), seed, choices, and a deterministic SHA-256 event-log hash; `BattleReplayRunner` executes manifests and reports metadata (including `CustomEffectRuntime`) or event-log drift. |
+| Battle replay manifests | Done | `BattleReplayManifest` captures engine version, ruleset version, content hash, optional custom-effect runtime identity (`ICustomEffectRuntime.Identity`), seed, choices, a step kind (`Round` by default, or `Replacement` from `CaptureReplacement` for `ReplaceDefeatedActiveCombatant`), and a deterministic SHA-256 event-log hash; `BattleReplayRunner` executes round and replacement manifests and reports metadata (including `CustomEffectRuntime`) or event-log drift. |
 | Priority and action stat ordering | Done | Technique priority and stat schema action stat are data-driven. |
 | Affinity chart | Done | Multipliers are data-defined, product-composed over defender affinities, and can be overridden per technique. |
 | Parametric damage model | Done | Supports `powerPlusStatDelta` plus `levelScaled` stat-ratio damage with level, affinity, same-affinity bonus, critical policy, and optional deterministic damage variance (`randomDamageMin`/`randomDamageMax`). |

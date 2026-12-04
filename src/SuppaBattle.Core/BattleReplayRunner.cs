@@ -43,8 +43,13 @@ public static class BattleReplayRunner
         var actualEngineVersion = string.IsNullOrWhiteSpace(engineVersion)
             ? BattleReplayManifest.ResolveEngineVersion()
             : engineVersion;
-        var result = new BattleEngine(ruleset, new SeededRandomSource(manifest.Seed), proposalInterceptor: null, customEffectRuntime)
-            .ExecuteRound(initialState, manifest.Choices.ToArray());
+        var engine = new BattleEngine(ruleset, new SeededRandomSource(manifest.Seed), proposalInterceptor: null, customEffectRuntime);
+        var result = manifest.StepKind switch
+        {
+            BattleReplayStepKind.Round => engine.ExecuteRound(initialState, manifest.Choices.ToArray()),
+            BattleReplayStepKind.Replacement => ReplayReplacement(engine, initialState, manifest.Choices),
+            _ => throw new InvalidOperationException($"Replay step kind '{manifest.StepKind}' is not supported."),
+        };
         var eventLogHash = BattleReplayManifest.ComputeEventLogHash(result.Messages);
         var runtimeIdentity = customEffectRuntime?.Identity;
         var mismatches = new List<BattleReplayMismatch>();
@@ -65,6 +70,25 @@ public static class BattleReplayRunner
         {
             CustomEffectRuntimeIdentity = runtimeIdentity,
         };
+    }
+
+    private static TurnResult ReplayReplacement(BattleEngine engine, BattleState initialState, IReadOnlyList<TurnChoice> choices)
+    {
+        if (choices is not [{ Kind: TurnChoiceKind.Switch } choice]
+            || string.IsNullOrWhiteSpace(choice.UserId)
+            || string.IsNullOrWhiteSpace(choice.IncomingCombatantId))
+        {
+            throw new InvalidOperationException("A replacement replay manifest must record exactly one switch choice with an incoming combatant.");
+        }
+
+        var outgoing = initialState.Combatants.FirstOrDefault(x => string.Equals(x.Id, choice.UserId, StringComparison.OrdinalIgnoreCase))
+                       ?? throw new InvalidOperationException($"Replacement outgoing combatant '{choice.UserId}' is not in the battle.");
+        if (!initialState.IsActiveCombatant(outgoing.Id))
+        {
+            throw new InvalidOperationException($"Replacement outgoing combatant '{outgoing.Id}' is not the active combatant of side '{outgoing.SideId}'.");
+        }
+
+        return engine.ReplaceDefeatedActiveCombatant(initialState, outgoing.SideId, choice.IncomingCombatantId);
     }
 
     private static void AddMismatch(

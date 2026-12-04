@@ -429,6 +429,9 @@ Implemented:
 - Battle replay runner fixtures execute manifests from a starting state and
   report engine-version, ruleset-version, content-hash, custom-effect-runtime
   identity, and event-log drift.
+- Replacements of a defeated active combatant are replay steps of their own
+  (`BattleReplayStepKind.Replacement`, `BattleReplayManifest.CaptureReplacement`),
+  so hosts can replay whole matches step by step.
 - `SuppaBattle.Arena` can load container pack roots with ordered child packs,
   compose them into one session, and resolve presentation assets relative to the
   declaring child pack or its declared asset roots.

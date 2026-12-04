@@ -19,6 +19,13 @@ public sealed record BattleReplayManifest(
     public string? CustomEffectRuntimeIdentity { get; init; }
 
     /// <summary>
+    /// Engine call the manifest replays: a round (<see cref="BattleEngine.ExecuteRound(BattleState, TurnChoice[])"/>,
+    /// the default, so manifests created before step kinds existed stay rounds) or the replacement of a defeated active
+    /// combatant (<see cref="BattleEngine.ReplaceDefeatedActiveCombatant"/>, see <see cref="CaptureReplacement"/>).
+    /// </summary>
+    public BattleReplayStepKind StepKind { get; init; } = BattleReplayStepKind.Round;
+
+    /// <summary>
     /// Captures a manifest for <paramref name="result"/>. Pass the same <paramref name="customEffectRuntime"/> that played
     /// the battle so its <see cref="ICustomEffectRuntime.Identity"/> is recorded; omit it for unscripted battles.
     /// </summary>
@@ -45,6 +52,40 @@ public sealed record BattleReplayManifest(
             ComputeEventLogHash(result.Messages))
         {
             CustomEffectRuntimeIdentity = customEffectRuntime?.Identity,
+        };
+    }
+
+    /// <summary>
+    /// Captures a <see cref="BattleReplayStepKind.Replacement"/> manifest for <paramref name="result"/>, the outcome of
+    /// <see cref="BattleEngine.ReplaceDefeatedActiveCombatant"/> played with <paramref name="seed"/>. The replacement is
+    /// recorded as a single <see cref="TurnChoice.Switch"/> choice from <paramref name="outgoingCombatantId"/> (the
+    /// defeated active) to <paramref name="incomingCombatantId"/>. Pass the runtime that played the replacement, as for
+    /// <see cref="Capture"/>. The runner replays the replacement with a fresh <c>SeededRandomSource(seed)</c>, so play it
+    /// on an engine created with that fresh source; a random source shared with an earlier round cannot be replayed.
+    /// </summary>
+    public static BattleReplayManifest CaptureReplacement(
+        string rulesetVersion,
+        string contentHash,
+        int seed,
+        string outgoingCombatantId,
+        string incomingCombatantId,
+        TurnResult result,
+        string? engineVersion = null,
+        ICustomEffectRuntime? customEffectRuntime = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(outgoingCombatantId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(incomingCombatantId);
+
+        return Capture(
+            rulesetVersion,
+            contentHash,
+            seed,
+            [TurnChoice.Switch(outgoingCombatantId, incomingCombatantId)],
+            result,
+            engineVersion,
+            customEffectRuntime) with
+        {
+            StepKind = BattleReplayStepKind.Replacement,
         };
     }
 
@@ -100,4 +141,14 @@ public sealed record BattleReplayManifest(
                ?? assembly.GetName().Version?.ToString()
                ?? "0.0.0";
     }
+}
+
+/// <summary>Engine call replayed by a <see cref="BattleReplayManifest"/>.</summary>
+public enum BattleReplayStepKind
+{
+    /// <summary>A round played by <see cref="BattleEngine.ExecuteRound(BattleState, TurnChoice[])"/>.</summary>
+    Round,
+
+    /// <summary>A defeated active combatant replaced by <see cref="BattleEngine.ReplaceDefeatedActiveCombatant"/>.</summary>
+    Replacement,
 }
