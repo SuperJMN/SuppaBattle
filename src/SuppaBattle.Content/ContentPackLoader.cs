@@ -46,6 +46,40 @@ public static class ContentPackLoader
         return LoadJsonCore(json, scriptSourceResolver);
     }
 
+    /// <summary>
+    /// Checks a manifest's <c>schemaVersion</c> without loading the rest of the pack and without throwing, so hosts can
+    /// report an unsupported manifest generation as an <c>unsupported-schema-version</c>
+    /// <see cref="ContentPackValidationIssue"/> (see <see cref="PackSchemaVersionCheck.ToValidationIssue"/>) and skip
+    /// the pack. Text that is not a JSON object is <see cref="PackSchemaVersionStatus.Unreadable"/>; loading it reports
+    /// the actual error. Applies the same rules as <see cref="LoadJson(string)"/>.
+    /// </summary>
+    public static PackSchemaVersionCheck CheckSchemaVersion(string json)
+    {
+        ArgumentNullException.ThrowIfNull(json);
+
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(json, new JsonDocumentOptions { AllowTrailingCommas = true });
+        }
+        catch (JsonException)
+        {
+            return new PackSchemaVersionCheck(PackSchemaVersionStatus.Unreadable, null, null);
+        }
+
+        using (document)
+        {
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return new PackSchemaVersionCheck(PackSchemaVersionStatus.Unreadable, null, null);
+            }
+
+            var (status, schemaVersion) = PackSchemaVersionRules.Read(root);
+            return new PackSchemaVersionCheck(status, OptionalString(root, "id"), schemaVersion);
+        }
+    }
+
     private static ContentPackDefinition LoadJsonCore(string json, Func<string, string?>? scriptSourceResolver)
     {
         using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { AllowTrailingCommas = true });
@@ -85,30 +119,13 @@ public static class ContentPackLoader
 
     private static int ReadSchemaVersion(JsonElement root, string packLabel)
     {
-        if (!root.TryGetProperty("schemaVersion", out var value))
+        var (status, schemaVersion) = PackSchemaVersionRules.Read(root);
+        if (status != PackSchemaVersionStatus.Supported)
         {
-            return ContentPackDefinition.CurrentSchemaVersion;
+            throw new ContentValidationException(PackSchemaVersionRules.FormatMessage(status, packLabel, schemaVersion));
         }
 
-        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var schemaVersion))
-        {
-            throw new ContentValidationException(
-                $"Pack '{packLabel}' property 'schemaVersion' must be an integer (supported: {ContentPackDefinition.MinimumSupportedSchemaVersion}..{ContentPackDefinition.CurrentSchemaVersion}).");
-        }
-
-        if (schemaVersion < ContentPackDefinition.MinimumSupportedSchemaVersion)
-        {
-            throw new ContentValidationException(
-                $"Pack '{packLabel}' declares unsupported schemaVersion {schemaVersion}; minimum supported schemaVersion is {ContentPackDefinition.MinimumSupportedSchemaVersion} (current: {ContentPackDefinition.CurrentSchemaVersion}).");
-        }
-
-        if (schemaVersion > ContentPackDefinition.CurrentSchemaVersion)
-        {
-            throw new ContentValidationException(
-                $"Pack '{packLabel}' declares unsupported future schemaVersion {schemaVersion}; maximum supported schemaVersion is {ContentPackDefinition.CurrentSchemaVersion}.");
-        }
-
-        return schemaVersion;
+        return schemaVersion ?? ContentPackDefinition.CurrentSchemaVersion;
     }
 
     private static readonly HashSet<string> ScriptAllowedProperties = new(StringComparer.Ordinal) { "id", "path" };

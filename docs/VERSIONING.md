@@ -99,6 +99,13 @@ Validation behavior:
   unresolved external dependencies (retaining the strictest `minVersion` and
   treating required as stricter than optional) so staged bundles preserve their
   ordering relative to base packs composed later.
+- `ContentPackComposer.OrderForComposition(sources, packSelector)` returns
+  arbitrary host-side sources in exactly the order `Compose` applies their packs
+  (same implementation, throwing `ContentValidationException` on cycles), and
+  `TryOrderForComposition(...)` returns `false` instead of throwing. Hosts that
+  resolve pack-relative files (assets, host catalogs) must use it so a later
+  source overrides an earlier one with the same precedence as the composed
+  content and `ContentHash`.
 - `ContentPackComposer.ComposeStrict(...)` runs
   `ValidateComposition(packs)` before composing (rejecting missing/outdated
   dependencies, dependency cycles, ambiguous base-ruleset conflicts, and
@@ -356,6 +363,13 @@ Rules:
 - Explicit `null`, non-integer JSON values, versions below
   `MinimumSupportedSchemaVersion` (`< 1`), and unsupported future versions
   (`> CurrentSchemaVersion`) are rejected by `ContentPackLoader.LoadJson`.
+- `ContentPackLoader.CheckSchemaVersion(json)` applies the same rules without
+  loading the pack and without throwing: it returns a `PackSchemaVersionCheck`
+  whose `Status` is `Supported`, `Unreadable` (not a JSON object; loading
+  reports the real error), `NotAnInteger`, `BelowMinimum`, or `AboveMaximum`,
+  and whose `ToValidationIssue()` yields the `unsupported-schema-version` error
+  (path `schemaVersion`, same message `LoadJson` throws). Hosts use it to report
+  and skip unsupported manifests instead of re-implementing the range.
 - For programmatically constructed `ContentPackDefinition` instances,
   `ContentPackValidator.ValidateStrict`, `ValidateAuthoring`, and
   `ValidateComposition` report `unsupported-schema-version` errors at path

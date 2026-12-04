@@ -117,20 +117,13 @@ public static class ContentPackValidator
         ContentPackDefinition pack,
         ICollection<ContentPackValidationIssue> issues)
     {
-        if (pack.SchemaVersion < ContentPackDefinition.MinimumSupportedSchemaVersion)
+        var status = PackSchemaVersionRules.Classify(pack.SchemaVersion);
+        if (status != PackSchemaVersionStatus.Supported)
         {
             AddError(
-                "unsupported-schema-version",
+                PackSchemaVersionCheck.IssueCode,
                 "schemaVersion",
-                $"Pack '{pack.Id}' declares unsupported schemaVersion {pack.SchemaVersion}; minimum supported schemaVersion is {ContentPackDefinition.MinimumSupportedSchemaVersion} (current: {ContentPackDefinition.CurrentSchemaVersion}).",
-                issues);
-        }
-        else if (pack.SchemaVersion > ContentPackDefinition.CurrentSchemaVersion)
-        {
-            AddError(
-                "unsupported-schema-version",
-                "schemaVersion",
-                $"Pack '{pack.Id}' declares unsupported future schemaVersion {pack.SchemaVersion}; maximum supported schemaVersion is {ContentPackDefinition.CurrentSchemaVersion}.",
+                PackSchemaVersionRules.FormatMessage(status, pack.Id, pack.SchemaVersion),
                 issues);
         }
     }

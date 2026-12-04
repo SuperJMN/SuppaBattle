@@ -51,6 +51,64 @@ public static class ContentPackComposer
     }
 
     /// <summary>
+    /// Returns <paramref name="sources"/> in exactly the order <see cref="Compose"/> applies their packs, so hosts can
+    /// resolve pack-relative files (assets, host catalogs) with the same precedence as the composed content: a later
+    /// source overrides an earlier one. Dependencies come first; ties among ready packs break by canonical pack id
+    /// (<c>OrdinalIgnoreCase</c>, then <c>Ordinal</c>, then input index). <paramref name="packSelector"/> is called
+    /// once per source.
+    /// </summary>
+    /// <exception cref="ContentValidationException">The packs contain a dependency cycle.</exception>
+    public static TSource[] OrderForComposition<TSource>(
+        IReadOnlyList<TSource> sources,
+        Func<TSource, ContentPackDefinition> packSelector)
+    {
+        var packs = SelectPacks(sources, packSelector);
+        if (!PackDependencyGraph.TryOrderIndices(packs, out var order))
+        {
+            PackDependencyGraph.ThrowCycleException(packs);
+        }
+
+        return order.Select(index => sources[index]).ToArray();
+    }
+
+    /// <summary>
+    /// Non-throwing variant of <see cref="OrderForComposition{TSource}"/>: returns <see langword="false"/> and an empty
+    /// <paramref name="ordered"/> array when the packs contain a dependency cycle.
+    /// </summary>
+    public static bool TryOrderForComposition<TSource>(
+        IReadOnlyList<TSource> sources,
+        Func<TSource, ContentPackDefinition> packSelector,
+        out TSource[] ordered)
+    {
+        var packs = SelectPacks(sources, packSelector);
+        if (!PackDependencyGraph.TryOrderIndices(packs, out var order))
+        {
+            ordered = [];
+            return false;
+        }
+
+        ordered = order.Select(index => sources[index]).ToArray();
+        return true;
+    }
+
+    private static ContentPackDefinition[] SelectPacks<TSource>(
+        IReadOnlyList<TSource> sources,
+        Func<TSource, ContentPackDefinition> packSelector)
+    {
+        ArgumentNullException.ThrowIfNull(sources);
+        ArgumentNullException.ThrowIfNull(packSelector);
+
+        var packs = new ContentPackDefinition[sources.Count];
+        for (var i = 0; i < sources.Count; i++)
+        {
+            packs[i] = packSelector(sources[i])
+                ?? throw new ArgumentNullException(nameof(packSelector), $"The pack selected for source {i} cannot be null.");
+        }
+
+        return packs;
+    }
+
+    /// <summary>
     /// Unions declared scripts across packs; a later pack in topological order replaces a script with the same id
     /// (case-insensitive). The result is ordered by id so flat and staged compositions match.
     /// </summary>

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using SuppaBattle.Presentation;
 
 namespace SuppaBattle.Content;
@@ -9,9 +10,26 @@ internal static class PackDependencyGraph
         ArgumentNullException.ThrowIfNull(packs);
         ValidateNonNullElements(packs);
 
+        if (!TryOrderIndices(packs, out var order))
+        {
+            ThrowCycleException(packs);
+        }
+
+        return order.Select(index => packs[index]).ToArray();
+    }
+
+    /// <summary>
+    /// Computes the composition order as indices into <paramref name="packs"/>: dependencies (by case-insensitive id,
+    /// including present optional dependencies) come first, and ties among ready packs break by canonical pack id
+    /// (<c>OrdinalIgnoreCase</c>, then <c>Ordinal</c>, then input index). Returns <see langword="false"/> with an empty
+    /// order when the packs contain a dependency cycle (including a pack depending on its own id).
+    /// </summary>
+    public static bool TryOrderIndices(IReadOnlyList<ContentPackDefinition> packs, out int[] order)
+    {
         if (packs.Count == 0)
         {
-            return [];
+            order = [];
+            return true;
         }
 
         var indicesById = BuildIndicesById(packs);
@@ -24,7 +42,6 @@ internal static class PackDependencyGraph
             dependents[i] = [];
         }
 
-        var hasSelfCycle = false;
         for (var packIndex = 0; packIndex < packs.Count; packIndex++)
         {
             var pack = packs[packIndex];
@@ -39,8 +56,8 @@ internal static class PackDependencyGraph
                 {
                     if (dependencyIndex == packIndex)
                     {
-                        hasSelfCycle = true;
-                        continue;
+                        order = [];
+                        return false;
                     }
 
                     if (seenEdges.Add((dependencyIndex, packIndex)))
@@ -52,11 +69,6 @@ internal static class PackDependencyGraph
             }
         }
 
-        if (hasSelfCycle)
-        {
-            ThrowCycleException(packs);
-        }
-
         var ready = new PriorityQueue<int, (string Id, int Index)>(PackPriorityComparer.Instance);
         for (var i = 0; i < packs.Count; i++)
         {
@@ -66,11 +78,11 @@ internal static class PackDependencyGraph
             }
         }
 
-        var ordered = new List<ContentPackDefinition>(packs.Count);
+        var ordered = new List<int>(packs.Count);
         while (ready.Count > 0)
         {
             var current = ready.Dequeue();
-            ordered.Add(packs[current]);
+            ordered.Add(current);
 
             foreach (var dependent in dependents[current])
             {
@@ -84,10 +96,12 @@ internal static class PackDependencyGraph
 
         if (ordered.Count < packs.Count)
         {
-            ThrowCycleException(packs);
+            order = [];
+            return false;
         }
 
-        return ordered.ToArray();
+        order = ordered.ToArray();
+        return true;
     }
 
     public static IReadOnlyList<IReadOnlyList<string>> FindCycles(IReadOnlyList<ContentPackDefinition> packs)
@@ -291,7 +305,8 @@ internal static class PackDependencyGraph
         return indicesById;
     }
 
-    private static void ThrowCycleException(IReadOnlyList<ContentPackDefinition> packs)
+    [DoesNotReturn]
+    internal static void ThrowCycleException(IReadOnlyList<ContentPackDefinition> packs)
     {
         var issues = FindCycles(packs).Select(CreateCycleIssue).ToArray();
         throw new ContentValidationException(string.Join(Environment.NewLine, issues.Select(x => x.ToString())));
