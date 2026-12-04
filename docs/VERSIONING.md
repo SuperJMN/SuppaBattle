@@ -350,6 +350,47 @@ Important boundaries:
 - If a host chooses to map pack versions into `RulesetVersion`, that mapping is
   host policy and must be documented in the host, not hidden in Core.
 
+### Persisted Manifest Shape
+
+`BattleReplayManifestJson` owns the canonical JSON shape of a
+`BattleReplayManifest` and its `TurnChoice` list. Hosts that save replays embed
+it (`Write`/`Read`) instead of copying the shape:
+
+```json
+{"stepKind":"round","engineVersion":"…","rulesetVersion":"…","contentHash":"…",
+ "customEffectRuntimeIdentity":null,"seed":9,
+ "choices":[{"kind":"useTechnique","userId":"…","techniqueId":"…","targetId":"…",
+             "incomingCombatantId":null,"targetSideId":null}],
+ "eventLogHash":"…"}
+```
+
+- Enumerations are written by camelCase name, never by ordinal; the property
+  order is fixed, so a manifest always produces the same text.
+- Writing rejects null parts, ill-formed UTF-16 strings and undefined
+  enumeration values; reading is strict (wrong value kinds, ill-formed
+  strings, integers outside 32 bits, unknown, repeated or missing properties
+  and unknown enumeration names throw `InvalidDataException` naming the JSON
+  path).
+- The shape carries no version of its own: a host that embeds it versions its
+  enclosing document.
+
+Evolution rules:
+
+- A property added to `BattleReplayManifest` or `TurnChoice` joins the shape in
+  the same change. It is always written and read as optional, its absence
+  meaning the value that reproduces manifests written before it existed (as the
+  `Round` default of `StepKind` does). Documents saved before the property
+  existed therefore stay readable; older engines reject documents that carry it.
+- A new `TurnChoiceKind` or `BattleReplayStepKind` value gets its own camelCase
+  name in the same change.
+- Renaming, removing or changing the meaning of a property or enumeration name
+  breaks the shape and needs a versioned reader, so hosts can keep reading the
+  documents they already saved.
+- Guard tests round-trip a manifest and a choice whose public properties all
+  differ from those of a minimal instance (so a new property, whatever its
+  initial value, must be set in the sample), and every defined enumeration
+  value, so a property or value the shape misses fails the engine tests.
+
 ## Schema Versioning
 
 Packs may declare a top-level integer `schemaVersion` identifying the `pack.json`
