@@ -90,6 +90,19 @@ public sealed class ReplacementReplayManifestTests
     }
 
     [Fact]
+    public void Replacement_manifest_outgoing_id_is_trimmed_like_other_optional_combatant_lookups()
+    {
+        var rules = CreateRules();
+        var captured = Replace(rules, JoltingSeed);
+        var manifest = BattleReplayManifest.CaptureReplacement("rules-v1", "content-sha", JoltingSeed, "  Alpha ", "gamma", captured, "engine-v1");
+
+        var replay = BattleReplayRunner.Run(rules, CreateStateWithDefeatedActive(), manifest, "rules-v1", "content-sha", "engine-v1");
+
+        Assert.Empty(replay.Mismatches);
+        Assert.Equal("gamma", replay.Result.State.GetSide("left").ActiveCombatantId);
+    }
+
+    [Fact]
     public void Replacement_manifest_replayed_from_another_seed_reports_event_log_drift()
     {
         var rules = CreateRules();

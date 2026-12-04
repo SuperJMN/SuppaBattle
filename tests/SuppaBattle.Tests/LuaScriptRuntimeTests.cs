@@ -605,6 +605,74 @@ public sealed class LuaScriptRuntimeTests
         Assert.Equal(PropertyValue.FromString("table|function|table 1.5 2|custom"), AlphaProperty(result, "shown"));
     }
 
+    [Theory]
+    [InlineData("beta", "beta:right")]
+    [InlineData("BETA", "beta:right")]
+    [InlineData("  Beta  ", "beta:right")]
+    [InlineData("", "nil")]
+    [InlineData("   ", "nil")]
+    [InlineData("gamma", "nil")]
+    public void Combatant_lookup_trims_ignores_case_and_returns_nil_for_blank_or_unknown_ids(string id, string expected)
+    {
+        var runtime = Runtime($$"""
+            return {
+              run = function(ctx)
+                local found = ctx.combatant("{{id}}")
+                ctx.ops.setProperty({ combatant = ctx.userId }, "found", found and (found.id .. ":" .. found.sideId) or "nil")
+              end,
+            }
+            """);
+
+        var result = Zap(ZapRules(), runtime);
+
+        Assert.Equal(PropertyValue.FromString(expected), AlphaProperty(result, "found"));
+    }
+
+    [Theory]
+    [InlineData("right", "right:beta")]
+    [InlineData("RIGHT", "right:beta")]
+    [InlineData("  Right  ", "right:beta")]
+    [InlineData("", "nil")]
+    [InlineData("   ", "nil")]
+    [InlineData("center", "nil")]
+    public void Side_lookup_trims_ignores_case_and_returns_nil_for_blank_or_unknown_ids(string id, string expected)
+    {
+        var runtime = Runtime($$"""
+            return {
+              run = function(ctx)
+                local found = ctx.side("{{id}}")
+                ctx.ops.setProperty({ combatant = ctx.userId }, "found", found and (found.id .. ":" .. found.activeCombatantId) or "nil")
+              end,
+            }
+            """);
+
+        var result = Zap(ZapRules(), runtime);
+
+        Assert.Equal(PropertyValue.FromString(expected), AlphaProperty(result, "found"));
+    }
+
+    [Fact]
+    public void Get_property_resolves_padded_other_case_combatant_and_side_ids()
+    {
+        var runtime = Runtime("""
+            return {
+              run = function(ctx)
+                local combatantMark = ctx.getProperty({ combatant = "  BETA " }, "mark")
+                local sideMark = ctx.getProperty({ side = " Right " }, "mark")
+                ctx.ops.setProperty({ combatant = ctx.userId }, "marks", combatantMark .. "|" .. sideMark)
+              end,
+            }
+            """);
+        var state = Duel();
+        state.GetCombatant("beta").SetProperty("mark", "combatant");
+        state.GetSide("right").SetProperty("mark", "side");
+
+        var result = new BattleEngine(ZapRules(), new SequenceRandomSource([0]), proposalInterceptor: null, runtime)
+            .ExecuteRound(state, TurnChoice.UseTechnique("alpha", "zap", "beta"));
+
+        Assert.Equal(PropertyValue.FromString("combatant|side"), AlphaProperty(result, "marks"));
+    }
+
     [Fact]
     public void Context_and_proposal_views_are_read_only()
     {

@@ -202,7 +202,11 @@ Live fields: `phase` (for example `"beforeDirectDamage"`), `stage`
 `nil`) and `roundNumber`.
 
 State readers return fresh snapshot tables. Editing a snapshot does not change
-battle state.
+battle state. Combatant and side ids passed to `ctx.combatant`, `ctx.side` and
+`ctx.getProperty` are matched like every other optional lookup in the engine:
+trimmed and case-insensitive. `ctx.combatant` and `ctx.side` return `nil` for
+blank or unknown ids; `ctx.getProperty` returns `nil` for unknown ids and raises a
+Lua error for a blank id in its target.
 
 | Function | Returns |
 | --- | --- |

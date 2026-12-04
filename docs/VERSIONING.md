@@ -302,7 +302,8 @@ Replay manifests record:
   `BattleEngine.ExecuteRound`; `Replacement`, captured with
   `BattleReplayManifest.CaptureReplacement`, replays
   `BattleEngine.ReplaceDefeatedActiveCombatant` from a single
-  `TurnChoice.Switch(outgoing, incoming)` choice whose outgoing combatant must be
+  `TurnChoice.Switch(outgoing, incoming)` choice whose outgoing combatant (matched
+  trimmed and case-insensitively, like other optional combatant lookups) must be
   its side's active. A replacement draws from its own seeded random source and
   can run `SwitchIn` effects and script hooks, so it is a replay step of its own.
   Malformed replacement manifests (not exactly one switch with an incoming id,

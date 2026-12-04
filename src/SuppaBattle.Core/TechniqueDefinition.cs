@@ -58,7 +58,7 @@ public sealed class TechniqueDefinition
     /// Whether the technique deals base-power damage: a positive declared <see cref="Power"/> outside the
     /// <c>utility</c> category. Gates the power-damage step and non-damaging affinity immunity.
     /// </summary>
-    public bool DealsDamage => BattleEngine.PowerOpensDamageGate(Power, CategoryId);
+    public bool DealsDamage => PowerDamageGate.PowerOpensDamageGate(Power, CategoryId);
 
     /// <summary>
     /// Whether the technique, as declared, can damage the opposing side's active combatant. True when it deals
@@ -81,7 +81,7 @@ public sealed class TechniqueDefinition
         get
         {
             var targetsOpponent = Targeting != TargetPolicy.Self;
-            if (targetsOpponent && (DealsDamage || (!BattleEngine.CategoryExcludesPowerDamage(CategoryId) && Effects.Any(IsEarlyBasePowerGrant))))
+            if (targetsOpponent && (DealsDamage || (!PowerDamageGate.CategoryExcludesPowerDamage(CategoryId) && Effects.Any(IsEarlyBasePowerGrant))))
             {
                 return true;
             }
@@ -97,7 +97,7 @@ public sealed class TechniqueDefinition
     // power run the power-damage step.
     private static bool IsEarlyBasePowerGrant(EffectAtom effect)
     {
-        return effect.Kind == AtomKind.ModifyBasePower && BattleEngine.RunsBeforePowerDamageGate(effect.Phase);
+        return effect.Kind == AtomKind.ModifyBasePower && PowerDamageGate.RunsBeforePowerDamageGate(effect.Phase);
     }
 
     public string GetDisplayName(string? locale)

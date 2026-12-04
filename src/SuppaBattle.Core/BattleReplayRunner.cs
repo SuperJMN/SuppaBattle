@@ -81,7 +81,7 @@ public static class BattleReplayRunner
             throw new InvalidOperationException("A replacement replay manifest must record exactly one switch choice with an incoming combatant.");
         }
 
-        var outgoing = initialState.Combatants.FirstOrDefault(x => string.Equals(x.Id, choice.UserId, StringComparison.OrdinalIgnoreCase))
+        var outgoing = initialState.FindCombatant(choice.UserId)
                        ?? throw new InvalidOperationException($"Replacement outgoing combatant '{choice.UserId}' is not in the battle.");
         if (!initialState.IsActiveCombatant(outgoing.Id))
         {

@@ -307,7 +307,7 @@ internal sealed class LuaBattleBindings
 
     private LuaValue Combatant(string id)
     {
-        var combatant = FindCombatant(id);
+        var combatant = State.FindCombatant(id);
         if (combatant is null)
         {
             return LuaValue.Nil;
@@ -341,7 +341,7 @@ internal sealed class LuaBattleBindings
 
     private LuaValue Side(string id)
     {
-        var side = FindSide(id);
+        var side = State.FindSide(id);
         if (side is null)
         {
             return LuaValue.Nil;
@@ -368,10 +368,10 @@ internal sealed class LuaBattleBindings
     {
         IReadOnlyDictionary<string, PropertyValue>? bag = target.Scope switch
         {
-            BattleTargetScope.Combatant => FindCombatant(target.TargetId!) is { } combatant
+            BattleTargetScope.Combatant => State.FindCombatant(target.TargetId) is { } combatant
                 ? TokenOrOwner(combatant.Tokens, target.TokenId, combatant.Properties)
                 : null,
-            BattleTargetScope.Side => FindSide(target.TargetId!) is { } side
+            BattleTargetScope.Side => State.FindSide(target.TargetId) is { } side
                 ? TokenOrOwner(side.Tokens, target.TokenId, side.Properties)
                 : null,
             _ => TokenOrOwner(State.FieldTokens, target.TokenId, State.Properties),
@@ -408,12 +408,6 @@ internal sealed class LuaBattleBindings
 
         return properties is null ? LuaValue.Nil : LuaValues.Properties(properties);
     }
-
-    private CombatantState? FindCombatant(string id) =>
-        State.Combatants.FirstOrDefault(x => string.Equals(x.Id, id.Trim(), StringComparison.OrdinalIgnoreCase));
-
-    private BattleSideState? FindSide(string id) =>
-        State.Sides.FirstOrDefault(x => string.Equals(x.Id, id.Trim(), StringComparison.OrdinalIgnoreCase));
 
     private static LuaTable Target(BattleTarget target)
     {

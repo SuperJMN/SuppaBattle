@@ -6,4 +6,10 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- Lets the Lua bindings reuse the canonical optional lookups (BattleState.FindCombatant/FindSide) without widening the public API.
+         Scripting must only use read-only internals; state changes go through the engine operations. -->
+    <InternalsVisibleTo Include="SuppaBattle.Scripting" />
+  </ItemGroup>
+
 </Project>

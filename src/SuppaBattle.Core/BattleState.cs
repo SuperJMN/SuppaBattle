@@ -95,6 +95,17 @@ public sealed class BattleState
             : null;
     }
 
+    /// <summary>
+    /// Finds the side with the given id (trimmed, case-insensitive) and returns its canonical state, or
+    /// <see langword="null"/> when the id is blank or not a side of this battle.
+    /// </summary>
+    internal BattleSideState? FindSide(string? id)
+    {
+        return !string.IsNullOrWhiteSpace(id) && sides.TryGetValue(id.Trim(), out var side)
+            ? side
+            : null;
+    }
+
     public BattleSideState GetSide(string id)
     {
         if (sides.TryGetValue(id, out var side))
