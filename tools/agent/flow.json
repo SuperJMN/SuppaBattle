@@ -1,0 +1,19 @@
+{
+  "project": "SuppaBattle",
+  "slug": "suppabattle",
+  "gate": "dotnet build SuppaBattle.slnx -c Release --nologo && dotnet test SuppaBattle.slnx -c Release --nologo --no-build --blame-hang-timeout 5m --blame-hang-dump-type none",
+  "branch": "master",
+  "language": "English",
+  "gate_env": {
+    "LC_ALL": "C",
+    "MSBUILDDISABLENODEREUSE": "1"
+  },
+  "production": {
+    "paths": [
+      "src"
+    ],
+    "extensions": [
+      ".cs"
+    ]
+  }
+}

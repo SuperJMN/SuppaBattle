@@ -14,3 +14,7 @@ packs/*/
 !packs/aether-scripted/pack.json
 !packs/aether-scripted/scripts/
 !packs/aether-scripted/scripts/*.lua
+
+# Agents' worktrees and local settings
+.claude/worktrees/
+.claude/settings.local.json
