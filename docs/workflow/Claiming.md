@@ -9,7 +9,7 @@ Several sessions share this machine and repository. `tools/agent/issue.py`,
 configured by `tools/agent/flow.json`, claims, publishes and cleans up an
 issue's work (`issue.py <command> --help` says what a command does). The main
 checkout can be behind, so run origin's copy. `claim` makes the issue's
-directory `/tmp/suppabattle-<issue>-<name>` (`$TMP`) afresh with origin's
+directory `/tmp/spritefury-<issue>-<name>` (`$TMP`) afresh with origin's
 `issue.py` and `flow.json` and prints it. Before a claim, copy both files into
 a directory of your own (in Claude Code, a `mktemp -d -p` directory in the
 scratchpad):
@@ -56,7 +56,7 @@ fast-forward the main checkout.
 
 - An issue with tests (documentation alone has none), a passing gate and a
   clean independent review is merged without asking again. The review is
-  defect-first, by a `suppabattle-reviewer` without the author's context.
+  defect-first, by a `spritefury-reviewer` without the author's context.
 - Never run `git config` in a worktree: it writes the configuration every
   checkout shares. Pass one-off settings with `git -c`.
 - Update the parent roadmap before `cleanup`, which removes `$TMP` and its
@@ -68,7 +68,7 @@ fast-forward the main checkout.
 6 by default), a roadmap (`--roadmap <n>`) or named issues (`--issues
 <n>...`), in up to two lanes (`--lanes 1|2`), each issue in a fresh headless
 session (`claude -p`, without auto-memory) on Opus, or on Fable when it is
-labelled `model:fable`. A `suppabattle-scout` picks each issue among those
+labelled `model:fable`. A `spritefury-scout` picks each issue among those
 `issue.py pick` prints. In a roadmap run, a lane that finds no free
 sub-issue carries a backlog issue meanwhile, unless the run has
 `--no-backlog`. Backlog runs skip non-bug `layer:workflow` issues, which run
@@ -122,7 +122,7 @@ line of it. The owner decides the done condition.
   pitfalls, what a later sub-issue now owns, and whether the closing check
   ran.
 - When every sub-issue is closed and the state comment does not say the
-  closing check ran, brief a `suppabattle-scout` with the merged pull requests
+  closing check ran, brief a `spritefury-scout` with the merged pull requests
   to list internal paths they added that duplicate another, that nothing
   uses any more, or that "Mechanisms" calls a defect. Add a sub-issue for
   each; otherwise run the done condition's commands and close the roadmap if

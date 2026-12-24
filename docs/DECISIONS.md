@@ -48,7 +48,7 @@ Context:
 
 Decision:
 
-- SuppaBattle.Core and SuppaBattle.Content keep the generic
+- Spritefury.Core and Spritefury.Content keep the generic
   `TechniqueDefinition.Tags` and `TechniqueHasTag` guard surface.
 - Compatibility adapters may import contact metadata as a content-defined tag
   such as `interaction:contact`.
@@ -78,7 +78,7 @@ Context:
 
 Decision:
 
-- SuppaBattle.Core models only battle execution: rulesets, combatants, choices,
+- Spritefury.Core models only battle execution: rulesets, combatants, choices,
   effects, calculations, event traces, and battle-local presentation cues.
 - Progression systems live in host/adventure layers or private compatibility
   adapters. They may prepare combatants, select techniques, assign traits/items,

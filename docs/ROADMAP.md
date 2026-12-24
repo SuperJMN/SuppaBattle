@@ -42,11 +42,11 @@ Current reference-pack gap snapshot:
   prefer authored source packs or overlays plus targeted reusable engine
   primitives. Generator output is useful historical context, not a required
   authoring path.
-- `Done in SuppaBattle.Arena / Host preset wiring`: combatant presets
+- `Done in Spritefury.Arena / Host preset wiring`: combatant presets
   and profile/build modifiers are exported, engine-supported, exposed by the
   host team-selection model, and passed into combatant creation by quick-battle
   and team setup flows so profile-derived stats are exercised in real battles.
-- `Done in SuppaBattle.Arena / Resource fallback`: the private compatibility
+- `Done in Spritefury.Arena / Resource fallback`: the private compatibility
   ruleset wires its fallback technique into
   `resourceExhaustion.fallbackTechniqueId`, and the Arena pack transcript
   coverage verifies that all-active-empty resources execute the configured
@@ -233,7 +233,7 @@ Implemented:
   strategy code.
 - Added authoring validation for AI hint coverage, unknown roles/weights,
   redundant roles, and unannotated strategic candidates.
-- `SuppaBattle.Arena` now consumes those generic hints through a host-owned
+- `Spritefury.Arena` now consumes those generic hints through a host-owned
   Utility AI with `Casual`, `FairTense`, and `Expert` profiles, bounded
   lookahead, battle memory, switch evaluation, and anti-redundancy for already
   active hazards/setup-style state.
@@ -283,29 +283,29 @@ Implemented:
 - Timeline token overlays with strict token and asset reference validation.
 - Particle emission steps with strict particle asset reference validation.
 - Sparkle burst steps for procedural healing or reward-style accents.
-- `SuppaBattle.Arena` can execute pack-authored technique animations during
+- `Spritefury.Arena` can execute pack-authored technique animations during
   battle playback, including audio, actor/camera movement, projectiles, sprite
   effects, token overlays, particles, sparkle bursts, and static/procedural
   fallbacks when assets are absent.
-- `SuppaBattle.Arena` uses `syncBattleEvent` cues to let matching HP/log frames
+- `Spritefury.Arena` uses `syncBattleEvent` cues to let matching HP/log frames
   advance at the declared impact point while the visual cue continues running.
-- `SuppaBattle.Arena` now plans multiple GUI-side `syncBattleEvent` points per
+- `Spritefury.Arena` now plans multiple GUI-side `syncBattleEvent` points per
   technique, honors event `detailId` filters, and advances token-driven visual
   attachment state on the matching timeline frame.
-- `SuppaBattle.Arena` includes an animation explorer for pack-authored technique
+- `Spritefury.Arena` includes an animation explorer for pack-authored technique
   animations and built-in primitive probes.
-- `SuppaBattle.Arena` keeps a self-contained local compatibility pack with
+- `Spritefury.Arena` keeps a self-contained local compatibility pack with
   rules, roster, techniques, assets, and presentation child packs for repeatable
   host playback checks.
-- `SuppaBattle.Arena` routes existing presentation `layer` hints through a
+- `Spritefury.Arena` routes existing presentation `layer` hints through a
   bounded renderer-owned stack for background, between-actor, front-actor,
   scene-overlay, and top-overlay effects, with front/back anchors resolving
   side-aware position and depth.
 - Presentation packs can declare persistent `visualAttachments` keyed to
   combatant, side, or field tokens, with strict token/asset validation.
-- `SuppaBattle.Arena` exposes combatant, side, and field tokens in battle screen
+- `Spritefury.Arena` exposes combatant, side, and field tokens in battle screen
   state and projects active pack-authored visual attachments from that state.
-- `SuppaBattle.Arena` mounts projected persistent visual attachments into the
+- `Spritefury.Arena` mounts projected persistent visual attachments into the
   renderer-owned layer stack during playback, updates them as token state
   changes, and keeps actor-bound attachments positioned with actor motion.
 - Lifecycle transform primitives now cover actor fade, uniform or axis-specific
@@ -318,7 +318,7 @@ Implemented:
 - Actor sprite playback control now covers `setActorAnimationPaused`, allowing
   pack-authored token feedback to pause or resume a combatant sprite without
   source-specific engine branches.
-- `SuppaBattle.Arena` uses pack-authored or generic lifecycle cues for KO,
+- `Spritefury.Arena` uses pack-authored or generic lifecycle cues for KO,
   switch-out, and switch-in presentation frames.
 - Packs can also author generic `fail` and `ko` choreography, with
   `playActorSound` resolving actor-specific sound assets from the selected
@@ -335,24 +335,24 @@ Implemented:
 - Packs can wrap timeline fragments in `featureGate` steps for audio, music,
   animated sprites, particles, camera transforms, expensive effects, and GPU
   effects. Fallback branches are validated like primary branches, and
-  `SuppaBattle.Arena` executes the supported branch or degrades with a
+  `Spritefury.Arena` executes the supported branch or degrades with a
   deduplicated warning.
 - Packs can author procedural `trail` steps for non-GPU motion streaks and
   feature-gated `shaderEffect` steps for pack-provided Skia shaders. Shader
-  effects must keep declarative non-GPU fallback branches; `SuppaBattle.Arena`
+  effects must keep declarative non-GPU fallback branches; `Spritefury.Arena`
   executes both paths and includes local compatibility examples.
 - Presentation packs can declare audio categories for music, sound effects, UI,
   ambient, and voice-style playback. Sound steps can carry pack-authored
   `volume` and `delayMs`, assets can opt into categories through
-  `audioCategoryId`, and `SuppaBattle.Arena` applies category volume while
+  `audioCategoryId`, and `Spritefury.Arena` applies category volume while
   keeping battle music at its configured level during sound effects.
 - Presentation packs can declare reusable `assetRoots` and assign assets to
   those roots with `assetRootId`, allowing host-resolved shared or external
   asset folders without copying files into each pack.
 - Presentation packs can declare affinity-level visual styles with accent and
-  foreground colors, and `SuppaBattle.Arena` uses them to tint technique action
+  foreground colors, and `Spritefury.Arena` uses them to tint technique action
   buttons without encoding source-specific type names in the host.
-- `SuppaBattle.Arena` desktop smoke tests now cover local pack asset resolution,
+- `Spritefury.Arena` desktop smoke tests now cover local pack asset resolution,
   non-empty battle timelines, and nonblank BattleView/AnimationExplorerView
   rendering through the Avalonia headless renderer.
 
@@ -365,49 +365,49 @@ Remaining:
 - `Medium`: richer adaptive music transitions, crossfades, or stem-style events
   remain host-policy work until a pack needs them.
 
-Host GUI-parity progress in `SuppaBattle.Arena`:
+Host GUI-parity progress in `Spritefury.Arena`:
 
-1. `Done in SuppaBattle.Arena`: add a generic battle screen state with active
+1. `Done in Spritefury.Arena`: add a generic battle screen state with active
    combatants, HP, actions, log, outcome, and front/back assets.
-2. `Done in SuppaBattle.Arena`: add an async battle session that chooses an
+2. `Done in Spritefury.Arena`: add an async battle session that chooses an
    action, locks controls during playback, and returns presentation steps
    instead of only a final `TurnResult`.
-3. `Done in SuppaBattle.Arena`: build a presentation builder from `BattleEvent`
+3. `Done in Spritefury.Arena`: build a presentation builder from `BattleEvent`
    plus `CalculationTrace` into HP/log/KO/damage steps with static fallbacks.
-4. `Done in SuppaBattle.Arena`: make the Avalonia battle scene execute
+4. `Done in Spritefury.Arena`: make the Avalonia battle scene execute
    pack-authored `PresentationDefinition` primitives instead of only rendering
    the static HP/log timeline.
-5. `Done in SuppaBattle.Arena`: add an animation explorer that can play
+5. `Done in Spritefury.Arena`: add an animation explorer that can play
    technique animations and primitive probes against arbitrary combatant
    previews.
-6. `Done in SuppaBattle.Arena`: connect `syncBattleEvent` cues to host HP/log
+6. `Done in Spritefury.Arena`: connect `syncBattleEvent` cues to host HP/log
    frame progression so impact timing is driven by event occurrence, not only by
    frame order.
-7. `Done in SuppaBattle.Arena`: split the current single effect canvas into
+7. `Done in Spritefury.Arena`: split the current single effect canvas into
    bounded generic render layers and route existing `layer` hints/anchors
    through them.
-8. `Done in SuppaBattle.Arena`: project combatant, side, and field tokens into
+8. `Done in Spritefury.Arena`: project combatant, side, and field tokens into
    pack-authored persistent visual attachments and mount/unmount them through
    renderer-owned layers during playback.
-9. `Done in SuppaBattle.Arena`: add lifecycle transform primitives and use them
+9. `Done in Spritefury.Arena`: add lifecycle transform primitives and use them
    for faint, knockout, switch-out, and switch-in presentation frames.
-10. `Done in SuppaBattle.Arena`: add reference-derived presentation primitives
+10. `Done in Spritefury.Arena`: add reference-derived presentation primitives
    for repeat, actor rotation/tint, screen tint, beams, arc projectiles,
    falling sprites, orbiting sprites, actor visibility, and actor subsurface
    movement before richer shader variants.
-11. `Done in SuppaBattle.Arena`: broaden GUI-side sync coverage for
+11. `Done in Spritefury.Arena`: broaden GUI-side sync coverage for
    repeated/detail-filtered events and non-HP updates.
-12. `Done in SuppaBattle.Arena`: formalize feature flags and fallback policy
+12. `Done in Spritefury.Arena`: formalize feature flags and fallback policy
    for audio, animated sprites, particles, camera transforms, and expensive
    effects.
-13. `Done in SuppaBattle.Arena`: add desktop smoke tests for asset resolution,
+13. `Done in Spritefury.Arena`: add desktop smoke tests for asset resolution,
    non-empty timelines, and nonblank battle/explorer rendering.
-14. `Done in SuppaBattle.Arena`: add trails and shader effect primitives with
+14. `Done in Spritefury.Arena`: add trails and shader effect primitives with
    explicit non-GPU fallbacks and feature flags.
-15. `Done in SuppaBattle.Arena`: add sound/music asset categories, embedded
+15. `Done in Spritefury.Arena`: add sound/music asset categories, embedded
    sound timing hooks, and category volume while keeping host music steady
    during effects.
-16. `Done in SuppaBattle.Arena`: add asset-root metadata so packs can reference
+16. `Done in Spritefury.Arena`: add asset-root metadata so packs can reference
    shared or host-provided asset folders without copying files.
 17. `Next`: revisit adaptive music transitions only when
    private parity or authoring tooling needs a concrete reusable contract.
@@ -434,7 +434,7 @@ Implemented:
   so hosts can replay whole matches step by step.
 - `BattleReplayManifestJson` owns the canonical persisted JSON shape of replay
   manifests and turn choices, so hosts embed it instead of copying it.
-- `SuppaBattle.Arena` can load container pack roots with ordered child packs,
+- `Spritefury.Arena` can load container pack roots with ordered child packs,
   compose them into one session, and resolve presentation assets relative to the
   declaring child pack or its declared asset roots.
 - Packs can declare a top-level integer manifest `schemaVersion` (current: `1`,
@@ -462,7 +462,7 @@ Implemented:
   is set and no runtime is passed (`NoOpCustomEffectRuntime` skips scripts on
   purpose). Validation reports
   `unresolved-script-source`, `missing-script`, `invalid-script`, and
-  `invalid-script-hook`. `SuppaBattle.Scripting` provides `LuaScriptRuntime`, a
+  `invalid-script-hook`. `Spritefury.Scripting` provides `LuaScriptRuntime`, a
   deterministic sandboxed Lua 5.2 adapter (pure C# LuaCSharp interpreter,
   AOT-compatible) with per-hook instruction and string memory budgets, engine-routed
   `math.random`, stateless per-invocation environments, read-only state
@@ -474,9 +474,9 @@ Implemented:
   `IActionExecutionProposal.RedirectTarget`, and full form copy through
   `IBattleOperations.CopyForm`; its multi-round scripted battle replays through
   `BattleReplayRunner` with zero drift against golden event-log hashes.
-- `SuppaBattle.Arena` versions a self-contained local compatibility pack for
+- `Spritefury.Arena` versions a self-contained local compatibility pack for
   repeatable host-level playback checks.
-- `SuppaBattle.Arena` desktop smoke tests cover local pack asset resolution,
+- `Spritefury.Arena` desktop smoke tests cover local pack asset resolution,
   non-empty battle timelines, and nonblank battle/explorer rendering.
 
 Remaining:
@@ -542,7 +542,7 @@ Recommended modeling:
 2. Compile progression into battle inputs: effective stats, levels, selected
    techniques, unlocked technique pools, traits/items, resources, random seed
    policy, and presentation metadata.
-3. Execute the battle through SuppaBattle.Core without campaign concepts.
+3. Execute the battle through Spritefury.Core without campaign concepts.
 4. Consume a battle summary to update progression: participants, winner,
    defeated combatants, resources, rewards, retries, training checkpoints, and
    telemetry.

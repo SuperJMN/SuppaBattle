@@ -1,6 +1,6 @@
 # Lua Script Hooks
 
-`SuppaBattle.Scripting` provides `LuaScriptRuntime`, a deterministic, sandboxed
+`Spritefury.Scripting` provides `LuaScriptRuntime`, a deterministic, sandboxed
 `ICustomEffectRuntime` that runs the pack scripts declared in `scripts` (see
 [Versioning](VERSIONING.md#pack-scripts)) when `invokeScript` atoms or
 `ruleset.scriptHooks` resolve. Declarative atoms, guards and formulas remain
