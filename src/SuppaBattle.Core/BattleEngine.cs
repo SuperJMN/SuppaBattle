@@ -340,6 +340,12 @@ public sealed class BattleEngine
             return;
         }
 
+        if (action.IsContinuationRelease)
+        {
+            // The release consumes the continuation whether or not the action succeeds; effects may queue another one.
+            operations.SetPendingTechnique(user.Id, null);
+        }
+
         var technique = action.Technique!;
         var target = ResolveTarget(action, operations.State);
         var context = new RuleExecutionContext(
@@ -435,7 +441,6 @@ public sealed class BattleEngine
         {
             operations.EmitEvent(BattleEventKind.TechniqueHadNoEffect, action.UserId, target!.Id, technique.Id);
             ApplyEffects(EffectPhase.AfterAction, context, includeTechnique: false);
-            ClearContinuationIfReleased(action, user, operations);
             return;
         }
 
@@ -444,7 +449,6 @@ public sealed class BattleEngine
         {
             operations.EmitEvent(BattleEventKind.TechniqueMissed, action.UserId, target?.Id, technique.Id);
             ApplyEffects(EffectPhase.AfterAction, context, includeTechnique: true);
-            ClearContinuationIfReleased(action, user, operations);
             return;
         }
 
@@ -455,15 +459,6 @@ public sealed class BattleEngine
         }
 
         ApplyEffects(EffectPhase.AfterAction, context, includeTechnique: true);
-        ClearContinuationIfReleased(action, user, operations);
-    }
-
-    private static void ClearContinuationIfReleased(PlannedAction action, CombatantState user, BattleOperations operations)
-    {
-        if (action.IsContinuationRelease)
-        {
-            operations.SetPendingTechnique(user.Id, null);
-        }
     }
 
     private static CombatantState? ResolveTarget(PlannedAction action, BattleState state)

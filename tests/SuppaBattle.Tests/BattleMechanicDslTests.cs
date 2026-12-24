@@ -1767,6 +1767,90 @@ public sealed class BattleMechanicDslTests
         Assert.Equal(100, ejected.State.GetCombatant("alpha").CurrentHealth);
     }
 
+    [Theory]
+    [InlineData(EffectPhase.BeforeAction)]
+    [InlineData(EffectPhase.BeforeAccuracy)]
+    public void Blocked_continuation_release_lets_the_combatant_choose_another_technique_next_round(EffectPhase blockedPhase)
+    {
+        var rules = ChargedRayBuilder()
+            .AddToken(new TokenDefinition("stunned", TokenScope.Combatant)
+            {
+                Effects =
+                [
+                    EffectAtom.FailAction(blockedPhase, "stunned.block").When(GuardExpression.SourceOwnerIsUser()),
+                ],
+            })
+            .Build();
+        var engine = new BattleEngine(rules, new SequenceRandomSource([0]));
+        var charging = engine.ExecuteRound(ChargedRayDuel(), TurnChoice.UseTechnique("alpha", "charged-ray", "beta"));
+        charging.State.GetCombatant("alpha").Tokens.Add(new StateToken("stunned", duration: 1));
+
+        var blocked = engine.ExecuteRound(charging.State, TurnChoice.UseTechnique("alpha", "charged-ray", "beta"));
+        var next = engine.ExecuteRound(blocked.State, TurnChoice.UseTechnique("alpha", "jab", "beta"));
+
+        Assert.Contains(blocked.Messages, m => m.Kind == BattleEventKind.ActionFailed && m.DetailId == "stunned.block");
+        Assert.Null(blocked.State.GetCombatant("alpha").PendingTechniqueId);
+        Assert.Contains(next.Messages, m => m.Kind == BattleEventKind.TechniqueUsed && m.SourceId == "jab");
+    }
+
+    [Fact]
+    public void Continuation_release_that_queues_another_continuation_keeps_the_new_one()
+    {
+        var rules = TestRules.BasicBuilder()
+            .AddTechnique(new TechniqueDefinition("long-charge")
+            {
+                DisplayName = "Long Charge",
+                CategoryId = "ranged",
+                Power = 80,
+                Effects =
+                [
+                    EffectAtom.QueueContinuation(EffectPhase.BeforeAction, "long-charge", "long-charge.first")
+                        .When(GuardExpression.Not(GuardExpression.IsContinuationRelease())),
+                    EffectAtom.QueueContinuation(EffectPhase.BeforeAction, "charged-ray", "long-charge.second")
+                        .When(GuardExpression.IsContinuationRelease()),
+                ],
+            })
+            .AddTechnique(new TechniqueDefinition("charged-ray")
+            {
+                DisplayName = "Charged Ray",
+                CategoryId = "ranged",
+                Power = 80,
+            })
+            .Build();
+        var state = BattleState.Create(
+            [
+                TestCombatant.Create("alpha", "left", ["neutral"], ["long-charge", "charged-ray"]),
+                TestCombatant.Create("beta", "right", ["neutral"], ["jab"], health: 200),
+            ],
+            ["left", "right"]);
+        var engine = new BattleEngine(rules, new SequenceRandomSource([0]));
+
+        var first = engine.ExecuteRound(state, TurnChoice.UseTechnique("alpha", "long-charge", "beta"));
+        var second = engine.ExecuteRound(first.State, TurnChoice.UseTechnique("alpha", "long-charge", "beta"));
+
+        Assert.Equal("charged-ray", second.State.GetCombatant("alpha").PendingTechniqueId);
+    }
+
+    private static BattleState ChargedRayDuel() => BattleState.Create(
+        [
+            TestCombatant.Create("alpha", "left", ["neutral"], ["charged-ray", "jab"], speed: 20),
+            TestCombatant.Create("beta", "right", ["neutral"], ["jab"], health: 200, speed: 10),
+        ],
+        ["left", "right"]);
+
+    private static RulesetBuilder ChargedRayBuilder() => TestRules.BasicBuilder()
+        .AddTechnique(new TechniqueDefinition("charged-ray")
+        {
+            DisplayName = "Charged Ray",
+            CategoryId = "ranged",
+            Power = 80,
+            Effects =
+            [
+                EffectAtom.QueueContinuation(EffectPhase.BeforeAction, "charged-ray", "charged-ray.charge")
+                    .When(GuardExpression.Not(GuardExpression.IsContinuationRelease())),
+            ],
+        });
+
     [Fact]
     public void EquipmentTraits_CanHealAndConsumeTheirSlot()
     {
