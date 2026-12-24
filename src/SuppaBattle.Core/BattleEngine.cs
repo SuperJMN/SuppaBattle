@@ -176,6 +176,112 @@ public sealed class BattleEngine
         return new TurnResult(working, operations.Events, operations.Calculations);
     }
 
+    /// <summary>
+    /// Fires the <see cref="EffectPhase.SwitchIn"/> effects of the combatants that are active when the battle begins, as
+    /// if each had just entered: the entering combatant is the user, the target and the incoming combatant. They enter in
+    /// descending action-stat order, and equal action stats are ordered with the random source. Hosts call it once, on
+    /// the initial state, before the first round. It does not advance the round or tick tokens.
+    /// </summary>
+    public TurnResult StartBattle(BattleState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+
+        var working = state.Clone();
+        var operations = CreateBattleOperations(working);
+        foreach (var entrant in OrderEntrants(working, operations))
+        {
+            if (!CombatantEligibility.IsActiveLiving(working, entrant))
+            {
+                continue;
+            }
+
+            var action = new PlannedAction(
+                TurnChoice.Switch(entrant.Id, entrant.Id),
+                entrant.Id,
+                Technique: null,
+                Sequence: 0,
+                Priority: 0,
+                ActionStat: 0,
+                IsContinuationRelease: false);
+            var context = new RuleExecutionContext(operations, action, entrant, entrant, entrant, null, entrant.SideId, null);
+            ApplyEffects(EffectPhase.SwitchIn, context, includeTechnique: false);
+        }
+
+        return new TurnResult(working, operations.Events, operations.Calculations);
+    }
+
+    private IReadOnlyList<CombatantState> OrderEntrants(BattleState state, BattleOperations operations)
+    {
+        var ordered = new List<CombatantState>();
+        var groups = state.Sides
+            .Select(side => state.GetCombatant(side.ActiveCombatantId))
+            .Where(combatant => !combatant.IsDefeated)
+            .GroupBy(combatant => combatant.GetEffectiveStat(ruleset.StatSchema.Action))
+            .OrderByDescending(group => group.Key);
+        foreach (var group in groups)
+        {
+            var tied = group.ToList();
+            while (tied.Count > 1)
+            {
+                var index = operations.RollRandom(tied.Count);
+                ordered.Add(tied[index]);
+                tied.RemoveAt(index);
+            }
+
+            ordered.AddRange(tied);
+        }
+
+        return ordered;
+    }
+
+    /// <summary>
+    /// Returns whether a technique lock held by the combatant makes <paramref name="techniqueId"/> fail before acting: one
+    /// of its active traits or tokens has a <see cref="EffectPhase.BeforeAction"/> fail effect, without a chance, whose
+    /// guard requires <see cref="GuardKind.TechniqueLockMismatch"/> and holds for that technique. Hosts use it to leave
+    /// such techniques out of the choices they offer. It draws no random numbers and does not change the state.
+    /// </summary>
+    public bool IsBlockedByTechniqueLock(BattleState state, string combatantId, string techniqueId)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentException.ThrowIfNullOrWhiteSpace(combatantId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(techniqueId);
+
+        var user = state.GetCombatant(combatantId);
+        var technique = ruleset.GetTechnique(techniqueId);
+        if (user.TechniqueLocks.Count == 0)
+        {
+            return false;
+        }
+
+        var operations = CreateBattleOperations(state);
+        var action = new PlannedAction(
+            TurnChoice.UseTechnique(user.Id, technique.Id, user.Id),
+            user.Id,
+            technique,
+            Sequence: 0,
+            technique.Priority,
+            ActionStat: 0,
+            IsContinuationRelease: false);
+        var context = new RuleExecutionContext(operations, action, user, Target: null, Incoming: null, null, null, null);
+        var effects = new List<ResolvedEffectAtom>();
+        CollectCombatantEffects(effects, user, EffectPhase.BeforeAction, context, CombatantEffectScope.EligibleWithOptIns);
+        return effects.Any(effect =>
+            effect.Atom is { Kind: AtomKind.FailAction, ChancePercent: null, Guard: { } guard } &&
+            RequiresTechniqueLockMismatch(guard) &&
+            GuardEvaluator.Evaluate(guard, context with
+            {
+                SourceOwnerId = effect.SourceOwnerId,
+                SourceSideId = effect.SourceSideId,
+                SourceToken = effect.SourceToken,
+                SourceTraitId = effect.SourceTraitId,
+                SourceSlotId = effect.SourceSlotId,
+            }));
+    }
+
+    private static bool RequiresTechniqueLockMismatch(GuardExpression guard) =>
+        guard.Kind == GuardKind.TechniqueLockMismatch ||
+        (guard.Kind == GuardKind.All && guard.Children.Any(RequiresTechniqueLockMismatch));
+
     public TurnResult ReplaceDefeatedActiveCombatant(BattleState state, string sideId, string incomingCombatantId)
     {
         ArgumentNullException.ThrowIfNull(state);
@@ -1413,8 +1519,8 @@ public sealed class BattleEngine
             return;
         }
 
-        var targets = ActorSelectorResolver.ResolveActors(atom.Target, context);
-        if (targets.Count == 0)
+        var targets = ActorSelectorResolver.ResolveActors(atom.Target, context).Where(target => CanReceive(atom, target)).ToArray();
+        if (targets.Length == 0)
         {
             return;
         }
@@ -1426,6 +1532,9 @@ public sealed class BattleEngine
             context.Operations.ModifyStatStage(target.Id, atom.StatId, delta, sourceId);
         }
     }
+
+    // A defeated combatant only receives what an effect opted into defeat applies.
+    private static bool CanReceive(EffectAtom atom, CombatantState target) => !target.IsDefeated || atom.TriggerWhileDefeated;
 
     private static void ApplyResetStatStages(EffectAtom atom, RuleExecutionContext context)
     {
@@ -1754,7 +1863,7 @@ public sealed class BattleEngine
         switch (scope)
         {
             case TokenScope.Combatant:
-                foreach (var combatant in ActorSelectorResolver.ResolveActors(atom.Target, context))
+                foreach (var combatant in ActorSelectorResolver.ResolveActors(atom.Target, context).Where(target => CanReceive(atom, target)))
                 {
                     context.Operations.ApplyToken(
                         BattleTarget.Combatant(combatant.Id),

@@ -311,6 +311,8 @@ Replay manifests record:
   `InvalidOperationException` instead of reporting drift. Each manifest replays
   one step from the state passed to the runner; chaining steps into a whole
   match (and any host-owned state changes between them) is the host's job.
+  `BattleEngine.StartBattle` has no step kind: it takes no choices, so a host
+  that uses it runs it again from its own recorded configuration and seed.
 
 `BattleReplayRunner` reports each differing value as its own
 `BattleReplayMismatchKind`, in this order: `EngineVersion`, `RulesetVersion`,
