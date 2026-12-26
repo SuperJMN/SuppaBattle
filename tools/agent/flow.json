@@ -1,7 +1,7 @@
 {
-  "project": "Spritefury",
-  "slug": "spritefury",
-  "gate": "dotnet build Spritefury.slnx -c Release --nologo && dotnet test Spritefury.slnx -c Release --nologo --no-build --blame-hang-timeout 5m --blame-hang-dump-type none",
+  "project": "SuppaBattle",
+  "slug": "suppabattle",
+  "gate": "dotnet build SuppaBattle.slnx -c Release --nologo && dotnet test SuppaBattle.slnx -c Release --nologo --no-build --blame-hang-timeout 5m --blame-hang-dump-type none",
   "branch": "master",
   "language": "English",
   "gate_env": {

@@ -14,25 +14,25 @@ others point to it.
 - Find definitions, literals, every spelling of a name, tests and
   documentation with `git grep`, bounded: `git grep -n -m <n> <pattern> --
   <path>`.
-- The engine lives in `src/`: `Spritefury.Core` (battle state and rules),
-  `Spritefury.Content` (pack loading, composition and validation),
-  `Spritefury.Presentation` and `Spritefury.Scripting` (Lua). Its tests are
-  in `tests/Spritefury.Tests/`, sample packs in `packs/`, and contracts in
+- The engine lives in `src/`: `SuppaBattle.Core` (battle state and rules),
+  `SuppaBattle.Content` (pack loading, composition and validation),
+  `SuppaBattle.Presentation` and `SuppaBattle.Scripting` (Lua). Its tests are
+  in `tests/SuppaBattle.Tests/`, sample packs in `packs/`, and contracts in
   `docs/` (`VERSIONING.md`, `ENGINE_FEATURE_REGISTRY.md`, `MECHANICS_MATRIX.md`,
   `SCRIPTING.md`, `DECISIONS.md`).
 - The host that consumes the engine, `/home/jmn/Repos/SuppaBattle.Arena`
-  (engine as the `external/Spritefury` submodule), shows how a public API is
+  (engine as the `external/SuppaBattle` submodule), shows how a public API is
   used: read it before changing one.
 
 ## Testing
 
-- Focused run while developing: `dotnet test tests/Spritefury.Tests/Spritefury.Tests.csproj
+- Focused run while developing: `dotnet test tests/SuppaBattle.Tests/SuppaBattle.Tests.csproj
   --filter "FullyQualifiedName~<Class>" --blame-hang-timeout 60s
   --blame-hang-dump-type none`.
-- The merge gate, which `issue.py` runs: `dotnet build Spritefury.slnx -c
-  Release --nologo && dotnet test Spritefury.slnx -c Release --nologo
+- The merge gate, which `issue.py` runs: `dotnet build SuppaBattle.slnx -c
+  Release --nologo && dotnet test SuppaBattle.slnx -c Release --nologo
   --no-build --blame-hang-timeout 5m --blame-hang-dump-type none`, with
-  `LC_ALL=C`. Also run `dotnet format Spritefury.slnx --verify-no-changes
+  `LC_ALL=C`. Also run `dotnet format SuppaBattle.slnx --verify-no-changes
   --include <changed .cs files>` (the whole solution has older whitespace).
 - Tests use xUnit and FluentAssertions. Write them by Khorikov's principles
   (the `dotnet-testing-khorikov` skill): observable behaviour, real in-memory

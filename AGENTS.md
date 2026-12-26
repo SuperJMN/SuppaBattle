@@ -1,6 +1,6 @@
 # Agent Notes
 
-This repository is the reusable Spritefury engine. It must remain
+This repository is the reusable SuppaBattle engine. It must remain
 ruleset-agnostic and source-agnostic.
 
 ## Versioning

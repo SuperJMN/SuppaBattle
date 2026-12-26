@@ -3,6 +3,23 @@
 Durable design decisions that affect compatibility, public concepts, or future
 roadmap work.
 
+## 2026-12-26: The Engine Is SuppaBattle And The Game Is Spritefury
+
+Context:
+
+- The engine and the game that uses it were both called Spritefury, but the
+  engine can serve other turn-based games.
+
+Decision:
+
+- The engine, its projects and its namespaces are named `SuppaBattle`.
+- Spritefury is the name of the game, whose projects keep `Spritefury.Arena.*`.
+
+Consequences:
+
+- Hosts change their project references and `using` directives. Pack content,
+  `ContentHash`, saved replays and the `suppabattle-lua` identity do not change.
+
 ## 2026-05-26: Versioning Surfaces Stay Separate
 
 Context:
@@ -48,7 +65,7 @@ Context:
 
 Decision:
 
-- Spritefury.Core and Spritefury.Content keep the generic
+- SuppaBattle.Core and SuppaBattle.Content keep the generic
   `TechniqueDefinition.Tags` and `TechniqueHasTag` guard surface.
 - Compatibility adapters may import contact metadata as a content-defined tag
   such as `interaction:contact`.
@@ -78,7 +95,7 @@ Context:
 
 Decision:
 
-- Spritefury.Core models only battle execution: rulesets, combatants, choices,
+- SuppaBattle.Core models only battle execution: rulesets, combatants, choices,
   effects, calculations, event traces, and battle-local presentation cues.
 - Progression systems live in host/adventure layers or private compatibility
   adapters. They may prepare combatants, select techniques, assign traits/items,

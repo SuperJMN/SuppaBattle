@@ -1,7 +1,7 @@
 # Versioning
 
 This document is the durable reference for versioning-related behavior in
-Spritefury. Agents should read it before changing pack loading, pack
+SuppaBattle. Agents should read it before changing pack loading, pack
 composition, validation, replay manifests, schema evolution, pack tooling, or
 generated pack output.
 
@@ -281,7 +281,7 @@ Rules:
   (`RulesetDefinition.RequiresCustomEffectRuntime`) and none is passed, and
   `NoOpCustomEffectRuntime.Instance` replays without scripts on purpose (the
   event-log hash then drifts). The bundled Lua adapter
-  (`Spritefury.Scripting.LuaScriptRuntime`, see `SCRIPTING.md`) keeps no state
+  (`SuppaBattle.Scripting.LuaScriptRuntime`, see `SCRIPTING.md`) keeps no state
   between invocations, so one instance can be reused across battles and
   replays. Its options are part of replay behavior, so its
   `ICustomEffectRuntime.Identity` records them (see Replay Identity).
@@ -332,13 +332,13 @@ Runtime identity rules:
 - `NoOpCustomEffectRuntime` reports `no-op`, so replaying a scripted manifest
   without its scripts shows `CustomEffectRuntime` drift next to `EventLogHash`.
 - `LuaScriptRuntime` reports
-  `suppabattle-lua/<Spritefury.Scripting informational version>;luacsharp/<LuaCSharp version>;instructionBudget=<n>;maxCallDepth=<n>;maxStringLength=<n>;memoryBudget=<n>`
+  `suppabattle-lua/<SuppaBattle.Scripting informational version>;luacsharp/<LuaCSharp version>;instructionBudget=<n>;maxCallDepth=<n>;maxStringLength=<n>;memoryBudget=<n>`
   (invariant culture). The adapter version is resolved like `EngineVersion`
   (assembly informational version, which includes the source revision when the
   build embeds it), so rebuilding at a new commit reports `CustomEffectRuntime`
   drift next to `EngineVersion` drift. The `suppabattle-lua` prefix is an
-  opaque replay identifier that predates the rename to Spritefury and stays
-  unchanged so the rename itself is not drift. A new option that can change hook
+  opaque replay identifier: it does not follow the names of the projects, so a
+  rename is not drift. A new option that can change hook
   behavior must be added to this canonical form.
 - A manifest captured without an identity and replayed with an identified
   runtime reports `CustomEffectRuntime` drift (`Expected` is `null`): the
@@ -469,7 +469,7 @@ compatibility follow the rules in this document.
 In `Spritefury.Arena`, the engine and private pack collection are versioned by
 Git submodule SHA:
 
-- `external/Spritefury`: public engine source.
+- `external/SuppaBattle`: public engine source.
 - `packs`: private local pack collection.
 
 When work changes a submodule and the Arena superproject:
@@ -496,9 +496,9 @@ When changing version-related behavior:
 - Run the relevant serial validation commands before finishing:
 
 ```bash
-dotnet test external/Spritefury/Spritefury.slnx --no-restore -m:1
+dotnet test external/SuppaBattle/SuppaBattle.slnx --no-restore -m:1
 dotnet test Spritefury.Arena.slnx --no-restore -m:1
-dotnet format external/Spritefury/Spritefury.slnx --verify-no-changes --no-restore
+dotnet format external/SuppaBattle/SuppaBattle.slnx --verify-no-changes --no-restore
 dotnet format Spritefury.Arena.slnx --verify-no-changes --no-restore
 git diff --check
 ```

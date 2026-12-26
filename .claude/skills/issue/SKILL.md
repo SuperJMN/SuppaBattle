@@ -1,11 +1,11 @@
 ---
 name: issue
-description: Take a Spritefury issue from claim to merge (claim, worktree, design, implement, independent review, gate, publish, cleanup). Use when working on, implementing or fixing a Spritefury issue, or invoking /issue.
+description: Take a SuppaBattle issue from claim to merge (claim, worktree, design, implement, independent review, gate, publish, cleanup). Use when working on, implementing or fixing a SuppaBattle issue, or invoking /issue.
 argument-hint: "[issue-number]"
 ---
 
 Carry issue `$ARGUMENTS` from claim to merge. Explore, design, implement and
-fix in one context so each step informs the next; `spritefury-reviewer` reviews
+fix in one context so each step informs the next; `suppabattle-reviewer` reviews
 the change and its design independently. `docs/workflow/Claiming.md` owns
 claiming, publishing, cleanup and roadmaps; `docs/AgentWorkflow.md` "Testing"
 owns tests; `issue.py <command> --help` says what a command does. Read the
@@ -33,7 +33,7 @@ After context compaction, reread `git diff --merge-base origin/master` and
   `python3 $TMP/issue.py cleanup <n> --release --met <file>` from the main
   checkout once no subagent runs there.
 - Explore the area yourself (`docs/AgentWorkflow.md` "Code navigation").
-  Launch `spritefury-scout` only for independent broad mapping questions, and
+  Launch `suppabattle-scout` only for independent broad mapping questions, and
   verify against source what you build on.
 - Split now if parts stand alone: narrow this issue with a comment, keep its
   claim and worktree, and file the remaining parts as new issues (step 4).
@@ -87,7 +87,7 @@ in the new issues), adding roadmap sub-issues via `issue.py roadmap-add`.
 
 Hand each version to review with `python3 $TMP/issue.py submit` (`-m <msg>`
 commits first; it returns at once after starting the version's merge gate as
-`gate-<v>`). Send the context it prints to one `spritefury-reviewer` (via
+`gate-<v>`). Send the context it prints to one `suppabattle-reviewer` (via
 `SendMessage` after round 1, loading `SendMessage` with `ToolSearch`), noting
 any new path or test helper, the measured need for a special path or
 optimization, and (on later rounds) any declined findings and why. Read the

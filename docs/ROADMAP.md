@@ -462,7 +462,7 @@ Implemented:
   is set and no runtime is passed (`NoOpCustomEffectRuntime` skips scripts on
   purpose). Validation reports
   `unresolved-script-source`, `missing-script`, `invalid-script`, and
-  `invalid-script-hook`. `Spritefury.Scripting` provides `LuaScriptRuntime`, a
+  `invalid-script-hook`. `SuppaBattle.Scripting` provides `LuaScriptRuntime`, a
   deterministic sandboxed Lua 5.2 adapter (pure C# LuaCSharp interpreter,
   AOT-compatible) with per-hook instruction and string memory budgets, engine-routed
   `math.random`, stateless per-invocation environments, read-only state
@@ -542,7 +542,7 @@ Recommended modeling:
 2. Compile progression into battle inputs: effective stats, levels, selected
    techniques, unlocked technique pools, traits/items, resources, random seed
    policy, and presentation metadata.
-3. Execute the battle through Spritefury.Core without campaign concepts.
+3. Execute the battle through SuppaBattle.Core without campaign concepts.
 4. Consume a battle summary to update progression: participants, winner,
    defeated combatants, resources, rewards, retries, training checkpoints, and
    telemetry.

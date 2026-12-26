@@ -1,20 +1,20 @@
-# Spritefury
+# SuppaBattle
 
-Spritefury is a ruleset-agnostic turn battle runtime. Its public API avoids
+SuppaBattle is a ruleset-agnostic turn battle runtime. Its public API avoids
 reference-game-specific terms and models combat through content-defined
 combatants, affinities, techniques, traits, state tokens, formulas, guards,
 phases, and presentation assets.
 
 ## Projects
 
-- `Spritefury.Core`: deterministic turn runtime, battle state, effect atoms,
+- `SuppaBattle.Core`: deterministic turn runtime, battle state, effect atoms,
   formulas, guards, calculation traces, battle events, and replay manifests.
-- `Spritefury.Content`: JSON content-pack loader, pack composition, strict
+- `SuppaBattle.Content`: JSON content-pack loader, pack composition, strict
   composed-pack validation, and stable content hashing.
-- `Spritefury.Presentation`: declarative animation and asset definitions.
-- `Spritefury.Scripting`: optional deterministic, sandboxed Lua runtime
+- `SuppaBattle.Presentation`: declarative animation and asset definitions.
+- `SuppaBattle.Scripting`: optional deterministic, sandboxed Lua runtime
   (`LuaScriptRuntime`) for pack-declared script hooks.
-- `Spritefury.Tests`: acceptance tests for the public content surface.
+- `SuppaBattle.Tests`: acceptance tests for the public content surface.
 
 ## Documentation
 
@@ -137,7 +137,7 @@ The current implementation supports:
 
 Core never executes script text. Packs may opt into script hooks that run
 through a host-supplied `ICustomEffectRuntime`, such as the sandboxed Lua
-runtime in `Spritefury.Scripting`. A ruleset with script bindings sets
+runtime in `SuppaBattle.Scripting`. A ruleset with script bindings sets
 `RulesetDefinition.RequiresCustomEffectRuntime`, and `BattleEngine` refuses to
 run it without a runtime; pass `NoOpCustomEffectRuntime.Instance` to skip
 scripts on purpose. Mechanics that need new behavior should
@@ -148,7 +148,7 @@ still prefer new native atoms or guard/formula primitives.
 Run:
 
 ```bash
-dotnet test Spritefury.slnx -m:1
+dotnet test SuppaBattle.slnx -m:1
 ```
 
 The public tests intentionally use original names from `aether-circuit` and
