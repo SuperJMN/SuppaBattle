@@ -155,3 +155,7 @@ The public tests intentionally use original names from `aether-circuit` and
 small fictitious test fixtures. Private compatibility packs may exist locally,
 but their names, assets, data, generators, and snapshots are not part of this
 project's public surface.
+
+## License
+
+SuppaBattle is available under the [MIT license](LICENSE).
